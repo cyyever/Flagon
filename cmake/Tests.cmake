@@ -27,6 +27,11 @@ if(FLAGON_IS_MACOS)
         COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/mullion-host-sanitizers.sh"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     )
+    add_test(
+        NAME wine_shm_rpc_abi
+        COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/wine-shm-rpc-abi.sh"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    )
 endif()
 
 add_custom_target(check
