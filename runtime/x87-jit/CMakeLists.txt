@@ -3,36 +3,32 @@
 # whisky_x87jit.dll link with zero C++ runtime dependency.
 
 set(_out "${CMAKE_CURRENT_BINARY_DIR}")
-set(FLAGON_X87JIT_HOST_LIB "${_out}/libx87jit-host.a"  PARENT_SCOPE)
 set(FLAGON_X87JIT_I386_LIB "${_out}/libx87jit-i386.a"  PARENT_SCOPE)
 set(FLAGON_X87JIT_DLL      "${_out}/whisky_x87jit.dll" PARENT_SCOPE)
 
-set(_cxx26_host -std=c++26 ${FLAGON_C_OPT_FLAGS} -fno-exceptions -fno-rtti -fvisibility=hidden -fvisibility-inlines-hidden -Wall -Wextra -Werror)
-set(_cxx26_i386 ${_cxx26_host} ${FLAGON_I386_ARCH_FLAGS} -ftrivial-auto-var-init=zero -ffunction-sections -fdata-sections)
-
-# --- Host static library (for native tests/fuzzers) ---
-foreach(_src decode block scan)
-    add_custom_command(
-        OUTPUT "${_out}/${_src}-host.o"
-        COMMAND "${FLAGON_HOST_CXX}" ${_cxx26_host} "-I${CMAKE_CURRENT_SOURCE_DIR}"
-                -c "${CMAKE_CURRENT_SOURCE_DIR}/${_src}.cpp" -o "${_out}/${_src}-host.o"
-        DEPENDS
-            "${CMAKE_CURRENT_SOURCE_DIR}/${_src}.cpp"
-            "${CMAKE_CURRENT_SOURCE_DIR}/ir.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/x87-jit.h"
-        VERBATIM
-    )
-endforeach()
-
-add_custom_command(
-    OUTPUT "${_out}/libx87jit-host.a"
-    COMMAND "${FLAGON_AR}" rcs "${_out}/libx87jit-host.a"
-            "${_out}/decode-host.o" "${_out}/block-host.o" "${_out}/scan-host.o"
-    DEPENDS "${_out}/decode-host.o" "${_out}/block-host.o" "${_out}/scan-host.o"
-    VERBATIM
+# --- Native host static library (for native tests/fuzzers & compile_commands.json) ---
+add_library(x87jit_host STATIC
+    decode.cpp
+    block.cpp
+    scan.cpp
 )
+target_include_directories(x87jit_host PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_options(x87jit_host PRIVATE
+    -fno-exceptions -fno-rtti -ftrivial-auto-var-init=zero
+    -Wall -Wextra -Werror
+)
+set_target_properties(x87jit_host PROPERTIES OUTPUT_NAME x87jit-host)
 
 # --- 32-bit Windows PE (i686 llvm-mingw23) archive & DLL ---
+set(_cxx26_i386
+    -std=c++26 ${FLAGON_C_OPT_FLAGS}
+    -fno-exceptions -fno-rtti
+    -fvisibility=hidden -fvisibility-inlines-hidden
+    -Wall -Wextra -Werror
+    ${FLAGON_I386_ARCH_FLAGS}
+    -ftrivial-auto-var-init=zero -ffunction-sections -fdata-sections
+)
+
 set(_i386_objs "")
 foreach(_src decode jit block scan)
     set(_obj "${_out}/${_src}-i386.o")
@@ -46,6 +42,7 @@ foreach(_src decode jit block scan)
             "${CMAKE_CURRENT_SOURCE_DIR}/${_src}.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/ir.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/x87-jit.h"
+            "${FLAGON_LLVM_MINGW_STAMP}"
         VERBATIM
     )
 endforeach()
@@ -77,5 +74,6 @@ add_custom_command(
 )
 
 add_custom_target(x87-jit
-    DEPENDS "${_out}/libx87jit-host.a" "${_out}/libx87jit-i386.a" "${_out}/whisky_x87jit.dll"
+    DEPENDS x87jit_host "${_out}/libx87jit-i386.a" "${_out}/whisky_x87jit.dll"
 )
+add_dependencies(x87-jit ensure-llvm-mingw)

@@ -130,5 +130,11 @@
 			</dict>
 		</dict>
 	</array>
+	<key>FlagonBuildSHA</key>
+	<string>@FLAGON_BUILD_SHA@</string>
+	<key>FlagonBuildDate</key>
+	<string>@FLAGON_BUILD_DATE@</string>
+	<key>FlagonWinePatchDigest</key>
+	<string>@FLAGON_WINE_PATCH_DIGEST@</string>
 </dict>
 </plist>

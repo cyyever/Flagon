@@ -82,45 +82,14 @@ public struct BottleInfo: Codable, Equatable {
     }
 }
 
-/// Legacy cases remain readable so old prefixes can be migrated at launch.
-public enum WinVersion: String, CaseIterable, Codable, Sendable {
-    case winXP = "winxp64"
-    case win7 = "win7"
-    case win8 = "win8"
-    case win81 = "win81"
-    case win10 = "win10"
-    case win11 = "win11"
-}
-
-public struct BottleWineConfig: Codable, Equatable {
-    static let defaultWineVersion = SemanticVersion(11, 11, 0)
-    var wineVersion: SemanticVersion = Self.defaultWineVersion
-    var windowsVersion: WinVersion = .win11
-    var followSystemProxy: Bool = true
-
-    public init() {}
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.wineVersion = container.decodeResilient(
-            SemanticVersion.self, forKey: .wineVersion, default: Self.defaultWineVersion)
-        // Keep the stored version until runProgram updates Wine's registry.
-        // Changing metadata alone would leave it out of sync with the prefix.
-        self.windowsVersion = container.decodeResilient(WinVersion.self, forKey: .windowsVersion, default: .win11)
-        self.followSystemProxy = container.decodeResilient(Bool.self, forKey: .followSystemProxy, default: true)
-    }
-}
-
 public struct BottleSettings: Codable, Equatable {
     static let defaultFileVersion = SemanticVersion(1, 0, 0)
 
     var fileVersion: SemanticVersion = Self.defaultFileVersion
     private var info: BottleInfo
-    private var wineConfig: BottleWineConfig
 
     public init() {
         self.info = BottleInfo()
-        self.wineConfig = BottleWineConfig()
     }
 
     public init(from decoder: Decoder) throws {
@@ -128,8 +97,6 @@ public struct BottleSettings: Codable, Equatable {
         self.fileVersion = container.decodeResilient(
             SemanticVersion.self, forKey: .fileVersion, default: Self.defaultFileVersion)
         self.info = container.decodeResilient(BottleInfo.self, forKey: .info, default: BottleInfo())
-        self.wineConfig = container.decodeResilient(
-            BottleWineConfig.self, forKey: .wineConfig, default: BottleWineConfig())
     }
 
     /// The name of this bottle
@@ -138,32 +105,13 @@ public struct BottleSettings: Codable, Equatable {
         set { info.name = newValue }
     }
 
-    /// The version of wine used by this bottle
-    public var wineVersion: SemanticVersion {
-        get { return wineConfig.wineVersion }
-        set { wineConfig.wineVersion = newValue }
-    }
-
-    /// The version of windows used by this bottle
-    public var windowsVersion: WinVersion {
-        get { return wineConfig.windowsVersion }
-        set { wineConfig.windowsVersion = newValue }
-    }
-
-    /// When enabled, the bottle inherits macOS's system proxy configuration so
-    /// HTTP(S) clients under Wine (e.g. Steam's self-updater) route through it.
-    public var followSystemProxy: Bool {
-        get { return wineConfig.followSystemProxy }
-        set { wineConfig.followSystemProxy = newValue }
-    }
-
     /// The pinned programs on this bottle
     public var pins: [PinnedProgram] {
         get { return info.pins }
         set { info.pins = newValue }
     }
 
-    /// The blocked applicaitons on this bottle
+    /// The blocked applications on this bottle
     public var blocklist: [URL] {
         get { return info.blocklist }
         set { info.blocklist = newValue }
@@ -188,13 +136,6 @@ public struct BottleSettings: Codable, Equatable {
             return settings
         }
 
-        if settings.wineConfig.wineVersion != BottleWineConfig().wineVersion {
-            Logger.wineKit.warning("Bottle has a different wine version `\(settings.wineConfig.wineVersion)`")
-            settings.wineConfig.wineVersion = BottleWineConfig().wineVersion
-            try settings.encode(to: metadataURL)
-            return settings
-        }
-
         return settings
     }
 
@@ -203,24 +144,5 @@ public struct BottleSettings: Codable, Equatable {
         encoder.outputFormat = .xml
         let data = try encoder.encode(self)
         try data.write(to: metadataUrl)
-    }
-
-    public func environmentVariables(wineEnv: inout [String: String]) {
-        // No WINEDLLOVERRIDES for the D3D/Vulkan stack: proton-wine's load order
-        // (patches/proton-wine 0006) resolves d3d9/d3d8/d3d11/d3d10core/dxgi/vulkan-1
-        // and d3d12/d3d12core to builtin — DXVK / Mullion / winevulkan. Nothing to
-        // set here.
-        //
-        // This used to say an env override "cannot" catch an app-directory load,
-        // which is not true: get_load_order()'s "*basename" rung runs for loads by
-        // explicit path too. What an env cannot defend against is a *stale
-        // registry* entry, which is consulted whether or not anyone set an env —
-        // and that is what 0006 is for.
-
-        if followSystemProxy {
-            for (key, value) in SystemProxy.environmentVariables() {
-                wineEnv.updateValue(value, forKey: key)
-            }
-        }
     }
 }

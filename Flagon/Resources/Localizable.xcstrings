@@ -339,38 +339,6 @@
         }
       }
     },
-    "config.followSystemProxy": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Follow System Proxy"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "跟随系统代理"
-          }
-        }
-      }
-    },
-    "config.followSystemProxy.info": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Route Wine network traffic through the macOS system proxy (fixes Steam updates stalling when the proxy is bypassed)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "让 Wine 的网络流量走 macOS 系统代理(解决 Steam 更新因绕过代理而卡住的问题)"
-          }
-        }
-      }
-    },
     "config.title.advanced": {
       "extractionState": "manual",
       "localizations": {

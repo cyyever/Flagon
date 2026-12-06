@@ -22,7 +22,7 @@ INSTALLED="$INSTALL_DIR/Wine/lib/wine/x86_64-windows"
 [ -x "$WINE" ] || { echo "ERROR: run make proton first" >&2; exit 1; }
 [ "$#" -eq 0 ] || { echo "Usage: $0 (always uses a disposable prefix)" >&2; exit 2; }
 
-for name in d3d12 d3d12core; do
+for name in d3d10core d3d11 d3d12 d3d12core dxgi nvapi64 nvngx winemetal; do
     dst="$INSTALLED/$name.dll"
     [ -f "$dst" ] || { echo "ERROR: missing $dst; run make mullion" >&2; exit 1; }
     if [ -f "$MULLION_STAGE/x86_64-windows/$name.dll" ] && ! cmp -s "$MULLION_STAGE/x86_64-windows/$name.dll" "$dst"; then

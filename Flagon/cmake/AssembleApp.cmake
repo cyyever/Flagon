@@ -1,14 +1,18 @@
-# Pure CMake bundle assembler for Flagon.app (zero Xcode, zero bash, zero jq).
+# Pure CMake bundle assembler for Flagon.app (zero Xcode, zero bash, zero jq, zero PlistBuddy).
 # Required -D variables:
-#   REPO_ROOT, BIN_PATH, INFO_PLIST_SRC, APP_BUNDLE
+#   REPO_ROOT, BIN_PATH, INFO_PLIST_IN, APP_BUNDLE, PROJECT_VERSION, FLAGON_SWIFT_DEPLOYMENT_TARGET
 
 cmake_minimum_required(VERSION 3.30)
 
-foreach(_v REPO_ROOT BIN_PATH INFO_PLIST_SRC APP_BUNDLE)
+foreach(_v REPO_ROOT BIN_PATH INFO_PLIST_IN APP_BUNDLE PROJECT_VERSION FLAGON_SWIFT_DEPLOYMENT_TARGET)
     if(NOT DEFINED ${_v} OR "${${_v}}" STREQUAL "")
         message(FATAL_ERROR "AssembleApp.cmake: missing required -D${_v}=...")
     endif()
 endforeach()
+
+if(NOT DEFINED GIT_EXECUTABLE OR "${GIT_EXECUTABLE}" STREQUAL "")
+    find_program(GIT_EXECUTABLE NAMES git REQUIRED)
+endif()
 
 set(CONTENTS   "${APP_BUNDLE}/Contents")
 set(MACOS_DIR  "${CONTENTS}/MacOS")
@@ -118,57 +122,35 @@ foreach(_lang IN LISTS _langs)
     endif()
 endforeach()
 
-# 5. Info.plist + build stamps (SHA, UTC date, Proton Wine patch digest)
-set(PLIST "${CONTENTS}/Info.plist")
-file(COPY_FILE "${INFO_PLIST_SRC}" "${PLIST}")
-
+# 5. Render Info.plist directly via configure_file (SHA, UTC date, Proton Wine patch digest)
 execute_process(
-    COMMAND git -C "${REPO_ROOT}" rev-parse --short HEAD
-    OUTPUT_VARIABLE _sha
+    COMMAND "${GIT_EXECUTABLE}" -C "${REPO_ROOT}" rev-parse --short HEAD
+    OUTPUT_VARIABLE FLAGON_BUILD_SHA
     OUTPUT_STRIP_TRAILING_WHITESPACE
     RESULT_VARIABLE _git_rc
 )
-if(NOT _git_rc EQUAL 0 OR "${_sha}" STREQUAL "")
-    set(_sha "unknown")
+if(NOT _git_rc EQUAL 0 OR "${FLAGON_BUILD_SHA}" STREQUAL "")
+    set(FLAGON_BUILD_SHA "unknown")
 else()
     execute_process(
-        COMMAND git -C "${REPO_ROOT}" diff --quiet HEAD --ignore-submodules=dirty
+        COMMAND "${GIT_EXECUTABLE}" -C "${REPO_ROOT}" diff --quiet HEAD --ignore-submodules=dirty
         RESULT_VARIABLE _dirty_rc
     )
     if(NOT _dirty_rc EQUAL 0)
-        set(_sha "${_sha}-dirty")
+        set(FLAGON_BUILD_SHA "${FLAGON_BUILD_SHA}-dirty")
     endif()
 endif()
 
-string(TIMESTAMP _stamp "%Y-%m-%dT%H:%M:%SZ" UTC)
+string(TIMESTAMP FLAGON_BUILD_DATE "%Y-%m-%dT%H:%M:%SZ" UTC)
 
 execute_process(
-    COMMAND git -C "${REPO_ROOT}/vendor/proton-wine" rev-parse --short=16 HEAD
-    OUTPUT_VARIABLE _digest
+    COMMAND "${GIT_EXECUTABLE}" -C "${REPO_ROOT}/vendor/proton-wine" rev-parse --short=16 HEAD
+    OUTPUT_VARIABLE FLAGON_WINE_PATCH_DIGEST
     OUTPUT_STRIP_TRAILING_WHITESPACE
     ERROR_QUIET
 )
 
-function(_set_plist_str key val)
-    execute_process(
-        COMMAND /usr/libexec/PlistBuddy -c "Add :${key} string ${val}" "${PLIST}"
-        RESULT_VARIABLE _add_rc
-        OUTPUT_QUIET ERROR_QUIET
-    )
-    if(NOT _add_rc EQUAL 0)
-        execute_process(
-            COMMAND /usr/libexec/PlistBuddy -c "Set :${key} ${val}" "${PLIST}"
-            RESULT_VARIABLE _set_rc
-        )
-        if(NOT _set_rc EQUAL 0)
-            message(FATAL_ERROR "Failed to set Info.plist key ${key}")
-        endif()
-    endif()
-endfunction()
-
-_set_plist_str(FlagonBuildSHA "${_sha}")
-_set_plist_str(FlagonBuildDate "${_stamp}")
-_set_plist_str(FlagonWinePatchDigest "${_digest}")
+configure_file("${INFO_PLIST_IN}" "${CONTENTS}/Info.plist" @ONLY)
 
 file(REMOVE_RECURSE "${_tmp_dir}")
 

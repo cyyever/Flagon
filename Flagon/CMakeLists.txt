@@ -12,15 +12,9 @@ file(GLOB FLAGON_ICON_PNGS CONFIGURE_DEPENDS
 
 set(FLAGON_BIN_OUT         "${CMAKE_CURRENT_BINARY_DIR}/Flagon")
 set(FLAGON_APP_BUNDLE      "${CMAKE_BINARY_DIR}/Flagon.app")
-set(FLAGON_INFO_PLIST      "${CMAKE_CURRENT_BINARY_DIR}/Info.plist")
+set(FLAGON_INFO_PLIST_IN   "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Info.plist.in")
 set(FLAGON_ASSEMBLE_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/cmake/AssembleApp.cmake")
 set(FLAGON_INSTALL_SCRIPT  "${CMAKE_CURRENT_SOURCE_DIR}/cmake/InstallApp.cmake")
-
-configure_file(
-    "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Info.plist.in"
-    "${FLAGON_INFO_PLIST}"
-    @ONLY
-)
 
 set(_swift_flags
     -target "arm64-apple-macosx${FLAGON_SWIFT_DEPLOYMENT_TARGET}"
@@ -47,9 +41,9 @@ set(_swift_flags
 
 add_custom_command(
     OUTPUT "${FLAGON_BIN_OUT}"
-    COMMAND "${FLAGON_SWIFTC}" ${_swift_flags} ${FLAGON_SWIFT_SOURCES} "${FLAGON_HTTP_LIB}" -o "${FLAGON_BIN_OUT}"
-    DEPENDS ${FLAGON_SWIFT_SOURCES} "${FLAGON_HTTP_LIB}" "${FLAGON_HTTP_INCLUDE_DIR}/flagon_http.h" "${FLAGON_HOST_CURL_STAMP}"
-    COMMENT "Compiling Flagon Swift binary (Release)"
+    COMMAND "${FLAGON_SWIFTC}" ${_swift_flags} ${FLAGON_SWIFT_SOURCES} $<TARGET_FILE:flagon_http> -o "${FLAGON_BIN_OUT}"
+    DEPENDS ${FLAGON_SWIFT_SOURCES} flagon_http "${FLAGON_HTTP_INCLUDE_DIR}/flagon_http.h" "${FLAGON_HOST_CURL_STAMP}"
+    COMMENT "Compiling Flagon Swift binary (${CMAKE_BUILD_TYPE})"
     VERBATIM
 )
 
@@ -58,12 +52,15 @@ add_custom_command(
     COMMAND "${CMAKE_COMMAND}"
             "-DREPO_ROOT=${CMAKE_SOURCE_DIR}"
             "-DBIN_PATH=${FLAGON_BIN_OUT}"
-            "-DINFO_PLIST_SRC=${FLAGON_INFO_PLIST}"
+            "-DINFO_PLIST_IN=${FLAGON_INFO_PLIST_IN}"
             "-DAPP_BUNDLE=${FLAGON_APP_BUNDLE}"
+            "-DPROJECT_VERSION=${PROJECT_VERSION}"
+            "-DFLAGON_SWIFT_DEPLOYMENT_TARGET=${FLAGON_SWIFT_DEPLOYMENT_TARGET}"
+            "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
             -P "${FLAGON_ASSEMBLE_SCRIPT}"
     DEPENDS
         "${FLAGON_BIN_OUT}"
-        "${FLAGON_INFO_PLIST}"
+        "${FLAGON_INFO_PLIST_IN}"
         "${FLAGON_ASSEMBLE_SCRIPT}"
         "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Flagon.entitlements"
         "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Localizable.xcstrings"

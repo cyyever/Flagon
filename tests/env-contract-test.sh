@@ -119,6 +119,11 @@ WINE_NX_COMPAT|dlls/ntdll/loader.c|if \(!nx_status && nx_value\.Length
 WINEMSYNC|server/msync.c|cached = env \? atoi\( env \) : 1
 PROTON_DISABLE_LSTEAMCLIENT|dlls/ntdll/loader.c|use = get_env\( L"PROTON_DISABLE_LSTEAMCLIENT"
 SDL_JOYSTICK_MFI|dlls/winebus.sys/bus_sdl.c|SDL_HINT_JOYSTICK_MFI
+WIN11_DEFAULT|dlls/ntdll/version.c|current_version = &VersionData\[WIN11\]
+RETINA_DEFAULT|dlls/winemac.drv/macdrv_main.c|bool retina_enabled = true;
+MACOS_DEFAULT_DPI|dlls/win32u/sysparams.c|if \(!system_dpi\) system_dpi = macos_default_dpi\(\);
+NVEXT_FAKEDLLS|loader/wine.inf.in|11,,nvapi64\.dll
+MACOS_SYSTEM_PROXY|dlls/ntdll/unix/env.c|CFNetworkCopySystemProxySettings
 CONTRACTS
 
 echo

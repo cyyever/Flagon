@@ -7,7 +7,7 @@ flagon_require_llvm_mingw()
 set(_src "${VENDOR_DIR}/dxvk")
 flagon_check_submodule_pin("vendor/dxvk" "DXVK")
 
-set(ENV{PATH} "/opt/homebrew/bin:/usr/bin:/bin")
+set(ENV{PATH} "${BREW_PREFIX}/bin:/usr/bin:/bin")
 
 set(_cross32 "${BUILD_ROOT_DIR}/dxvk-llvm23-win32.txt")
 set(_cross64 "${BUILD_ROOT_DIR}/dxvk-llvm23-win64.txt")

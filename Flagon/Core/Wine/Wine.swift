@@ -212,16 +212,6 @@ public class Wine {
         at url: URL, args: [String] = [], bottle: Bottle,
         environment: [String: String] = [:], waitForExit: Bool = false, gameMode: Bool = false
     ) async throws {
-        // Windows 11 is the fixed target. Migrate older prefixes before their
-        // first launch, and only record it after winecfg has completed.
-        if bottle.settings.windowsVersion != .win11 {
-            try await changeWinVersion(bottle: bottle, win: .win11)
-            await MainActor.run {
-                bottle.settings.windowsVersion = .win11
-            }
-        }
-        try await enableRetinaMode(bottle: bottle)
-
         // Installer path: stream + log the output. `start /wait` keeps the `wine`
         // process alive until the installer exits, so the stream completes cleanly
         // (no surviving child holds the pipe open).
@@ -330,7 +320,11 @@ public class Wine {
 
     public static func killBottle(bottle: Bottle) throws {
         Task.detached(priority: .userInitiated) {
-            try await runWineserver(["-k"], bottle: bottle)
+            do {
+                _ = try await runWineserver(["-k"], bottle: bottle)
+            } catch {
+                Logger.wineKit.warning("Failed to kill wineserver: \(error.localizedDescription)")
+            }
         }
     }
 
@@ -340,13 +334,11 @@ public class Wine {
     ) -> [String: String] {
         let wineLibPath = WhiskyWineInstaller.libraryFolder
             .appending(path: "Wine").appending(path: "lib").path
-        // Only what the launcher alone can know. The constants that used to sit
-        // here — WINEMSYNC, WINE_DISABLE_IPV6, WHISKY_HIDE_VIRTUAL_AUDIO,
-        // WINE_NX_COMPAT, PROTON_DISABLE_LSTEAMCLIENT, SDL_JOYSTICK_MFI — are
-        // now defaults in the code that reads them (patches 0002, 0007, 0011,
-        // 0016, 0017), each still overridable by setting the variable to
-        // "0". A constant set here has to be mirrored by hand in every harness
-        // that stands in for a GUI launch, and those mirrors drift.
+        // Only what the launcher alone can know. Runtime defaults (Windows 11,
+        // Retina + display DPI, NVAPI/NGX system32 fake DLLs, MULLION_ENABLE_NVEXT,
+        // macOS system proxy inheritance, WINEMSYNC, WINE_DISABLE_IPV6,
+        // WINE_NX_COMPAT, PROTON_DISABLE_LSTEAMCLIENT, SDL_JOYSTICK_MFI) live
+        // in proton-wine and Mullion so GUI, CLI, and test launches stay identical.
         var result: [String: String] = [
             "WINEPREFIX": bottle.url.path,
             "WINEDEBUG": "-all",
@@ -356,7 +348,6 @@ public class Wine {
             // those instructions without a per-bottle preference.
             "ROSETTA_ADVERTISE_AVX": "1",
         ]
-        bottle.settings.environmentVariables(wineEnv: &result)
         result.merge(environment, uniquingKeysWith: { $1 })
         return result
     }
@@ -388,106 +379,5 @@ extension Wine {
         let fileURL = Self.logsFolder.appending(path: dateString).appendingPathExtension("log")
         try "".write(to: fileURL, atomically: true, encoding: .utf8)
         return try FileHandle(forWritingTo: fileURL)
-    }
-}
-
-extension Wine {
-    static func retinaConfigurationState(
-        in userRegURL: URL, dpi: Int
-    ) -> (retinaModeConfigured: Bool, logPixelsConfigured: Bool) {
-        guard let contents = try? String(contentsOf: userRegURL, encoding: .utf8) else {
-            return (false, false)
-        }
-        let expectedLogPixels = String(format: "dword:%08x", dpi)
-        var currentSection: Substring?
-        var retinaModeConfigured = false
-        var logPixelsConfigured = false
-
-        for rawLine in contents.split(whereSeparator: \.isNewline) {
-            let line = rawLine.drop(while: { $0 == " " || $0 == "\t" })
-            if line.first == "[", let closingBracket = line.firstIndex(of: "]") {
-                currentSection = line[line.index(after: line.startIndex)..<closingBracket]
-                continue
-            }
-            guard let section = currentSection else { continue }
-            if section.caseInsensitiveCompare(#"Software\\Wine\\Mac Driver"#) == .orderedSame {
-                if line.caseInsensitiveCompare(#""RetinaMode"="y""#) == .orderedSame {
-                    retinaModeConfigured = true
-                } else if line.lowercased().hasPrefix(#""retinamode"="#) {
-                    retinaModeConfigured = false
-                }
-            } else if section.caseInsensitiveCompare(#"Control Panel\\Desktop"#) == .orderedSame {
-                let target = #""LogPixels"=\#(expectedLogPixels)"#
-                if line.caseInsensitiveCompare(target) == .orderedSame {
-                    logPixelsConfigured = true
-                } else if line.lowercased().hasPrefix(#""logpixels"="#) {
-                    logPixelsConfigured = false
-                }
-            }
-        }
-        return (retinaModeConfigured, logPixelsConfigured)
-    }
-
-    /// Keep Retina pixels and the primary display's logical UI size in sync.
-    public static func enableRetinaMode(bottle: Bottle) async throws {
-        let dpi = await MainActor.run {
-            Int((96 * (NSScreen.screens.first?.backingScaleFactor ?? 1)).rounded())
-        }
-        let state = Self.retinaConfigurationState(
-            in: bottle.url.appending(path: "user.reg"), dpi: dpi
-        )
-        var commands: [[String]] = []
-        if !state.retinaModeConfigured {
-            commands.append([
-                "reg", "add", #"HKCU\Software\Wine\Mac Driver"#, "/v", "RetinaMode",
-                "/t", "REG_SZ", "/d", "y", "/f",
-            ])
-        }
-        if !state.logPixelsConfigured {
-            commands.append([
-                "reg", "add", #"HKCU\Control Panel\Desktop"#, "/v", "LogPixels",
-                "/t", "REG_DWORD", "/d", String(dpi), "/f",
-            ])
-        }
-        if commands.isEmpty { return }
-        for command in commands {
-            for await output in try Self.runWineProcess(args: command, bottle: bottle) {
-                if case .terminated(let process) = output, process.terminationStatus != 0 {
-                    let message =
-                        "Configuring Retina scaling failed with exit code \(process.terminationStatus)."
-                    throw NSError(
-                        domain: "WhiskyKit.Wine", code: Int(process.terminationStatus),
-                        userInfo: [NSLocalizedDescriptionKey: message]
-                    )
-                }
-            }
-        }
-    }
-
-    @discardableResult
-    public static func changeWinVersion(
-        bottle: Bottle, win: WinVersion, environment: [String: String] = [:]
-    ) async throws -> String {
-        var result = ""
-        for await output in try runWineProcess(
-            args: ["winecfg", "-v", win.rawValue], bottle: bottle, environment: environment
-        ) {
-            switch output {
-            case .started:
-                break
-            case .message(let message), .error(let message):
-                result += message
-            case .terminated(let process):
-                guard process.terminationStatus == 0 else {
-                    throw NSError(
-                        domain: "WhiskyKit.Wine", code: Int(process.terminationStatus),
-                        userInfo: [
-                            NSLocalizedDescriptionKey: "winecfg failed with exit code \(process.terminationStatus)."
-                        ]
-                    )
-                }
-            }
-        }
-        return result
     }
 }

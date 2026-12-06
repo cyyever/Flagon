@@ -88,30 +88,13 @@ final class BottleVM: ObservableObject, @unchecked Sendable {
             withIntermediateDirectories: true
         )
         let bottle = Bottle(bottleUrl: newBottleDir, inFlight: true)
-        await MainActor.run {
-            self.bottles.append(bottle)
-        }
-
-        do {
-            bottle.settings.name = name
-            try await Wine.changeWinVersion(bottle: bottle, win: .win11)
-            try await Wine.enableRetinaMode(bottle: bottle)
-            bottle.settings.wineVersion = WhiskyWineInstaller.whiskyWineVersion() ?? SemanticVersion(0, 0, 0)
-
-            return await MainActor.run {
-                self.bottlesList.paths.append(newBottleDir)
-                bottle.isAvailable = true
-                bottle.inFlight = false
-                self.loadBottles()
-                return self.bottles.first(where: { $0.url == newBottleDir }) ?? bottle
-            }
-        } catch {
-            await MainActor.run {
-                if let index = self.bottles.firstIndex(of: bottle) {
-                    self.bottles.remove(at: index)
-                }
-            }
-            throw error
+        bottle.settings.name = name
+        return await MainActor.run {
+            self.bottlesList.paths.append(newBottleDir)
+            bottle.isAvailable = true
+            bottle.inFlight = false
+            self.loadBottles()
+            return self.bottles.first(where: { $0.url == newBottleDir }) ?? bottle
         }
     }
 }

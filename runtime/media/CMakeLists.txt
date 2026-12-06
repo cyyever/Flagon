@@ -2,22 +2,22 @@
 # Exports a pure C ABI (flagon_media.h) for winedmo.so and a C++26 PE queue (wm_queue.h)
 # for wmvcore.dll (both i386 and x86_64).
 
-set(_out "${CMAKE_CURRENT_SOURCE_DIR}/build")
-file(MAKE_DIRECTORY "${_out}")
+set(_out "${CMAKE_CURRENT_BINARY_DIR}")
+
+# Maintain a preset-aware build/runtime-media symlink for vendor/proton-wine's Makefile.in.
+file(MAKE_DIRECTORY "${CMAKE_SOURCE_DIR}/build")
+file(REMOVE "${CMAKE_SOURCE_DIR}/build/runtime-media")
+file(CREATE_LINK "${_out}" "${CMAKE_SOURCE_DIR}/build/runtime-media" SYMBOLIC)
 
 set(FLAGON_MEDIA_LIB          "${_out}/libflagon_media.a"        PARENT_SCOPE)
 set(FLAGON_WMQUEUE_I386_LIB   "${_out}/libflagon_wmqueue-i386.a" PARENT_SCOPE)
 set(FLAGON_WMQUEUE_X86_64_LIB "${_out}/libflagon_wmqueue-x86_64.a" PARENT_SCOPE)
 set(FLAGON_MEDIA_TEST_BIN     "${_out}/test_media"               PARENT_SCOPE)
-set(FLAGON_WMQUEUE_TEST_BIN   "${_out}/test_wm_queue"            PARENT_SCOPE)
 
 set(_cxx26_common -std=c++26 -fno-exceptions -fno-rtti -Wall -Wextra -Werror)
-set(_lib_flags ${_cxx26_common} ${FLAGON_C_OPT_FLAGS} -fPIC ${FLAGON_X86_64_ARCH_FLAGS} -fvisibility=hidden -fvisibility-inlines-hidden)
-set(_san_flags ${_cxx26_common} -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer)
-set(_pe_i386_flags   ${_cxx26_common} ${FLAGON_C_OPT_FLAGS} ${FLAGON_I386_ARCH_FLAGS} -ftrivial-auto-var-init=zero -ffunction-sections -fdata-sections)
-set(_pe_x86_64_flags ${_cxx26_common} ${FLAGON_C_OPT_FLAGS} ${FLAGON_X86_64_ARCH_FLAGS} -ftrivial-auto-var-init=zero -ffunction-sections -fdata-sections)
-
-set(_ffmpeg_inc "-I${FLAGON_FFMPEG_DIR}/include")
+set(_lib_flags    ${_cxx26_common} ${FLAGON_C_OPT_FLAGS} -fPIC ${FLAGON_X86_64_ARCH_FLAGS} -fvisibility=hidden -fvisibility-inlines-hidden)
+set(_san_flags    ${_cxx26_common} -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer)
+set(_ffmpeg_inc   "-I${FLAGON_FFMPEG_DIR}/include")
 set(_ffmpeg_link
     "${FLAGON_FFMPEG_DIR}/lib/libavcodec.a"
     "${FLAGON_FFMPEG_DIR}/lib/libswscale.a"
@@ -26,32 +26,25 @@ set(_ffmpeg_link
     -lz -lm -lpthread
 )
 
-# --- Unix x86_64 static library for winedmo.so ---
-add_custom_command(
-    OUTPUT "${_out}/transform.o"
-    COMMAND "${FLAGON_X86_CXX}" ${_lib_flags} "-I${CMAKE_CURRENT_SOURCE_DIR}" "${_ffmpeg_inc}"
-            -c "${CMAKE_CURRENT_SOURCE_DIR}/transform.cpp" -o "${_out}/transform.o"
-    DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/transform.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/flagon_media.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg_raii.hpp"
-        "${FLAGON_FFMPEG_STAMP}"
-    COMMENT "Compiling runtime/media/transform.cpp (x86_64 C++26)"
-    VERBATIM
-)
+function(_flagon_media_x86_obj stem suffix)
+    set(_obj "${_out}/${stem}${suffix}.o")
+    add_custom_command(
+        OUTPUT "${_obj}"
+        COMMAND "${FLAGON_X86_CXX}" ${ARGN} "-I${CMAKE_CURRENT_SOURCE_DIR}" "${_ffmpeg_inc}"
+                -c "${CMAKE_CURRENT_SOURCE_DIR}/${stem}.cpp" -o "${_obj}"
+        DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/${stem}.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/flagon_media.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg_raii.hpp"
+            "${FLAGON_FFMPEG_STAMP}"
+        COMMENT "Compiling runtime/media/${stem}.cpp (x86_64 C++26${suffix})"
+        VERBATIM
+    )
+endfunction()
 
-add_custom_command(
-    OUTPUT "${_out}/decoder.o"
-    COMMAND "${FLAGON_X86_CXX}" ${_lib_flags} "-I${CMAKE_CURRENT_SOURCE_DIR}" "${_ffmpeg_inc}"
-            -c "${CMAKE_CURRENT_SOURCE_DIR}/decoder.cpp" -o "${_out}/decoder.o"
-    DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/decoder.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/flagon_media.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg_raii.hpp"
-        "${FLAGON_FFMPEG_STAMP}"
-    COMMENT "Compiling runtime/media/decoder.cpp (x86_64 C++26)"
-    VERBATIM
-)
+# --- Unix x86_64 static library for winedmo.so ---
+_flagon_media_x86_obj(transform "" ${_lib_flags})
+_flagon_media_x86_obj(decoder   "" ${_lib_flags})
 
 add_custom_command(
     OUTPUT "${_out}/libflagon_media.a"
@@ -61,79 +54,45 @@ add_custom_command(
     VERBATIM
 )
 add_custom_target(flagon-media DEPENDS "${_out}/libflagon_media.a")
+add_dependencies(flagon-media ensure-ffmpeg)
 
 # --- Windows PE static libraries (i386 + x86_64) for wmvcore.dll ---
-add_custom_command(
-    OUTPUT "${_out}/wm_queue-i386.o"
-    COMMAND "${FLAGON_LLVM_MINGW_BIN}/i686-w64-mingw32-clang++" ${_pe_i386_flags}
-            "-I${CMAKE_CURRENT_SOURCE_DIR}"
-            -c "${CMAKE_CURRENT_SOURCE_DIR}/wm_queue.cpp" -o "${_out}/wm_queue-i386.o"
-    DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/wm_queue.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/wm_queue.h"
-    COMMENT "Compiling runtime/media/wm_queue.cpp (i386 PE C++26)"
-    VERBATIM
-)
-add_custom_command(
-    OUTPUT "${_out}/libflagon_wmqueue-i386.a"
-    COMMAND "${FLAGON_LLVM_MINGW_BIN}/i686-w64-mingw32-ar" rcs "${_out}/libflagon_wmqueue-i386.a" "${_out}/wm_queue-i386.o"
-    DEPENDS "${_out}/wm_queue-i386.o"
-    VERBATIM
-)
+function(_flagon_wmqueue_pe arch triple)
+    set(_obj "${_out}/wm_queue-${arch}.o")
+    set(_lib "${_out}/libflagon_wmqueue-${arch}.a")
+    add_custom_command(
+        OUTPUT "${_obj}"
+        COMMAND "${FLAGON_LLVM_MINGW_BIN}/${triple}-clang++"
+                ${_cxx26_common} ${FLAGON_C_OPT_FLAGS} ${ARGN}
+                -ftrivial-auto-var-init=zero -ffunction-sections -fdata-sections
+                "-I${CMAKE_CURRENT_SOURCE_DIR}"
+                -c "${CMAKE_CURRENT_SOURCE_DIR}/wm_queue.cpp" -o "${_obj}"
+        DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/wm_queue.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/wm_queue.h"
+            "${FLAGON_LLVM_MINGW_STAMP}"
+        COMMENT "Compiling runtime/media/wm_queue.cpp (${arch} PE C++26)"
+        VERBATIM
+    )
+    add_custom_command(
+        OUTPUT "${_lib}"
+        COMMAND "${FLAGON_LLVM_MINGW_BIN}/${triple}-ar" rcs "${_lib}" "${_obj}"
+        DEPENDS "${_obj}"
+        VERBATIM
+    )
+endfunction()
 
-add_custom_command(
-    OUTPUT "${_out}/wm_queue-x86_64.o"
-    COMMAND "${FLAGON_LLVM_MINGW_BIN}/x86_64-w64-mingw32-clang++" ${_pe_x86_64_flags}
-            "-I${CMAKE_CURRENT_SOURCE_DIR}"
-            -c "${CMAKE_CURRENT_SOURCE_DIR}/wm_queue.cpp" -o "${_out}/wm_queue-x86_64.o"
-    DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/wm_queue.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/wm_queue.h"
-    COMMENT "Compiling runtime/media/wm_queue.cpp (x86_64 PE C++26)"
-    VERBATIM
-)
-add_custom_command(
-    OUTPUT "${_out}/libflagon_wmqueue-x86_64.a"
-    COMMAND "${FLAGON_LLVM_MINGW_BIN}/x86_64-w64-mingw32-ar" rcs "${_out}/libflagon_wmqueue-x86_64.a" "${_out}/wm_queue-x86_64.o"
-    DEPENDS "${_out}/wm_queue-x86_64.o"
-    VERBATIM
-)
+_flagon_wmqueue_pe(i386   i686-w64-mingw32   ${FLAGON_I386_ARCH_FLAGS})
+_flagon_wmqueue_pe(x86_64 x86_64-w64-mingw32 ${FLAGON_X86_64_ARCH_FLAGS})
 add_custom_target(flagon-wmqueue
     DEPENDS "${_out}/libflagon_wmqueue-i386.a" "${_out}/libflagon_wmqueue-x86_64.a"
 )
+add_dependencies(flagon-wmqueue ensure-llvm-mingw)
 
 # --- ASan + UBSan unit tests ---
-add_custom_command(
-    OUTPUT "${_out}/transform-san.o"
-    COMMAND "${FLAGON_X86_CXX}" ${_san_flags} "-I${CMAKE_CURRENT_SOURCE_DIR}" "${_ffmpeg_inc}"
-            -c "${CMAKE_CURRENT_SOURCE_DIR}/transform.cpp" -o "${_out}/transform-san.o"
-    DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/transform.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/flagon_media.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg_raii.hpp"
-        "${FLAGON_FFMPEG_STAMP}"
-    VERBATIM
-)
-add_custom_command(
-    OUTPUT "${_out}/decoder-san.o"
-    COMMAND "${FLAGON_X86_CXX}" ${_san_flags} "-I${CMAKE_CURRENT_SOURCE_DIR}" "${_ffmpeg_inc}"
-            -c "${CMAKE_CURRENT_SOURCE_DIR}/decoder.cpp" -o "${_out}/decoder-san.o"
-    DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/decoder.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/flagon_media.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg_raii.hpp"
-        "${FLAGON_FFMPEG_STAMP}"
-    VERBATIM
-)
-add_custom_command(
-    OUTPUT "${_out}/wm_queue-san.o"
-    COMMAND "${FLAGON_HOST_CXX}" ${_san_flags} "-I${CMAKE_CURRENT_SOURCE_DIR}"
-            -c "${CMAKE_CURRENT_SOURCE_DIR}/wm_queue.cpp" -o "${_out}/wm_queue-san.o"
-    DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/wm_queue.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/wm_queue.h"
-    VERBATIM
-)
+_flagon_media_x86_obj(transform "-san" ${_san_flags})
+_flagon_media_x86_obj(decoder   "-san" ${_san_flags})
+
 add_custom_command(
     OUTPUT "${_out}/test_media"
     COMMAND "${FLAGON_X86_CXX}" ${_san_flags} "-I${CMAKE_CURRENT_SOURCE_DIR}"
@@ -145,21 +104,23 @@ add_custom_command(
         "${CMAKE_CURRENT_SOURCE_DIR}/flagon_media.h"
         "${_out}/transform-san.o"
         "${_out}/decoder-san.o"
-    COMMENT "Linking runtime/media/build/test_media (ASan+UBSan)"
+    COMMENT "Linking test_media (x86_64 ASan+UBSan)"
     VERBATIM
 )
-add_custom_command(
-    OUTPUT "${_out}/test_wm_queue"
-    COMMAND "${FLAGON_HOST_CXX}" ${_san_flags} "-I${CMAKE_CURRENT_SOURCE_DIR}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/test_wm_queue.cpp"
-            "${_out}/wm_queue-san.o" -o "${_out}/test_wm_queue"
-    DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/test_wm_queue.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/wm_queue.h"
-        "${_out}/wm_queue-san.o"
-    COMMENT "Linking runtime/media/build/test_wm_queue (native host ASan+UBSan)"
-    VERBATIM
+
+add_executable(test_wm_queue EXCLUDE_FROM_ALL
+    test_wm_queue.cpp
+    wm_queue.cpp
 )
+target_include_directories(test_wm_queue PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_options(test_wm_queue PRIVATE
+    -fno-exceptions -fno-rtti -ftrivial-auto-var-init=zero
+    -Wall -Wextra -Werror
+    -UNDEBUG -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
+)
+target_link_options(test_wm_queue PRIVATE -fsanitize=address,undefined)
+
 add_custom_target(flagon-media-tests
-    DEPENDS "${_out}/test_media" "${_out}/test_wm_queue"
+    DEPENDS "${_out}/test_media" test_wm_queue
 )
+add_dependencies(flagon-media-tests ensure-ffmpeg)

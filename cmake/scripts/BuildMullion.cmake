@@ -18,7 +18,9 @@ if(NOT EXISTS "${_src}/include/native/directx/d3d11.h")
 endif()
 
 # Verify x86_64 LLVM 23 static libraries
-if(DEFINED ENV{WHISKY_MULLION_LLVM} AND NOT "$ENV{WHISKY_MULLION_LLVM}" STREQUAL "")
+if(DEFINED ENV{FLAGON_MULLION_LLVM} AND NOT "$ENV{FLAGON_MULLION_LLVM}" STREQUAL "")
+    set(_llvm_prefix "$ENV{FLAGON_MULLION_LLVM}")
+elseif(DEFINED ENV{WHISKY_MULLION_LLVM} AND NOT "$ENV{WHISKY_MULLION_LLVM}" STREQUAL "")
     set(_llvm_prefix "$ENV{WHISKY_MULLION_LLVM}")
 else()
     set(_llvm_prefix "${VENDOR_DIR}/llvm23-x86_64")
@@ -57,10 +59,12 @@ foreach(_mt IN LISTS _metal_dirs)
         break()
     endif()
 endforeach()
-set(ENV{PATH} "${_metal_prefix}/opt/homebrew/opt/llvm/bin:/opt/homebrew/bin:/usr/bin:/bin")
+set(ENV{PATH} "${_metal_prefix}${BREW_PREFIX}/opt/llvm/bin:${BREW_PREFIX}/bin:/usr/bin:/bin")
 
 set(_tests_opt "false")
-if(DEFINED ENV{WHISKY_MULLION_TESTS} AND NOT "$ENV{WHISKY_MULLION_TESTS}" STREQUAL "")
+if(DEFINED ENV{FLAGON_MULLION_TESTS} AND NOT "$ENV{FLAGON_MULLION_TESTS}" STREQUAL "")
+    set(_tests_opt "$ENV{FLAGON_MULLION_TESTS}")
+elseif(DEFINED ENV{WHISKY_MULLION_TESTS} AND NOT "$ENV{WHISKY_MULLION_TESTS}" STREQUAL "")
     set(_tests_opt "$ENV{WHISKY_MULLION_TESTS}")
 endif()
 
@@ -78,6 +82,8 @@ set(_meson_opts
     "-Dc_args=['-march=x86-64-v3','-mprefer-vector-width=128']"
     "-Dcpp_args=['-march=x86-64-v3','-mprefer-vector-width=128']"
     -Denable_d3d12=true
+    -Denable_nvapi=true
+    -Denable_nvngx=true
     "-Denable_tests=${_tests_opt}"
 )
 
@@ -97,11 +103,13 @@ else()
         string(FIND "${_cmd_txt}" "b_ndebug = ${MESON_NDEBUG}" _has_ndbg)
         string(FIND "${_cmd_txt}" "strip = ${MESON_STRIP}" _has_strip)
         string(FIND "${_cmd_txt}" "enable_tests = ${_tests_opt}" _has_tests)
+        string(FIND "${_cmd_txt}" "enable_nvapi = true" _has_nvapi)
+        string(FIND "${_cmd_txt}" "enable_nvngx = true" _has_nvngx)
         string(FIND "${_cmd_txt}" "native_llvm_path = ${_llvm_prefix}" _has_llvm)
         string(FIND "${_cmd_txt}" "wine_build_path = ${_wine_build}" _has_wb)
         string(FIND "${_cmd_txt}" "prefix = ${_stage}" _has_pfx)
         string(FIND "${_cmd_txt}" "x86-64-v3" _has_isa)
-        if(_has_bt EQUAL -1 OR _has_ndbg EQUAL -1 OR _has_strip EQUAL -1 OR _has_tests EQUAL -1 OR _has_llvm EQUAL -1 OR _has_wb EQUAL -1 OR _has_pfx EQUAL -1 OR _has_isa EQUAL -1)
+        if(_has_bt EQUAL -1 OR _has_ndbg EQUAL -1 OR _has_strip EQUAL -1 OR _has_tests EQUAL -1 OR _has_nvapi EQUAL -1 OR _has_nvngx EQUAL -1 OR _has_llvm EQUAL -1 OR _has_wb EQUAL -1 OR _has_pfx EQUAL -1 OR _has_isa EQUAL -1)
             flagon_run(COMMAND meson setup --reconfigure ${_meson_opts} "${_build}" WORKING_DIRECTORY "${_src}")
         endif()
     endif()
@@ -122,17 +130,43 @@ else()
         src/d3d11/d3d11.dll
         src/d3d12/d3d12.dll
         src/d3d12/d3d12core.dll
+        src/nvapi/nvapi64.dll
+        src/nvngx/nvngx.dll
     )
     flagon_run(COMMAND meson install -C "${_build}" --no-rebuild --quiet)
 endif()
 
 message(STATUS "Installing Mullion builtins to ${_wine_lib}")
+set(_ngx_key "$ENV{MULLION_NGX_SIGNING_KEY}")
+set(_ngx_cert "$ENV{MULLION_NGX_SIGNING_CERT}")
+if(NOT _ngx_cert)
+    set(_ngx_cert "${_src}/src/nvngx/signing/mullion-ngx.pem")
+endif()
+find_program(_osslsigncode osslsigncode)
+
 file(GLOB _stage_dlls "${_stage}/x86_64-windows/*.dll")
 foreach(_dll IN LISTS _stage_dlls)
-    # Stamp Wine builtin signature in stage so SHA-256 comparison matches installed copies
-    # and Wine permits winemetal.dll to load its paired winemetal.so Unix library.
+    # Stamp Wine builtin signature in stage BEFORE any Authenticode signing so the
+    # PE hash covers the builtin marker and SHA-256 matches installed copies.
     flagon_mark_wine_builtin("${_dll}")
     get_filename_component(_base "${_dll}" NAME)
+    if(_base STREQUAL "nvngx.dll")
+        if(_ngx_key AND EXISTS "${_ngx_key}" AND EXISTS "${_ngx_cert}" AND _osslsigncode)
+            set(_signed "${_dll}.signed")
+            file(REMOVE "${_signed}")
+            flagon_run(COMMAND "${_osslsigncode}" sign
+                -certs "${_ngx_cert}"
+                -key "${_ngx_key}"
+                -n "Mullion NGX"
+                -h sha256
+                -in "${_dll}"
+                -out "${_signed}")
+            file(RENAME "${_signed}" "${_dll}")
+            message(STATUS "Authenticode-signed nvngx.dll with ${_ngx_cert}")
+        else()
+            message(WARNING "nvngx.dll is unsigned (set MULLION_NGX_SIGNING_KEY and install osslsigncode for Authenticode-signed NGX/DLSS)")
+        endif()
+    endif()
     set(_dst "${_wine_lib}/x86_64-windows/${_base}")
     set(_need_copy TRUE)
     if(EXISTS "${_dst}")
@@ -165,7 +199,7 @@ if(_wm_updated)
     flagon_run(COMMAND /usr/bin/codesign --force --sign - "${_wm_dst}")
 endif()
 
-foreach(_req d3d10core.dll d3d11.dll d3d12.dll d3d12core.dll dxgi.dll winemetal.dll)
+foreach(_req d3d10core.dll d3d11.dll d3d12.dll d3d12core.dll dxgi.dll nvapi64.dll nvngx.dll winemetal.dll)
     set(_req_path "${_wine_lib}/x86_64-windows/${_req}")
     if(NOT EXISTS "${_req_path}")
         message(FATAL_ERROR "Mullion install incomplete: missing ${_req}")

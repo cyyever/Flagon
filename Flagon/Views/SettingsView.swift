@@ -20,32 +20,12 @@ import SwiftUI
 
 struct SettingsView: View {
     @AppStorage("killOnTerminate") var killOnTerminate = true
-    @ObservedObject private var bottleVM = BottleVM.shared
     @Environment(\.colorScheme) private var colorScheme
-
-    private var followSystemProxy: Binding<Bool> {
-        Binding(
-            get: {
-                bottleVM.bottles.first(where: \.isAvailable)?.settings.followSystemProxy ?? true
-            },
-            set: { newValue in
-                for bottle in bottleVM.bottles where bottle.isAvailable {
-                    bottle.settings.followSystemProxy = newValue
-                }
-            }
-        )
-    }
 
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
                 Toggle("Stop apps when quitting Flagon", isOn: $killOnTerminate)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                Divider()
-                    .opacity(0.4)
-                    .padding(.horizontal, 16)
-                Toggle("config.followSystemProxy", isOn: followSystemProxy)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
             }

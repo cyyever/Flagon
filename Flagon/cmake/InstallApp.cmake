@@ -1,4 +1,4 @@
-# Pure CMake installer for /Applications/Flagon.app (zero bash).
+# Pure CMake installer for /Applications/Flagon.app (zero bash, zero PlistBuddy).
 # Required -D variables: APP_BUNDLE
 
 cmake_minimum_required(VERSION 3.30)
@@ -35,23 +35,22 @@ endif()
 
 file(REMOVE_RECURSE "${_dst}")
 execute_process(
-    COMMAND /bin/cp -R "${APP_BUNDLE}" "${_dst}"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory "${APP_BUNDLE}" "${_dst}"
     RESULT_VARIABLE _cp_rc
 )
 if(NOT _cp_rc EQUAL 0)
     message(FATAL_ERROR "Failed to copy ${APP_BUNDLE} to ${_dst}")
 endif()
 
-execute_process(
-    COMMAND /usr/libexec/PlistBuddy -c "Print :FlagonBuildSHA" "${_dst}/Contents/Info.plist"
-    OUTPUT_VARIABLE _sha
-    OUTPUT_STRIP_TRAILING_WHITESPACE
-    ERROR_QUIET
-)
-execute_process(
-    COMMAND /usr/libexec/PlistBuddy -c "Print :FlagonBuildDate" "${_dst}/Contents/Info.plist"
-    OUTPUT_VARIABLE _stamp
-    OUTPUT_STRIP_TRAILING_WHITESPACE
-    ERROR_QUIET
-)
+set(_sha "unknown")
+set(_stamp "unknown")
+if(EXISTS "${_dst}/Contents/Info.plist")
+    file(READ "${_dst}/Contents/Info.plist" _plist)
+    if(_plist MATCHES "<key>FlagonBuildSHA</key>[ \t\r\n]*<string>([^<]*)</string>")
+        set(_sha "${CMAKE_MATCH_1}")
+    endif()
+    if(_plist MATCHES "<key>FlagonBuildDate</key>[ \t\r\n]*<string>([^<]*)</string>")
+        set(_stamp "${CMAKE_MATCH_1}")
+    endif()
+endif()
 message(STATUS "Installed Flagon.app (${_sha}, ${_stamp}) to ${_dst}")

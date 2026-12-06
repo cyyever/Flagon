@@ -14,7 +14,6 @@ set(_out_dir  "${VENDOR_DIR}/kosmickrisp")
 
 # ARM brew meson/ninja + keg-only llvm (phase 1 needs llvm-config).
 set(ENV{PATH} "${BREW_PREFIX}/opt/llvm/bin:${BREW_PREFIX}/bin:/usr/bin:/bin:/usr/sbin:/sbin")
-flagon_link_probe()
 
 set(_x86_cc  "${CLANG23_BIN}/clang23-macos-x86_64")
 set(_x86_cxx "${CLANG23_BIN}/clangxx23-macos-x86_64")

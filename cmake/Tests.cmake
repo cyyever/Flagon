@@ -15,11 +15,16 @@ else()
 endif()
 add_test(
     NAME flagon_wm_queue_unit
-    COMMAND "${FLAGON_WMQUEUE_TEST_BIN}"
+    COMMAND $<TARGET_FILE:test_wm_queue>
 )
 add_test(
     NAME flagon_http_unit
-    COMMAND "${FLAGON_HTTP_TEST_BIN}"
+    COMMAND $<TARGET_FILE:test_http>
+)
+add_test(
+    NAME env_contract
+    COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/env-contract-test.sh"
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
 )
 if(FLAGON_IS_MACOS)
     add_test(
@@ -36,7 +41,7 @@ endif()
 
 add_custom_target(check
     COMMAND "${CMAKE_SOURCE_DIR}/tests/run-all.sh"
-    DEPENDS flagon-media-tests
+    DEPENDS flagon-media-tests flagon-http-tests
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     COMMENT "Running full Flagon automated regression suite"
     USES_TERMINAL

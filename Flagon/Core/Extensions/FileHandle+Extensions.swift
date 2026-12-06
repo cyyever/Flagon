@@ -102,7 +102,7 @@ extension FileHandle {
                 "Wine patch series \(installed) != app's \(skew.expected); run 'make proton'"
             )
         }
-        header += "Windows Version: \(bottle.settings.windowsVersion)\n\n"
+        header += "\n"
 
         write(line: header)
     }

@@ -45,19 +45,8 @@ set(_stamp      "${_prefix}/.built")
 
 set(_osx_cmake_args "")
 if(FLAGON_IS_MACOS)
-    if(DEFINED ENV{SDKROOT} AND IS_DIRECTORY "$ENV{SDKROOT}/usr/include")
-        set(_macos_sdk "$ENV{SDKROOT}")
-    elseif(IS_DIRECTORY "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include")
-        get_filename_component(_macos_sdk "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk" REALPATH)
-    else()
-        execute_process(
-            COMMAND /usr/bin/xcrun --show-sdk-path
-            OUTPUT_VARIABLE _macos_sdk
-            OUTPUT_STRIP_TRAILING_WHITESPACE
-        )
-    endif()
     set(_osx_cmake_args
-        "-DCMAKE_OSX_SYSROOT=${_macos_sdk}"
+        "-DCMAKE_OSX_SYSROOT=${MACOS_SDK}"
         "-DCMAKE_OSX_DEPLOYMENT_TARGET=${MACOS_DEPLOYMENT_TARGET}"
     )
 endif()

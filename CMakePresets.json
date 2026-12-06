@@ -8,44 +8,56 @@
   "configurePresets": [
     {
       "name": "default",
-      "displayName": "Flagon Release (Ninja, 1 job)",
+      "displayName": "Flagon Release (Ninja)",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/cmake",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "FLAGON_BUILD_JOBS": "1"
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "relwithdebinfo",
+      "displayName": "Flagon RelWithDebInfo (Ninja)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/cmake-relwithdebinfo",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
+    },
+    {
+      "name": "debug",
+      "displayName": "Flagon Debug (Ninja)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/cmake-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
       }
     }
   ],
   "buildPresets": [
     {
       "name": "default",
-      "configurePreset": "default",
-      "jobs": 1
+      "configurePreset": "default"
     },
     {
       "name": "app",
       "configurePreset": "default",
-      "targets": ["install-app"],
-      "jobs": 1
+      "targets": ["install-app"]
     },
     {
       "name": "proton",
       "configurePreset": "default",
-      "targets": ["proton", "mullion"],
-      "jobs": 1
+      "targets": ["proton", "mullion"]
     },
     {
       "name": "mullion",
       "configurePreset": "default",
-      "targets": ["mullion"],
-      "jobs": 1
+      "targets": ["mullion"]
     },
     {
       "name": "media",
       "configurePreset": "default",
-      "targets": ["flagon-media", "flagon-wmqueue", "flagon-media-tests"],
-      "jobs": 1
+      "targets": ["flagon-media", "flagon-wmqueue", "flagon-media-tests"]
     }
   ],
   "testPresets": [
