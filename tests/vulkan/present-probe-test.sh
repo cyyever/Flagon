@@ -35,7 +35,7 @@ EXE="$PROJECT_DIR/tests/vulkan/vk-present-probe"
 
 if [ ! -x "$EXE" ] || [ "$SRC" -nt "$EXE" ]; then
     SDK="$(xcrun --show-sdk-path)"
-    HOST_CC="/opt/homebrew/opt/llvm/bin/clang"
+    HOST_CC="$PROJECT_DIR/vendor/llvm23-host/bin/clang"
     [ -x "$HOST_CC" ] || HOST_CC="$(xcrun --find clang)"
     "$HOST_CC" -arch x86_64 -isysroot "$SDK" -std=gnu23 -fobjc-arc -ftrivial-auto-var-init=zero -Wno-deprecated-declarations \
         -framework Cocoa -framework QuartzCore -framework ImageIO \

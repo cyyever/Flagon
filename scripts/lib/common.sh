@@ -54,11 +54,10 @@ require_tools() {
 }
 
 whisky_clang23_macos_dir() {
-    local arm_prefix llvm_bin sdk out_dir
-    arm_prefix="$(brew --prefix)"
-    llvm_bin="$arm_prefix/opt/llvm/bin"
+    local llvm_bin sdk out_dir
+    llvm_bin="$PROJECT_DIR/vendor/llvm23-host/bin"
     [ -x "$llvm_bin/clang" ] && [ -x "$llvm_bin/clang++" ] || {
-        echo "ERROR: Homebrew LLVM 23 clang not found at $llvm_bin (brew install llvm)." >&2
+        echo "ERROR: Fork LLVM 23 clang not found at $llvm_bin (run 'cmake --build build/cmake --target llvm-host')." >&2
         return 1
     }
     if [ -n "${SDKROOT:-}" ] && [ -d "$SDKROOT/usr/include" ]; then

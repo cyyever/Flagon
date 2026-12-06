@@ -17,8 +17,8 @@ set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 
-# The ARM Homebrew llvm keg carries clang-tidy / run-clang-tidy.
-export PATH="/opt/homebrew/opt/llvm/bin:$PATH"
+# The vendored cyyever/llvm-project fork carries clang-tidy / run-clang-tidy.
+export PATH="$PROJECT_DIR/vendor/llvm23-host/bin:$PATH"
 require_tools clang-tidy run-clang-tidy
 
 cd "$PROJECT_DIR"

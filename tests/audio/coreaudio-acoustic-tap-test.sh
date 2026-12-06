@@ -62,7 +62,7 @@ trap cleanup EXIT
 
 echo "=== 1. Build silent CoreAudio Process Tap probe & Wine acoustic PEs ==="
 SDK="$(xcrun --show-sdk-path)"
-HOST_CC="/opt/homebrew/opt/llvm/bin/clang"
+HOST_CC="$PROJECT_DIR/vendor/llvm23-host/bin/clang"
 [ -x "$HOST_CC" ] || HOST_CC="$(xcrun --find clang)"
 "$HOST_CC" -isysroot "$SDK" -std=gnu23 -fobjc-arc -O2 -Wall -Wextra -ftrivial-auto-var-init=zero \
     -framework CoreAudio -framework Foundation \

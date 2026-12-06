@@ -14,8 +14,8 @@ PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DXVK="$PROJECT_DIR/vendor/dxvk"
 [ -d "$DXVK/src/util" ] || { echo "SKIP: vendor/dxvk not present"; exit 0; }
 
-if [ -x /opt/homebrew/opt/llvm/bin/clang++ ]; then
-    CXX=/opt/homebrew/opt/llvm/bin/clang++
+if [ -x "$PROJECT_DIR/vendor/llvm23-host/bin/clang++" ]; then
+    CXX="$PROJECT_DIR/vendor/llvm23-host/bin/clang++"
 else
     CXX="$(xcrun --find clang++)"
 fi

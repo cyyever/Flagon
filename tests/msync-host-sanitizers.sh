@@ -18,7 +18,7 @@ for start, stop in [('static constexpr unsigned int MSYNC_LIST_BLOCK_SIZE', 'NTS
 PY
 for sanitizer in address,undefined thread; do
     for name in map cache; do
-        /opt/homebrew/opt/llvm/bin/clang -std=gnu23 -O1 -g -fblocks \
+        "$ROOT/vendor/llvm23-host/bin/clang" -std=gnu23 -O1 -g -fblocks \
             -fsanitize="$sanitizer" -fno-sanitize-recover=all \
             -I"$ROOT/vendor/proton-wine/include" -I"$WORK" \
             "$ROOT/tests/msync-$name-atomics.c" -o "$WORK/$name-$sanitizer"
@@ -27,7 +27,7 @@ for sanitizer in address,undefined thread; do
     done
 done
 # Cross-process visibility needs a real shared mapping, separately from TSan.
-/opt/homebrew/opt/llvm/bin/clang -std=gnu23 -O1 -g \
+"$ROOT/vendor/llvm23-host/bin/clang" -std=gnu23 -O1 -g \
     -fsanitize=address,undefined -fno-sanitize-recover=all \
     -I"$ROOT/vendor/proton-wine/include" "$ROOT/tests/msync-shared-atomics.c" \
     -o "$WORK/shared-address,undefined"

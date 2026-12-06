@@ -54,6 +54,10 @@ set(_VUL_SHA            "a5308b62e3bac84cf45c4d7dd5b830aabace4847fdb71f4fd7db3be
 set(_SPIRV_HEADERS_SHA  "5b3a0d099f5c7649e29c0938476c462e71d66ad89a0bde42fa1ba3eb476956c9")
 set(_SPIRV_TOOLS_SHA    "e6c83a215538fbfd265ccf398d3877985055df1273dbed73912bd05307664688")
 set(_VVL_SHA            "36720627913a591ae8ffc0f24b3c04f98af65242c9b7215d1944a85ff5b70e00")
+set(_SPIRV_LLVM_VER     "v23.1.4")
+set(_SPIRV_LLVM_SHA     "8fdf6e9f1991b883af31e7592bb535f7191a1f24438ad8b833099a0989725e86")
+set(_SPIRV_LLVM_HDR_REV "5c6004e758e0c80185ef2cee93ae5c10fa342a5b")
+set(_SPIRV_LLVM_HDR_SHA "cc1bdb9d3ecee75c00eab4e60387909d27152ec5f13ac928ee984ae952b6f70c")
 
 function(_flagon_ensure_target dep_name stamp_file)
     if(EXISTS "${stamp_file}")
@@ -62,6 +66,104 @@ function(_flagon_ensure_target dep_name stamp_file)
         add_custom_target(ensure-${dep_name} DEPENDS ${dep_name})
     endif()
 endfunction()
+
+# ==============================================================================
+# 0. llvm-host: Host Clang/Clang++/LLD/LLVM 23 toolchain from cyyever/llvm-project
+#    Zero Homebrew LLVM dependency; bootstrapped with macOS CLT (or FreeBSD base) clang.
+# ==============================================================================
+set(_llvm_host_osx_args "")
+if(FLAGON_IS_MACOS)
+    set(_llvm_host_osx_args
+        -DCMAKE_OSX_ARCHITECTURES=arm64
+        "-DCMAKE_OSX_DEPLOYMENT_TARGET=${FLAGON_MACOS_DEPLOYMENT_TARGET}"
+        "-DCMAKE_OSX_SYSROOT=${FLAGON_MACOS_SDK}"
+        -DCMAKE_MACOSX_RPATH=ON
+        -DCMAKE_INSTALL_RPATH=@loader_path/../lib
+        -DCOMPILER_RT_ENABLE_IOS=OFF
+        -DCOMPILER_RT_ENABLE_WATCHOS=OFF
+        -DCOMPILER_RT_ENABLE_TVOS=OFF
+        -DCOMPILER_RT_ENABLE_XROS=OFF
+        -DCOMPILER_RT_ENABLE_MACCATALYST=OFF
+        -DDARWIN_osx_ARCHS=arm64|x86_64
+        -DLIBCXX_ENABLE_VENDOR_AVAILABILITY_ANNOTATIONS=ON
+        -DLIBCXX_PSTL_BACKEND=libdispatch
+        -DLIBCXX_INSTALL_LIBRARY_DIR=lib/c++
+        -DLIBCXXABI_INSTALL_LIBRARY_DIR=lib/c++
+        -DLIBUNWIND_INSTALL_LIBRARY_DIR=lib/unwind
+    )
+else()
+    set(_llvm_host_osx_args
+        "-DCMAKE_INSTALL_RPATH=\$ORIGIN/../lib"
+    )
+endif()
+
+ExternalProject_Add(ep_llvm_host
+    PREFIX "${_ep_root}/llvm-host"
+    SOURCE_DIR "${FLAGON_VENDOR_DIR}/llvm-project/llvm"
+    BINARY_DIR "${FLAGON_VENDOR_DIR}/llvm23-build-host"
+    DOWNLOAD_COMMAND ""
+    LIST_SEPARATOR |
+    CMAKE_GENERATOR Ninja
+    CMAKE_ARGS
+        -DCMAKE_BUILD_TYPE=Release
+        "-DCMAKE_C_COMPILER=${FLAGON_BOOTSTRAP_CC}"
+        "-DCMAKE_CXX_COMPILER=${FLAGON_BOOTSTRAP_CXX}"
+        "-DCMAKE_INSTALL_PREFIX=${FLAGON_LLVM_HOST_DIR}"
+        -DLLVM_TARGETS_TO_BUILD=X86|AArch64
+        -DLLVM_ENABLE_PROJECTS=clang|lld|clang-tools-extra
+        -DLLVM_ENABLE_RUNTIMES=compiler-rt|libcxx|libcxxabi|libunwind
+        -DLLVM_BUILD_LLVM_DYLIB=ON
+        -DLLVM_LINK_LLVM_DYLIB=ON
+        -DCLANG_LINK_CLANG_DYLIB=ON
+        -DLLVM_ENABLE_ZLIB=ON
+        -DLLVM_ENABLE_Z3_SOLVER=OFF
+        -DLLVM_ENABLE_ZSTD=OFF
+        -DLLVM_ENABLE_LIBXML2=OFF
+        -DLLVM_ENABLE_TERMINFO=OFF
+        -DLLVM_ENABLE_LIBEDIT=OFF
+        -DLLVM_ENABLE_CURSES=OFF
+        -DLLVM_ENABLE_FFI=OFF
+        -DLLVM_ENABLE_CURL=OFF
+        -DLLVM_ENABLE_HTTPLIB=OFF
+        -DLLVM_ENABLE_TELEMETRY=OFF
+        -DLLVM_ENABLE_ASSERTIONS=OFF
+        -DLLVM_INCLUDE_TESTS=OFF
+        -DLLVM_BUILD_TESTS=OFF
+        -DLLVM_INCLUDE_BENCHMARKS=OFF
+        -DLLVM_INCLUDE_EXAMPLES=OFF
+        -DLLVM_BUILD_EXAMPLES=OFF
+        -DLLVM_INCLUDE_DOCS=OFF
+        -DLLVM_BUILD_DOCS=OFF
+        -DLLVM_ENABLE_BINDINGS=OFF
+        -DLLVM_ENABLE_OCAMLDOC=OFF
+        -DLLVM_INSTALL_UTILS=OFF
+        -DLLVM_OPTIMIZED_TABLEGEN=ON
+        -DCLANG_ENABLE_ARCMT=OFF
+        -DCLANG_ENABLE_STATIC_ANALYZER=OFF
+        -DCLANG_TIDY_ENABLE_STATIC_ANALYZER=OFF
+        -DCOMPILER_RT_BUILD_ORC=OFF
+        -DCOMPILER_RT_BUILD_XRAY=OFF
+        -DCOMPILER_RT_BUILD_MEMPROF=OFF
+        -DCOMPILER_RT_BUILD_CTX_PROFILE=OFF
+        -DLIBCXX_ENABLE_TIME_ZONE_DATABASE=OFF
+        ${_llvm_host_osx_args}
+        ${_ep_ccache_cmake_args}
+    BUILD_COMMAND "${CMAKE_COMMAND}" --build <BINARY_DIR> --parallel "${FLAGON_BUILD_JOBS}"
+    INSTALL_COMMAND "${CMAKE_COMMAND}" --build <BINARY_DIR> --parallel "${FLAGON_BUILD_JOBS}" --target install
+    EXCLUDE_FROM_ALL TRUE
+)
+ExternalProject_Add_Step(ep_llvm_host verify
+    COMMAND "${CMAKE_COMMAND}" -DMODE=verify_llvm_host
+        "-DPREFIX=${FLAGON_LLVM_HOST_DIR}"
+        -P "${_post_step_script}"
+    DEPENDEES install
+)
+add_custom_target(llvm-host DEPENDS ep_llvm_host)
+_flagon_ensure_target(llvm-host "${FLAGON_LLVM_HOST_STAMP}")
+
+if(NOT FLAGON_LLVM_HOST_READY)
+    return()
+endif()
 
 # Shared ExternalProject GnuTLS 3.8.14 static stack (GMP + Nettle + libtasn1 + GnuTLS).
 function(_flagon_add_gnutls_ep ns)
@@ -455,11 +557,12 @@ add_custom_target(ffmpeg DEPENDS ep_ffmpeg)
 _flagon_ensure_target(ffmpeg "${FLAGON_FFMPEG_STAMP}")
 
 # ==============================================================================
-# 4. llvm-mingw: 4-stage pure LLVM 23 Windows PE cross-toolchain
+# 4. llvm-mingw: pure LLVM 23 Windows PE cross-toolchain (using fork llvm-host)
 # ==============================================================================
 add_custom_target(llvm-mingw
     COMMAND ${FLAGON_BUILD_ENV} "${CMAKE_COMMAND}" ${FLAGON_SCRIPT_ARGS}
             -P "${_cmake_scripts}/BuildLlvmMingw.cmake"
+    DEPENDS ensure-llvm-host
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     COMMENT "Building LLVM 23 Windows PE cross-toolchain (vendor/llvm-mingw23)"
     USES_TERMINAL
@@ -499,7 +602,8 @@ if(FLAGON_IS_MACOS)
         PREFIX "${_ep_root}/llvm-x86"
         SOURCE_DIR "${FLAGON_VENDOR_DIR}/llvm-project/llvm"
         BINARY_DIR "${FLAGON_VENDOR_DIR}/llvm23-build-x86_64"
-        DOWNLOAD_COMMAND "${GIT_EXECUTABLE}" -C "${CMAKE_SOURCE_DIR}" submodule update --init --depth 1 vendor/llvm-project
+        DOWNLOAD_COMMAND ""
+        DEPENDS ensure-llvm-host
         CMAKE_GENERATOR Ninja
         CMAKE_ARGS
             "-DCMAKE_BUILD_TYPE=${FLAGON_CMAKE_SUB_BUILD_TYPE}"
@@ -512,6 +616,7 @@ if(FLAGON_IS_MACOS)
             "-DCMAKE_INSTALL_PREFIX=${FLAGON_LLVM_X86_DIR}"
             -DCMAKE_OSX_ARCHITECTURES=x86_64
             "-DCMAKE_OSX_DEPLOYMENT_TARGET=${FLAGON_MACOS_DEPLOYMENT_TARGET}"
+            "-DCMAKE_OSX_SYSROOT=${FLAGON_MACOS_SDK}"
             "-DCMAKE_C_FLAGS=${FLAGON_X86_64_ARCH_FLAGS_STR}"
             "-DCMAKE_CXX_FLAGS=${FLAGON_X86_64_ARCH_FLAGS_STR}"
             -DLLVM_HOST_TRIPLE=x86_64-apple-darwin
@@ -520,13 +625,13 @@ if(FLAGON_IS_MACOS)
             -DLLVM_ENABLE_PROJECTS=
             "-DLLVM_ENABLE_ASSERTIONS=${FLAGON_LLVM_ASSERTIONS}"
             -DLLVM_ENABLE_RTTI=OFF -DLLVM_ENABLE_ZLIB=OFF -DLLVM_ENABLE_ZSTD=OFF
-            -DLLVM_ENABLE_LIBXML2=OFF -DLLVM_ENABLE_TERMINFO=OFF -DLLVM_ENABLE_LIBEDIT=OFF
-            -DLLVM_ENABLE_CURSES=OFF -DLLVM_ENABLE_CURL=OFF -DLLVM_ENABLE_HTTPLIB=OFF
+            -DLLVM_ENABLE_LIBXML2=OFF -DLLVM_ENABLE_LIBEDIT=OFF
+            -DLLVM_ENABLE_CURL=OFF -DLLVM_ENABLE_HTTPLIB=OFF
             -DLLVM_ENABLE_FFI=OFF -DLLVM_ENABLE_DIA_SDK=OFF -DLLVM_ENABLE_LIBPFM=OFF
             -DLLVM_ENABLE_Z3_SOLVER=OFF -DLLVM_ENABLE_TELEMETRY=OFF -DLLVM_ENABLE_BACKTRACES=OFF
             -DLLVM_ENABLE_CRASH_OVERRIDES=OFF -DLLVM_ENABLE_OCAMLDOC=OFF -DLLVM_ENABLE_BINDINGS=OFF
             -DLLVM_ENABLE_PLUGINS=OFF -DLLVM_BUILD_LLVM_DYLIB=OFF -DLLVM_LINK_LLVM_DYLIB=OFF
-            -DLLVM_BUILD_TOOLS=OFF -DLLVM_INCLUDE_TESTS=OFF -DLLVM_BUILD_TESTS=OFF
+            -DLLVM_BUILD_TOOLS=ON -DLLVM_INCLUDE_TESTS=OFF -DLLVM_BUILD_TESTS=OFF
             -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_BUILD_EXAMPLES=OFF
             -DLLVM_INCLUDE_DOCS=OFF -DLLVM_BUILD_DOCS=OFF -DLLVM_INCLUDE_UTILS=OFF
             -DLLVM_BUILD_UTILS=OFF -DLLVM_OPTIMIZED_TABLEGEN=ON
@@ -545,17 +650,7 @@ if(FLAGON_IS_MACOS)
     add_custom_target(llvm-x86 DEPENDS ep_llvm_x86)
     _flagon_ensure_target(llvm-x86 "${FLAGON_LLVM_X86_STAMP}")
 
-    # 5b. kosmickrisp: 2-phase arm64+x86_64 Meson Vulkan-on-Metal driver
-    add_custom_target(kosmickrisp
-        COMMAND ${FLAGON_BUILD_ENV} "${CMAKE_COMMAND}" ${FLAGON_SCRIPT_ARGS}
-                -P "${_cmake_scripts}/BuildKosmicKrisp.cmake"
-        DEPENDS ensure-x86-deps
-        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-        COMMENT "Building Mesa KosmicKrisp Vulkan-on-Metal driver (${CMAKE_BUILD_TYPE})"
-        USES_TERMINAL
-    )
-
-    # 5c. vulkan-validation: x86_64 Khronos Vulkan Validation Layers
+    # 5b. vulkan-validation: x86_64 Khronos Vulkan Validation Layers
     set(_vvl_deps  "${_ep_root}/vvl/deps")
     set(_vvl_stage "${_ep_root}/vvl/stage")
     set(_vvl_cmake_common
@@ -604,6 +699,65 @@ if(FLAGON_IS_MACOS)
         BUILD_COMMAND   "${CMAKE_COMMAND}" --build <BINARY_DIR> --parallel "${FLAGON_BUILD_JOBS}"
         INSTALL_COMMAND "${CMAKE_COMMAND}" --install <BINARY_DIR>
         EXCLUDE_FROM_ALL TRUE
+    )
+
+    # 5c. spirv-llvm-translator: LLVMSPIRVLib built against fork vendor/llvm23-host (for Mesa mesa_clc)
+    set(FLAGON_SPIRV_LLVM_STAMP "${FLAGON_LLVM_HOST_DIR}/lib/pkgconfig/LLVMSPIRVLib.pc")
+    ExternalProject_Add(ep_spirv_llvm_headers
+        PREFIX "${_ep_root}/spirv-llvm-headers"
+        DOWNLOAD_DIR "${FLAGON_DOWNLOADS_DIR}"
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        TLS_VERIFY ON
+        URL "https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/${_SPIRV_LLVM_HDR_REV}"
+        URL_HASH "SHA256=${_SPIRV_LLVM_HDR_SHA}"
+        DOWNLOAD_NAME "SPIRV-Headers-5c6004e7.tar.gz"
+        CONFIGURE_COMMAND ""
+        BUILD_COMMAND ""
+        INSTALL_COMMAND ""
+        EXCLUDE_FROM_ALL TRUE
+    )
+    ExternalProject_Add(ep_spirv_llvm_translator
+        PREFIX "${_ep_root}/spirv-llvm-translator"
+        DOWNLOAD_DIR "${FLAGON_DOWNLOADS_DIR}"
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        TLS_VERIFY ON
+        URL "https://codeload.github.com/KhronosGroup/SPIRV-LLVM-Translator/tar.gz/refs/tags/${_SPIRV_LLVM_VER}"
+        URL_HASH "SHA256=${_SPIRV_LLVM_SHA}"
+        DOWNLOAD_NAME "SPIRV-LLVM-Translator-${_SPIRV_LLVM_VER}.tar.gz"
+        DEPENDS ensure-llvm-host ep_spirv_llvm_headers
+        CMAKE_GENERATOR Ninja
+        CMAKE_ARGS
+            -DCMAKE_BUILD_TYPE=Release
+            "-DCMAKE_C_COMPILER=${FLAGON_ARM64_CC}"
+            "-DCMAKE_CXX_COMPILER=${FLAGON_ARM64_CXX}"
+            -DCMAKE_OSX_ARCHITECTURES=arm64
+            "-DCMAKE_OSX_DEPLOYMENT_TARGET=${FLAGON_MACOS_DEPLOYMENT_TARGET}"
+            "-DCMAKE_OSX_SYSROOT=${FLAGON_MACOS_SDK}"
+            "-DCMAKE_INSTALL_PREFIX=${FLAGON_LLVM_HOST_DIR}"
+            -DCMAKE_MACOSX_RPATH=ON
+            -DCMAKE_INSTALL_RPATH=@loader_path/../lib
+            "-DCMAKE_INSTALL_NAME_DIR=${FLAGON_LLVM_HOST_DIR}/lib"
+            "-DLLVM_DIR=${FLAGON_LLVM_HOST_DIR}/lib/cmake/llvm"
+            "-DLLVM_EXTERNAL_SPIRV_HEADERS_SOURCE_DIR=${_ep_root}/spirv-llvm-headers/src/ep_spirv_llvm_headers"
+            -DLLVM_SPIRV_BUILD_EXTERNAL=YES
+            -DLLVM_SPIRV_INCLUDE_TESTS=OFF
+            -DBUILD_SHARED_LIBS=ON
+            ${_ep_ccache_cmake_args}
+        BUILD_COMMAND   "${CMAKE_COMMAND}" --build <BINARY_DIR> --parallel "${FLAGON_BUILD_JOBS}"
+        INSTALL_COMMAND "${CMAKE_COMMAND}" --install <BINARY_DIR>
+        EXCLUDE_FROM_ALL TRUE
+    )
+    add_custom_target(spirv-llvm-translator DEPENDS ep_spirv_llvm_translator)
+    _flagon_ensure_target(spirv-llvm-translator "${FLAGON_SPIRV_LLVM_STAMP}")
+
+    # 5d. kosmickrisp: 2-phase arm64+x86_64 Meson Vulkan-on-Metal driver
+    add_custom_target(kosmickrisp
+        COMMAND ${FLAGON_BUILD_ENV} "${CMAKE_COMMAND}" ${FLAGON_SCRIPT_ARGS}
+                -P "${_cmake_scripts}/BuildKosmicKrisp.cmake"
+        DEPENDS ensure-x86-deps ensure-llvm-host ensure-spirv-llvm-translator
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        COMMENT "Building Mesa KosmicKrisp Vulkan-on-Metal driver (${CMAKE_BUILD_TYPE})"
+        USES_TERMINAL
     )
 
     ExternalProject_Add(ep_vvl_spirv_tools

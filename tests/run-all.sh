@@ -55,8 +55,8 @@ if [ -d "$PROJECT_DIR/vendor/proton-wine/build/include" ] && [ -x "$WINE" ]; the
     TMPDIR_SAN="$(mktemp -d /tmp/whisky-reg-san.XXXXXX)"
     SDK="$(xcrun --show-sdk-path)"
     LSAN_FLAG=0
-    if [ -x /opt/homebrew/opt/llvm/bin/clang ]; then
-        SAN_CC="/opt/homebrew/opt/llvm/bin/clang"
+    if [ -x "$PROJECT_DIR/vendor/llvm23-host/bin/clang" ]; then
+        SAN_CC="$PROJECT_DIR/vendor/llvm23-host/bin/clang"
         LSAN_FLAG=1
         echo "=== [SANITIZERS] Building arm64 wineserver with LLVM ASan + UBSan + LSan ==="
     else

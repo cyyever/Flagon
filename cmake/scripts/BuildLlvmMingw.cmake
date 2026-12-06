@@ -1,32 +1,25 @@
 # Build a 100% pure LLVM 23 Windows PE cross-toolchain into vendor/llvm-mingw23/
-# (zero MinGW GCC / libstdc++ / libgcc dependencies):
-#   - Host compiler & binutils: Homebrew LLVM 23
-#   - Standalone lld 23: built from vendor/llvm-project
-#   - UCRT headers & Win32/CRT import libs: staged from Homebrew mingw-w64 (GCC runtimes stripped)
+# (zero MinGW GCC / libstdc++ / libgcc / Homebrew LLVM dependencies):
+#   - Host compiler, lld, and LLVM binutils: vendor/llvm23-host (cyyever/llvm-project fork)
+#   - UCRT headers & Win32/CRT import libs: staged from mingw-w64 (GCC runtimes stripped)
 #   - compiler-rt builtins + static libunwind + libcxxabi + libc++ (Win32 threads, UCRT)
 # Replaces scripts/build-llvm-mingw.sh.
 
 include("${CMAKE_CURRENT_LIST_DIR}/Common.cmake")
 
+set(_llvm_bin "${LLVM_HOST_BIN}")
 if(FLAGON_IS_MACOS)
-    set(ENV{PATH} "${BREW_PREFIX}/bin:/usr/bin:/bin:/usr/sbin:/sbin")
-    set(_llvm_bin       "${BREW_PREFIX}/opt/llvm/bin")
-    set(_llvm_cmake_dir "${BREW_PREFIX}/opt/llvm/lib/cmake/llvm")
-    set(_mingw_root     "${BREW_PREFIX}/opt/mingw-w64")
+    set(ENV{PATH} "${_llvm_bin}:${BREW_PREFIX}/bin:/usr/bin:/bin:/usr/sbin:/sbin")
+    set(_mingw_root "${BREW_PREFIX}/opt/mingw-w64")
 else()
-    find_program(_clang_exe NAMES clang23 clang REQUIRED)
-    get_filename_component(_llvm_bin "${_clang_exe}" DIRECTORY)
-    set(_llvm_cmake_dir "${BREW_PREFIX}/llvm23/lib/cmake/llvm")
-    set(_mingw_root     "${BREW_PREFIX}/mingw-w64")
+    set(ENV{PATH} "${_llvm_bin}:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin")
+    set(_mingw_root "${BREW_PREFIX}/mingw-w64")
 endif()
 
 flagon_require_tools(cmake ninja)
 
-if(NOT EXISTS "${_llvm_bin}/clang")
-    message(FATAL_ERROR "LLVM clang not found at ${_llvm_bin}/clang (brew install llvm).")
-endif()
-if(NOT IS_DIRECTORY "${_llvm_cmake_dir}")
-    message(FATAL_ERROR "LLVM CMake config not found at ${_llvm_cmake_dir} (brew install llvm).")
+if(NOT EXISTS "${_llvm_bin}/clang" OR NOT EXISTS "${_llvm_bin}/lld")
+    message(FATAL_ERROR "Fork LLVM 23 host toolchain missing at ${LLVM_HOST_DIR}; run 'cmake --build build/cmake --target llvm-host' first.")
 endif()
 if(NOT IS_DIRECTORY "${_mingw_root}/toolchain-x86_64/x86_64-w64-mingw32" OR
    NOT IS_DIRECTORY "${_mingw_root}/toolchain-i686/i686-w64-mingw32")
@@ -42,14 +35,6 @@ flagon_check_submodule_pin("vendor/llvm-project" "LLVM")
 set(_prefix     "${LLVM_MINGW_DIR}")
 set(_build_root "${BUILD_ROOT_DIR}/llvm-mingw23-build")
 set(_stamp      "${_prefix}/.built")
-
-set(_osx_cmake_args "")
-if(FLAGON_IS_MACOS)
-    set(_osx_cmake_args
-        "-DCMAKE_OSX_SYSROOT=${MACOS_SDK}"
-        "-DCMAKE_OSX_DEPLOYMENT_TARGET=${MACOS_DEPLOYMENT_TARGET}"
-    )
-endif()
 
 execute_process(
     COMMAND "${_llvm_bin}/clang" -print-resource-dir
@@ -74,38 +59,15 @@ endif()
 set(ENV{CCACHE_DISABLE} "1")
 
 # ---------------------------------------------------------------------------
-# Stage 1: Standalone native lld 23 linked against Homebrew LLVM 23
+# Stage 1: Link fork lld 23 + LLVM binutils + stage clean UCRT mingw-w64 sysroots
 # ---------------------------------------------------------------------------
-message(STATUS "=== [1/4] Building standalone lld 23 ===")
-flagon_run(
-    COMMAND "${CMAKE_COMMAND}"
-        -S "${_llvm_source}/lld"
-        -B "${_build_root}/lld"
-        -G Ninja
-        -DCMAKE_BUILD_TYPE=Release
-        "-DCMAKE_C_COMPILER=${_llvm_bin}/clang"
-        "-DCMAKE_CXX_COMPILER=${_llvm_bin}/clang++"
-        ${_osx_cmake_args}
-        "-DLLVM_DIR=${_llvm_cmake_dir}"
-        -DLLD_BUILT_STANDALONE=ON
-        -DLLVM_INCLUDE_TESTS=OFF
-)
-flagon_run(COMMAND ninja -C "${_build_root}/lld" -j "${BUILD_JOBS}" lld)
-file(COPY_FILE "${_build_root}/lld/bin/lld" "${_prefix}/bin/lld")
-file(CHMOD "${_prefix}/bin/lld"
-    PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE
-                GROUP_READ GROUP_EXECUTE
-                WORLD_READ WORLD_EXECUTE
-)
+message(STATUS "=== [1/3] Linking fork lld 23 & staging clean UCRT mingw-w64 sysroots ===")
+file(CREATE_LINK "${_llvm_bin}/lld" "${_prefix}/bin/lld" SYMBOLIC)
 foreach(_link_name ld.lld lld-link ld64.lld wasm-ld)
     file(CREATE_LINK "lld" "${_prefix}/bin/${_link_name}" SYMBOLIC)
 endforeach()
 flagon_run(COMMAND "${_prefix}/bin/ld.lld" --version)
 
-# ---------------------------------------------------------------------------
-# Stage 2: Clean UCRT mingw-w64 sysroots + LLVM binutils symlinks
-# ---------------------------------------------------------------------------
-message(STATUS "=== [2/4] Staging clean UCRT mingw-w64 sysroots (no GCC runtimes) ===")
 foreach(_tool llvm-ar llvm-ranlib llvm-strip llvm-windres llvm-dlltool
               llvm-nm llvm-objcopy llvm-objdump llvm-readobj llvm-rc)
     if(NOT EXISTS "${_llvm_bin}/${_tool}")

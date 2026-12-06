@@ -59,7 +59,7 @@ foreach(_mt IN LISTS _metal_dirs)
         break()
     endif()
 endforeach()
-set(ENV{PATH} "${_metal_prefix}${BREW_PREFIX}/opt/llvm/bin:${BREW_PREFIX}/bin:/usr/bin:/bin")
+set(ENV{PATH} "${_metal_prefix}${LLVM_HOST_BIN}:${BREW_PREFIX}/bin:/usr/bin:/bin")
 
 set(_tests_opt "false")
 if(DEFINED ENV{FLAGON_MULLION_TESTS} AND NOT "$ENV{FLAGON_MULLION_TESTS}" STREQUAL "")

@@ -1,5 +1,5 @@
-# Toolchain discovery for macOS (pure Command Line Tools + Homebrew LLVM 23, zero Xcode)
-# and FreeBSD (base/ports Clang + native x86_64 host).
+# Toolchain discovery for macOS (pure Command Line Tools + vendored cyyever/llvm-project fork,
+# zero Xcode, zero Homebrew LLVM) and FreeBSD (vendored cyyever/llvm-project fork + native x86_64 host).
 # Single source of truth: renders ${CMAKE_BINARY_DIR}/BuildEnv.cmake for all `cmake -P` scripts.
 
 find_package(Git REQUIRED)
@@ -7,11 +7,14 @@ find_package(PkgConfig)
 find_package(Python3 COMPONENTS Interpreter)
 find_package(Perl)
 
-set(FLAGON_SCRIPTS_DIR    "${CMAKE_SOURCE_DIR}/scripts")
-set(FLAGON_VENDOR_DIR     "${CMAKE_SOURCE_DIR}/vendor")
-set(FLAGON_X86_DEPS       "${FLAGON_VENDOR_DIR}/x86-deps")
-set(FLAGON_FFMPEG_DIR     "${FLAGON_VENDOR_DIR}/ffmpeg-x86")
-set(FLAGON_LLVM_MINGW_BIN "${FLAGON_VENDOR_DIR}/llvm-mingw23/bin")
+set(FLAGON_SCRIPTS_DIR     "${CMAKE_SOURCE_DIR}/scripts")
+set(FLAGON_VENDOR_DIR      "${CMAKE_SOURCE_DIR}/vendor")
+set(FLAGON_X86_DEPS        "${FLAGON_VENDOR_DIR}/x86-deps")
+set(FLAGON_FFMPEG_DIR      "${FLAGON_VENDOR_DIR}/ffmpeg-x86")
+set(FLAGON_LLVM_HOST_DIR   "${FLAGON_VENDOR_DIR}/llvm23-host")
+set(FLAGON_LLVM_HOST_BIN   "${FLAGON_LLVM_HOST_DIR}/bin")
+set(FLAGON_LLVM_HOST_STAMP "${FLAGON_LLVM_HOST_DIR}/.built")
+set(FLAGON_LLVM_MINGW_BIN  "${FLAGON_VENDOR_DIR}/llvm-mingw23/bin")
 
 # Unified x86-64-v3 / Haswell ISA baseline shared by macOS Rosetta 2 and FreeBSD x86_64.
 set(FLAGON_X86_64_ARCH_FLAGS "-march=x86-64-v3" "-mprefer-vector-width=128")
@@ -133,9 +136,19 @@ if(FLAGON_IS_MACOS)
     find_program(FLAGON_AR              NAMES ar       PATHS /Library/Developer/CommandLineTools/usr/bin /usr/bin REQUIRED)
     find_program(FLAGON_MAKE_EXECUTABLE NAMES make     PATHS /Library/Developer/CommandLineTools/usr/bin /usr/bin REQUIRED)
 
-    find_program(FLAGON_CLANG23   NAMES clang   PATHS "${FLAGON_BREW_PREFIX}/opt/llvm/bin" NO_DEFAULT_PATH REQUIRED)
-    find_program(FLAGON_CLANGXX23 NAMES clang++ PATHS "${FLAGON_BREW_PREFIX}/opt/llvm/bin" NO_DEFAULT_PATH REQUIRED)
-    message(STATUS "Clang 23:        ${FLAGON_CLANG23}")
+    # Bootstrap compiler for building vendor/llvm23-host from vendor/llvm-project (CLT only, zero Homebrew LLVM).
+    find_program(FLAGON_BOOTSTRAP_CC  NAMES clang   PATHS /Library/Developer/CommandLineTools/usr/bin /usr/bin NO_DEFAULT_PATH REQUIRED)
+    find_program(FLAGON_BOOTSTRAP_CXX NAMES clang++ PATHS /Library/Developer/CommandLineTools/usr/bin /usr/bin NO_DEFAULT_PATH REQUIRED)
+
+    set(FLAGON_CLANG23   "${FLAGON_LLVM_HOST_BIN}/clang")
+    set(FLAGON_CLANGXX23 "${FLAGON_LLVM_HOST_BIN}/clang++")
+    set(FLAGON_LLVM_HOST_READY FALSE)
+    if(EXISTS "${FLAGON_LLVM_HOST_STAMP}" AND EXISTS "${FLAGON_CLANG23}" AND EXISTS "${FLAGON_CLANGXX23}")
+        set(FLAGON_LLVM_HOST_READY TRUE)
+        message(STATUS "Clang 23 (fork): ${FLAGON_CLANG23}")
+    else()
+        message(STATUS "Clang 23 (fork): not yet built at ${FLAGON_LLVM_HOST_DIR} — bootstrap mode enabled (run target 'llvm-host')")
+    endif()
 
     set(FLAGON_CLANG23_WRAPPER_DIR "${CMAKE_SOURCE_DIR}/build/clang23-macos-bin")
     file(MAKE_DIRECTORY "${FLAGON_CLANG23_WRAPPER_DIR}")
@@ -164,12 +177,14 @@ if(FLAGON_IS_MACOS)
     set(FLAGON_ARM64_CXX "${FLAGON_CLANG23_WRAPPER_DIR}/clangxx23-macos-arm64")
     set(FLAGON_HOST_CXX  "${FLAGON_ARM64_CXX}")
 
-    # Configure native CMake C/C++ toolchain to match Flagon.app's host ABI (arm64 + Swift SDK).
-    set(CMAKE_C_COMPILER          "${FLAGON_CLANG23}" CACHE FILEPATH "Flagon host C compiler" FORCE)
-    set(CMAKE_CXX_COMPILER        "${FLAGON_CLANGXX23}" CACHE FILEPATH "Flagon host C++ compiler" FORCE)
-    set(CMAKE_OSX_ARCHITECTURES   "arm64" CACHE STRING "Flagon host macOS architecture" FORCE)
-    set(CMAKE_OSX_DEPLOYMENT_TARGET "${FLAGON_SWIFT_DEPLOYMENT_TARGET}" CACHE STRING "Flagon host deployment target" FORCE)
-    set(CMAKE_OSX_SYSROOT         "${FLAGON_SWIFT_SDK}" CACHE PATH "Flagon host macOS SDK" FORCE)
+    if(FLAGON_LLVM_HOST_READY)
+        # Configure native CMake C/C++ toolchain to match Flagon.app's host ABI (arm64 + Swift SDK).
+        set(CMAKE_C_COMPILER            "${FLAGON_CLANG23}" CACHE FILEPATH "Flagon host C compiler" FORCE)
+        set(CMAKE_CXX_COMPILER          "${FLAGON_CLANGXX23}" CACHE FILEPATH "Flagon host C++ compiler" FORCE)
+        set(CMAKE_OSX_ARCHITECTURES     "arm64" CACHE STRING "Flagon host macOS architecture" FORCE)
+        set(CMAKE_OSX_DEPLOYMENT_TARGET "${FLAGON_SWIFT_DEPLOYMENT_TARGET}" CACHE STRING "Flagon host deployment target" FORCE)
+        set(CMAKE_OSX_SYSROOT           "${FLAGON_SWIFT_SDK}" CACHE PATH "Flagon host macOS SDK" FORCE)
+    endif()
     # Keep CMake package discovery 100% Xcode-free (prefer Command Line Tools SDK).
     list(APPEND CMAKE_IGNORE_PREFIX_PATH "/Applications/Xcode.app")
     list(PREPEND CMAKE_PREFIX_PATH "${FLAGON_SWIFT_SDK}/usr")
@@ -184,11 +199,17 @@ else()
     set(FLAGON_CLANG23_WRAPPER_DIR "")
     find_program(FLAGON_AR              NAMES ar                  REQUIRED)
     find_program(FLAGON_MAKE_EXECUTABLE NAMES gmake make          REQUIRED)
-    find_program(FLAGON_X86_CC          NAMES clang23 clang cc    REQUIRED)
-    find_program(FLAGON_X86_CXX         NAMES clang++23 clang++ c++ REQUIRED)
+    find_program(FLAGON_BOOTSTRAP_CC    NAMES cc clang            REQUIRED)
+    find_program(FLAGON_BOOTSTRAP_CXX   NAMES c++ clang++         REQUIRED)
+    set(FLAGON_X86_CC  "${FLAGON_LLVM_HOST_BIN}/clang")
+    set(FLAGON_X86_CXX "${FLAGON_LLVM_HOST_BIN}/clang++")
     set(FLAGON_HOST_CXX "${FLAGON_X86_CXX}")
-    set(CMAKE_C_COMPILER   "${FLAGON_X86_CC}"  CACHE FILEPATH "Flagon host C compiler" FORCE)
-    set(CMAKE_CXX_COMPILER "${FLAGON_X86_CXX}" CACHE FILEPATH "Flagon host C++ compiler" FORCE)
+    set(FLAGON_LLVM_HOST_READY FALSE)
+    if(EXISTS "${FLAGON_LLVM_HOST_STAMP}" AND EXISTS "${FLAGON_X86_CC}" AND EXISTS "${FLAGON_X86_CXX}")
+        set(FLAGON_LLVM_HOST_READY TRUE)
+        set(CMAKE_C_COMPILER   "${FLAGON_X86_CC}"  CACHE FILEPATH "Flagon host C compiler" FORCE)
+        set(CMAKE_CXX_COMPILER "${FLAGON_X86_CXX}" CACHE FILEPATH "Flagon host C++ compiler" FORCE)
+    endif()
 endif()
 
 # ccache discovery (official CMAKE_*_COMPILER_LAUNCHER for native targets + env for sub-builds)
