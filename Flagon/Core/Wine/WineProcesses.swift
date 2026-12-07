@@ -46,13 +46,8 @@ enum WineProcesses {
 
     private static let runtimeExecutables: Set<String> = {
         let runtime = Bundle.main.bundleURL.appending(path: "Contents/Helpers/Game.app/Contents")
-        let legacy = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appending(path: Bundle.flagonBundleIdentifier).appending(path: "Libraries/Wine/bin")
         let bundled = [runtime.appending(path: "MacOS/wine"), runtime.appending(path: "Helpers/wineserver")]
-        let old = ["wine", "wine64", "wine-preloader", "wine64-preloader", "wineserver"].map {
-            legacy.appending(path: $0)
-        }
-        return Set((bundled + old).flatMap { url -> [String] in
+        return Set(bundled.flatMap { url -> [String] in
             var paths = [url.path, url.resolvingSymlinksInPath().standardizedFileURL.path]
             if let resolved = realpath(url.path, nil) {
                 paths.append(String(cString: resolved))
@@ -200,7 +195,7 @@ enum WineProcesses {
         }
     }
 
-    /// Wine processes from this app or its previous runtime installation (best-effort).
+    /// Wine processes from this app's bundled runtime (best-effort).
     /// Never classify an unrelated native process by its argv or working directory:
     /// callers use these results to terminate stale Wine processes.
     static func all() -> [pid_t] {

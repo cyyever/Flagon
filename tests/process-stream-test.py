@@ -2,6 +2,7 @@
 """Exercise command output, cancellation, spawn failure, and descriptor cleanup."""
 
 import argparse
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -19,8 +20,25 @@ def main():
         helper_source = work / 'helper.c'
         helper_source.write_text(r'''
 #include <string.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <unistd.h>
 int main(int argc, char **argv) {
+    const char *mode = getenv("PROBE_MODE");
+    if (mode) {
+        const char *marker = getenv("PROBE_MARKER");
+        if (marker) {
+            FILE *file = fopen(marker, "w");
+            if (!file) return 98;
+            fprintf(file, "%d", getpid());
+            fclose(file);
+        }
+        write(1, "command output", 14);
+        if (!strcmp(mode, "hold")) sleep(60);
+        if (!strcmp(mode, "signal")) raise(SIGTERM);
+        return !strcmp(mode, "failure") ? 37 : 0;
+    }
     if (argc > 1 && !strcmp(argv[1], "unicode")) {
         unsigned char text[] = {0xe4, 0xb8, 0xad, 0xc3, 0xa9, '\n', 0xff};
         for (unsigned i = 0; i < sizeof(text); ++i) { write(1, text+i, 1); usleep(1000); }
@@ -42,7 +60,22 @@ int main(int argc, char **argv) {
         probe.write_text(r'''import Darwin
 import Foundation
 import OSLog
-extension FileHandle { func writeInfo(for process: Process) {} }
+public final class Bottle: @unchecked Sendable {
+    public let url: URL
+    init(_ url: URL) { self.url = url }
+}
+struct WineRuntime {
+    let wineURL: URL
+    var wineserverURL: URL { wineURL }
+    static func bundled() throws -> WineRuntime {
+        WineRuntime(wineURL: URL(fileURLWithPath: CommandLine.arguments[1]))
+    }
+}
+extension FileHandle {
+    func writeInfo(for process: Process) {}
+    func writeInfo(for bottle: Bottle) {}
+    func writeApplicaitonInfo() {}
+}
 final class WeakProcess: @unchecked Sendable {
     weak var value: Process?
     init(_ process: Process) { value = process }
@@ -71,6 +104,86 @@ struct Result {
         return result
     }
     static func descriptors() -> Int { (0..<1024).filter { fcntl(Int32($0), F_GETFD) != -1 }.count }
+    static func expectFailure(_ status: String, _ operation: () async throws -> Void) async throws {
+        do {
+            try await operation()
+            preconditionFailure("failed command returned success")
+        } catch {
+            precondition(!(error is CancellationError) && error.localizedDescription.contains(status), "\(error)")
+        }
+    }
+    static func childPID(_ marker: URL) async throws -> pid_t {
+        for _ in 0..<200 {
+            if let text = try? String(contentsOf: marker, encoding: .utf8), let pid = pid_t(text) { return pid }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        preconditionFailure("helper did not start")
+    }
+    static func assertStopped(_ pid: pid_t) async throws {
+        for _ in 0..<200 {
+            if kill(pid, 0) != 0 && errno == ESRCH { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        kill(pid, SIGKILL)
+        preconditionFailure("cancelled command still running")
+    }
+    static func wineCommands(_ directory: URL) async throws {
+        let bottle = Bottle(directory)
+        let exe = directory.appending(path: "fixture.exe")
+        let document = directory.appending(path: "fixture.msi")
+        let output = try await Wine.runWine(["fixture"], bottle: bottle, environment: ["PROBE_MODE": "success"])
+        precondition(output == "command output")
+        try await Wine.runProgram(at: exe, bottle: bottle, environment: ["PROBE_MODE": "success"], waitForExit: true)
+        try await expectFailure("37") {
+            _ = try await Wine.runWine(["fixture"], bottle: bottle, environment: ["PROBE_MODE": "failure"])
+        }
+        try await expectFailure("37") {
+            try await Wine.runProgram(at: exe, bottle: bottle, environment: ["PROBE_MODE": "failure"], waitForExit: true)
+        }
+        try await expectFailure("15") {
+            _ = try await Wine.runWine(["fixture"], bottle: bottle, environment: ["PROBE_MODE": "signal"])
+        }
+        try await expectFailure("37") {
+            try await Wine.runProgram(at: document, bottle: bottle, environment: ["PROBE_MODE": "failure"])
+        }
+        print("PASS Wine command/installer failure and launcher failure propagate; zero exit succeeds")
+
+        for kind in ["command", "installer", "launcher"] {
+            let marker = directory.appending(path: "cancel-\(kind).pid")
+            let environment = ["PROBE_MODE": "hold", "PROBE_MARKER": marker.path]
+            let task = Task {
+                if kind == "command" {
+                    _ = try await Wine.runWine(["fixture"], bottle: bottle, environment: environment)
+                } else {
+                    try await Wine.runProgram(at: kind == "installer" ? exe : document, bottle: bottle,
+                                              environment: environment, waitForExit: kind == "installer")
+                }
+            }
+            let pid = try await childPID(marker)
+            task.cancel()
+            do { try await task.value; preconditionFailure("cancelled \(kind) returned success") }
+            catch { precondition(error is CancellationError, "\(error)") }
+            try await assertStopped(pid)
+        }
+        let cancelled = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await Wine.runProgram(at: exe, bottle: bottle, environment: ["PROBE_MODE": "success"])
+        }
+        do { try await cancelled.value; preconditionFailure("already-cancelled launch returned success") }
+        catch { precondition(error is CancellationError, "\(error)") }
+        print("PASS cancellation throws and stops the owned command; cancelled tasks cannot launch")
+
+        let marker = directory.appending(path: "direct.pid")
+        let start = ContinuousClock.now
+        try await Wine.runProgram(at: exe, bottle: bottle,
+                                  environment: ["PROBE_MODE": "hold", "PROBE_MARKER": marker.path])
+        precondition(start.duration(to: .now) < .seconds(1))
+        let pid = try await childPID(marker)
+        precondition(kill(pid, 0) == 0)
+        kill(pid, SIGTERM)
+        try await assertStopped(pid)
+        print("PASS direct executable launch returns promptly and leaves its application running")
+    }
     static func main() async throws {
         let logURL = URL(fileURLWithPath: CommandLine.arguments[2])
         FileManager.default.createFile(atPath: logURL.path, contents: nil)
@@ -121,6 +234,7 @@ struct Result {
         let final = descriptors()
         precondition(final <= baseline + 2, "file descriptors grew: \(baseline) -> \(final)")
         print("PASS 40 exits + 40 spawn failures release Process objects; descriptors \(baseline) -> \(final)")
+        try await wineCommands(logURL.deletingLastPathComponent())
     }
 }
 ''')
@@ -131,9 +245,11 @@ struct Result {
             str(repo / 'Flagon/Core/Extensions/Bundle+Extensions.swift'),
             str(repo / 'Flagon/Core/Extensions/Logger+Extensions.swift'),
             str(repo / 'Flagon/Core/Extensions/Process+Extensions.swift'),
-            str(repo / 'Flagon/Core/Wine/ProcessStream.swift'), str(probe),
+            str(repo / 'Flagon/Core/Wine/ProcessStream.swift'),
+            str(repo / 'Flagon/Core/Wine/Wine.swift'), str(probe),
         ], check=True)
-        subprocess.run([str(binary), str(helper), str(work / 'command.log')], check=True, timeout=30)
+        subprocess.run([str(binary), str(helper), str(work / 'command.log')], check=True, timeout=30,
+                       env={**os.environ, 'CFFIXED_USER_HOME': str(work)})
 
 
 if __name__ == '__main__':

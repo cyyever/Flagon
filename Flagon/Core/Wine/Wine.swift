@@ -123,14 +123,16 @@ public class Wine {
         at url: URL, args: [String] = [], bottle: Bottle,
         environment: [String: String] = [:], waitForExit: Bool = false
     ) async throws {
+        try Task.checkCancellation()
         // Installer path: stream + log the output. `start /wait` keeps the `wine`
         // process alive until the installer exits, so the stream completes cleanly
         // (no surviving child holds the pipe open).
         if waitForExit {
             let allArgs = ["start", "/wait", "/unix", url.path(percentEncoded: false)] + args
-            for await _ in try Self.runWineProcess(
+            let stream = try Self.runWineProcess(
                 name: url.lastPathComponent, args: allArgs, bottle: bottle, environment: environment
-            ) {}
+            )
+            _ = try await complete(stream, name: url.lastPathComponent, collectOutput: false)
             return
         }
 
@@ -170,38 +172,19 @@ public class Wine {
             process.standardError = FileHandle.nullDevice
         }
         Logger.wineKit.info("Launching: \(launchArgs.joined(separator: " "))")
+        try Task.checkCancellation()
         try process.run()
 
         // Direct `.exe` launch: `process` is the app itself, so return immediately.
         if directExe { return }
-
-        // Bounded wait for `wine start` to hand off and exit.
-        for _ in 0..<300 {  // ~30s at 100ms
-            if !process.isRunning { break }
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-        if process.isRunning {
-            Logger.wineKit.warning("`wine start` did not exit within ~30s; abandoning the launcher")
-            process.terminate()
-        }
+        try await waitForLauncher(process)
     }
 
     /// Run a `wineserver` command with the given arguments and return the output result
     private static func runWineserver(_ args: [String], bottle: Bottle) async throws -> String {
-        var result: [ProcessOutput] = []
-
-        for await output in try Self.runWineserverProcess(args: args, bottle: bottle, environment: [:]) {
-            result.append(output)
-        }
-
-        return result.compactMap { output -> String? in
-            switch output {
-            case .started, .terminated:
-                return nil
-            case .message(let message), .error(let message):
-                return message
-            }
-        }.joined()
+        try Task.checkCancellation()
+        let stream = try Self.runWineserverProcess(args: args, bottle: bottle, environment: [:])
+        return try await complete(stream, name: "wineserver")
     }
 
     @discardableResult
@@ -209,7 +192,7 @@ public class Wine {
     public static func runWine(
         _ args: [String], bottle: Bottle?, environment: [String: String] = [:]
     ) async throws -> String {
-        var result: [String] = []
+        try Task.checkCancellation()
         let fileHandle = try makeFileHandle()
         fileHandle.writeApplicaitonInfo()
         var environment = environment
@@ -219,18 +202,10 @@ public class Wine {
             environment = constructWineEnvironment(for: bottle, environment: environment)
         }
 
-        for await output in try runWineProcess(
+        let stream = try runWineProcess(
             args: args, environment: environment, fileHandle: fileHandle
-        ) {
-            switch output {
-            case .started, .terminated:
-                break
-            case .message(let message), .error(let message):
-                result.append(message)
-            }
-        }
-
-        return result.joined()
+        )
+        return try await complete(stream, name: args.first ?? "wine")
     }
 
     public static func killBottle(bottle: Bottle) {
@@ -246,6 +221,72 @@ public class Wine {
 }
 
 private extension Wine {
+    enum CommandFailure: LocalizedError {
+        case exited(String, Int32)
+        case signalled(String, Int32)
+        case incomplete(String)
+        case timedOut(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .exited(let name, let status): return "\(name) exited with status \(status)."
+            case .signalled(let name, let signal): return "\(name) was terminated by signal \(signal)."
+            case .incomplete(let name): return "\(name) ended without a process result."
+            case .timedOut(let name): return "\(name) did not finish within 30 seconds."
+            }
+        }
+    }
+
+    static func requireSuccess(_ process: Process, name: String) throws {
+        if process.terminationReason == .uncaughtSignal {
+            throw CommandFailure.signalled(name, process.terminationStatus)
+        }
+        if process.terminationStatus != 0 {
+            throw CommandFailure.exited(name, process.terminationStatus)
+        }
+    }
+
+    /// Bounded wait for `wine start` to hand off and exit.
+    static func waitForLauncher(_ process: Process) async throws {
+        do {
+            for _ in 0..<300 {  // ~30s at 100ms
+                if !process.isRunning { break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            try Task.checkCancellation()
+        } catch {
+            if process.isRunning { process.terminate() }
+            throw error
+        }
+        if process.isRunning {
+            Logger.wineKit.warning("`wine start` did not exit within ~30s; abandoning the launcher")
+            process.terminate()
+            throw CommandFailure.timedOut("wine start")
+        }
+        try requireSuccess(process, name: "wine start")
+    }
+
+    /// An AsyncStream ends normally when its consumer is cancelled. Preserve that
+    /// distinction, and the command's exit status, before callers continue setup.
+    static func complete(
+        _ stream: AsyncStream<ProcessOutput>, name: String, collectOutput: Bool = true
+    ) async throws -> String {
+        var result: [String] = []
+        var completed: Process?
+        for await output in stream {
+            switch output {
+            case .started: break
+            case .terminated(let process): completed = process
+            case .message(let message), .error(let message):
+                if collectOutput { result.append(message) }
+            }
+        }
+        try Task.checkCancellation()
+        guard let completed else { throw CommandFailure.incomplete(name) }
+        try requireSuccess(completed, name: name)
+        return result.joined()
+    }
+
     /// Construct an environment merging the bottle values with the given values
     private static func constructWineEnvironment(
         for bottle: Bottle, environment: [String: String] = [:]
