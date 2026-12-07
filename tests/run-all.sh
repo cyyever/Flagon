@@ -139,6 +139,7 @@ fi
 if [ -x "$WINE" ]; then
     run_case "build-codegen-contract"        bash "$PROJECT_DIR/tests/build-codegen-contract-test.sh"
     run_case "loadorder-builtins"            bash "$PROJECT_DIR/tests/loadorder/run.sh"
+    run_case "wmvcore-media"                 python3 "$PROJECT_DIR/tests/wmvcore-media-test.py"
     run_case "audio-coreaudio-vol-route-ev"  bash "$PROJECT_DIR/tests/audio/coreaudio-volume-and-routing-test.sh"
     run_case "audio-coreaudio-acoustic-tap"  bash "$PROJECT_DIR/tests/audio/coreaudio-acoustic-tap-test.sh"
     run_case "audio-name-growth"             bash "$PROJECT_DIR/tests/audio/audio-name-growth-test.sh"

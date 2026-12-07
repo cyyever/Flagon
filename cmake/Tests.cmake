@@ -152,6 +152,9 @@ _flagon_add_test(build_codegen_contract "proton;installed"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/build-codegen-contract-test.sh")
 _flagon_add_test(proton_ntdll_sync "proton;installed"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/proton-ntdll-sync-test.sh")
+_flagon_add_test(wmvcore_media "proton;installed"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/wmvcore-media-test.py")
+set_tests_properties(wmvcore_media PROPERTIES TIMEOUT 420)
 _flagon_add_test(loadorder_builtins "proton;installed"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/loadorder/run.sh")
 _flagon_add_test(bundle_relocation "installed;bundle"
