@@ -12,7 +12,7 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-WINE_ROOT="${WHISKY_WINE_ROOT:-$HOME/Library/Application Support/com.isaacmarovitz.Whisky/Libraries/Wine}"
+WINE_ROOT="${FLAGON_WINE_ROOT:-${WHISKY_WINE_ROOT:-$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries/Wine}}"
 
 OBJDUMP=""
 for cand in "$PROJECT_DIR/vendor/llvm23/bin/llvm-objdump" "$(command -v llvm-objdump 2>/dev/null || true)" /usr/bin/objdump; do

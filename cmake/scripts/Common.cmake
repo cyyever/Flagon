@@ -189,25 +189,6 @@ function(flagon_require_tools)
     endforeach()
 endfunction()
 
-# Check whether a Mach-O binary references our bundled x86-deps build prefix.
-function(flagon_has_bundled_ref macho_file out_var)
-    if(NOT FLAGON_IS_MACOS OR NOT EXISTS "${macho_file}")
-        set(${out_var} FALSE PARENT_SCOPE)
-        return()
-    endif()
-    execute_process(
-        COMMAND /usr/bin/otool -l "${macho_file}"
-        OUTPUT_VARIABLE _otool_out
-        ERROR_QUIET
-    )
-    string(FIND "${_otool_out}" "${X86_DEPS}/" _pos)
-    if(NOT _pos EQUAL -1)
-        set(${out_var} TRUE PARENT_SCOPE)
-    else()
-        set(${out_var} FALSE PARENT_SCOPE)
-    endif()
-endfunction()
-
 # Relocate a Mach-O binary's LC_ID_DYLIB, LC_LOAD_DYLIB, and LC_RPATH entries
 # pointing into vendor/x86-deps/ to @rpath/<leaf> (and strip build-tree rpaths).
 function(flagon_relocate_to_rpath macho_file)

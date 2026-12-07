@@ -54,25 +54,30 @@ file(COPY
 )
 file(REMOVE_RECURSE "${_tmp_install}")
 
-# Restore DXVK's D3D8/9 DLLs after Wine installs its builtins.
+# Restore DXVK's D3D8/9 DLLs after Wine installs its builtins (from build tree, or preserve existing installed copies).
 set(_dxvk_src_dir "${VENDOR_DIR}/dxvk")
-if(EXISTS "${_dxvk_src_dir}/build.w64/src/d3d9/d3d9.dll")
-    message(STATUS "=== Restoring DXVK builtins over wined3d (proton install clobbered them) ===")
-    foreach(_dxvk_pair "build.w64:x86_64-windows" "build.w32:i386-windows")
-        string(REPLACE ":" ";" _pair_list "${_dxvk_pair}")
-        list(GET _pair_list 0 _dxvk_bdir)
-        list(GET _pair_list 1 _dxvk_arch)
-        foreach(_dxvk_dll d3d9/d3d9.dll d3d8/d3d8.dll)
-            set(_dxvk_src "${_dxvk_src_dir}/${_dxvk_bdir}/src/${_dxvk_dll}")
-            if(EXISTS "${_dxvk_src}")
-                get_filename_component(_dxvk_leaf "${_dxvk_dll}" NAME)
-                set(_dxvk_dst "${_wine_stage}/lib/wine/${_dxvk_arch}/${_dxvk_leaf}")
-                file(COPY_FILE "${_dxvk_src}" "${_dxvk_dst}")
-                flagon_mark_wine_builtin("${_dxvk_dst}")
-            endif()
-        endforeach()
+set(_dxvk_restored FALSE)
+foreach(_dxvk_pair "build.w64:x86_64-windows" "build.w32:i386-windows")
+    string(REPLACE ":" ";" _pair_list "${_dxvk_pair}")
+    list(GET _pair_list 0 _dxvk_bdir)
+    list(GET _pair_list 1 _dxvk_arch)
+    foreach(_dxvk_dll d3d9/d3d9.dll d3d8/d3d8.dll)
+        get_filename_component(_dxvk_leaf "${_dxvk_dll}" NAME)
+        set(_dxvk_build_src "${_dxvk_src_dir}/${_dxvk_bdir}/src/${_dxvk_dll}")
+        set(_dxvk_prev_src  "${INSTALL_DIR}/Wine/lib/wine/${_dxvk_arch}/${_dxvk_leaf}")
+        set(_dxvk_dst       "${_wine_stage}/lib/wine/${_dxvk_arch}/${_dxvk_leaf}")
+        if(EXISTS "${_dxvk_build_src}")
+            file(COPY_FILE "${_dxvk_build_src}" "${_dxvk_dst}")
+            flagon_mark_wine_builtin("${_dxvk_dst}")
+            set(_dxvk_restored TRUE)
+        elseif(EXISTS "${_dxvk_prev_src}")
+            file(COPY_FILE "${_dxvk_prev_src}" "${_dxvk_dst}")
+            set(_dxvk_restored TRUE)
+        endif()
     endforeach()
-    message(STATUS "DXVK restored: d3d9/d3d8 (x86_64 + i386)")
+endforeach()
+if(_dxvk_restored)
+    message(STATUS "DXVK preserved: d3d9/d3d8 (x86_64 + i386)")
 endif()
 
 # Restore the Mullion builtins after Wine installs its Direct3D DLLs.
@@ -100,30 +105,6 @@ if(FLAGON_IS_MACOS AND
     endif()
 endif()
 
-# Preserve versioned dylib symlinks when bundling remaining x86-deps runtime dylibs (Vulkan loader).
-if(FLAGON_IS_MACOS)
-    message(STATUS "=== Bundling runtime dylibs ===")
-    file(GLOB _x86_dylibs "${X86_DEPS}/lib/*.dylib")
-    if(_x86_dylibs)
-        file(COPY ${_x86_dylibs} DESTINATION "${_wine_stage}/lib")
-    endif()
-
-    file(GLOB _stage_dylibs "${_wine_stage}/lib/*.dylib")
-    foreach(_f IN LISTS _stage_dylibs)
-        if(NOT EXISTS "${_f}" OR IS_SYMLINK "${_f}")
-            continue()
-        endif()
-        flagon_has_bundled_ref("${_f}" _has_ref)
-        if(_has_ref)
-            execute_process(
-                COMMAND /usr/bin/install_name_tool -add_rpath "@loader_path" "${_f}"
-                OUTPUT_QUIET ERROR_QUIET
-            )
-            flagon_relocate_to_rpath("${_f}")
-        endif()
-    endforeach()
-endif()
-
 # Assert GStreamer / GLib / winegstreamer are completely absent from the staged runtime.
 file(GLOB_RECURSE _gst_leaks
     "${_wine_stage}/*winegstreamer*"
@@ -135,26 +116,25 @@ if(_gst_leaks)
     message(FATAL_ERROR "Unexpected GStreamer/GLib artifacts found in ${_wine_stage}: ${_gst_leaks}")
 endif()
 
-# Install the Khronos loader under both names winevulkan can request so either resolves KosmicKrisp.
+# Install the Khronos Vulkan loader under both names winevulkan can request so either resolves KosmicKrisp.
 set(_kk_dylib "${VENDOR_DIR}/kosmickrisp/libvulkan_kosmickrisp.dylib")
-if(FLAGON_IS_MACOS AND EXISTS "${_kk_dylib}")
-    message(STATUS "=== Asserting KosmicKrisp Vulkan loader swap ===")
-    file(GLOB _vk_versioned "${_wine_stage}/lib/libvulkan.1.*.dylib")
-    file(REMOVE
-        "${_wine_stage}/lib/libMoltenVK.dylib.mvk-stock"
-        "${_wine_stage}/lib/libMoltenVK.dylib.orig"
-        ${_vk_versioned}
-    )
+if(FLAGON_IS_MACOS AND EXISTS "${X86_DEPS}/lib/libvulkan.1.dylib")
+    message(STATUS "=== Installing Vulkan loader (KosmicKrisp) ===")
+    file(MAKE_DIRECTORY "${_wine_stage}/lib")
     file(REAL_PATH "${X86_DEPS}/lib/libvulkan.1.dylib" _vk_loader_real)
-    file(REMOVE "${_wine_stage}/lib/libMoltenVK.dylib" "${_wine_stage}/lib/libvulkan.1.dylib")
+    file(REMOVE "${_wine_stage}/lib/libMoltenVK.dylib" "${_wine_stage}/lib/libvulkan.1.dylib" "${_wine_stage}/lib/libvulkan.dylib")
     file(COPY_FILE "${_vk_loader_real}" "${_wine_stage}/lib/libvulkan.1.dylib")
+    execute_process(COMMAND /usr/bin/install_name_tool -add_rpath "@loader_path" "${_wine_stage}/lib/libvulkan.1.dylib" OUTPUT_QUIET ERROR_QUIET)
     flagon_relocate_to_rpath("${_wine_stage}/lib/libvulkan.1.dylib")
+    file(CREATE_LINK "libvulkan.1.dylib" "${_wine_stage}/lib/libvulkan.dylib" SYMBOLIC)
     file(CREATE_LINK "libvulkan.1.dylib" "${_wine_stage}/lib/libMoltenVK.dylib" SYMBOLIC)
 
-    set(_icd_dir "$ENV{HOME}/.local/share/vulkan/icd.d")
-    file(MAKE_DIRECTORY "${_icd_dir}")
-    file(COPY_FILE "${VENDOR_DIR}/kosmickrisp/kosmickrisp_icd.x86_64.json"
-                   "${_icd_dir}/kosmickrisp_icd.x86_64.json")
+    if(EXISTS "${_kk_dylib}")
+        set(_icd_dir "$ENV{HOME}/.local/share/vulkan/icd.d")
+        file(MAKE_DIRECTORY "${_icd_dir}")
+        file(COPY_FILE "${VENDOR_DIR}/kosmickrisp/kosmickrisp_icd.x86_64.json"
+                       "${_icd_dir}/kosmickrisp_icd.x86_64.json")
+    endif()
     message(STATUS "KosmicKrisp loader installed as libvulkan.1.dylib (+ libMoltenVK.dylib symlink)")
 endif()
 
@@ -203,40 +183,33 @@ if(FLAGON_IS_MACOS)
     endif()
 endif()
 
-# Build wineserver as native arm64 using Homebrew Clang 23.
+# Build wineserver as native arm64 in parallel via Ninja using fork Clang 23.
 if(FLAGON_IS_MACOS)
-    message(STATUS "=== Building native arm64 wineserver (Clang 23) ===")
+    message(STATUS "=== Building native arm64 wineserver (fork Clang 23, ${BUILD_JOBS} job(s)) ===")
     set(_ws_obj "${_wine_src}/build/server-arm64")
     file(REMOVE_RECURSE "${_ws_obj}")
     file(MAKE_DIRECTORY "${_ws_obj}")
     set(_ws_cc      "${CLANG23_BIN}/clang23-macos-arm64")
-    separate_arguments(_ws_opt_list UNIX_COMMAND "${WINE_UNIX_OPT_FLAGS}")
-    set(_ws_cflags  -std=gnu23 ${_ws_opt_list} -flto=thin -ftrivial-auto-var-init=zero)
-    set(_ws_ldflags -flto=thin -Wl,-dead_strip)
     set(_ws_prefix  "")
     if(USE_CCACHE)
-        set(_ws_prefix ccache)
+        set(_ws_prefix "ccache ")
     endif()
+    set(_ws_cflags  "-std=gnu23 ${WINE_UNIX_OPT_FLAGS} -flto=thin -ftrivial-auto-var-init=zero -I\"${_wine_src}/build/server\" -I\"${_wine_src}/server\" -I\"${_wine_src}/build/include\" -I\"${_wine_src}/include\" -D__WINESRC__ -DWINE_UNIX_LIB -DBINDIR=\\\"/usr/local/bin\\\" -DDATADIR=\\\"/usr/local/share\\\" -fvisibility=hidden -fno-stack-protector -fno-strict-aliasing")
+    set(_ws_ninja "rule cc\n  command = ${_ws_prefix}\"${_ws_cc}\" ${_ws_cflags} -c -o $out $in\n\nrule link\n  command = \"${_ws_cc}\" -flto=thin -Wl,-dead_strip -o $out $in\n\n")
     file(GLOB _ws_srcs "${_wine_src}/server/*.c")
     list(SORT _ws_srcs)
     set(_ws_objs "")
     foreach(_f IN LISTS _ws_srcs)
         get_filename_component(_base "${_f}" NAME_WE)
-        set(_obj "${_ws_obj}/${_base}.o")
-        flagon_run(
-            COMMAND ${_ws_prefix} "${_ws_cc}" ${_ws_cflags} -c -o "${_obj}" "${_f}"
-                "-I${_wine_src}/build/server"
-                "-I${_wine_src}/server"
-                "-I${_wine_src}/build/include"
-                "-I${_wine_src}/include"
-                -D__WINESRC__ -DWINE_UNIX_LIB
-                "-DBINDIR=\"/usr/local/bin\""
-                "-DDATADIR=\"/usr/local/share\""
-                -fvisibility=hidden -fno-stack-protector -fno-strict-aliasing
-        )
+        set(_obj "${_base}.o")
+        string(APPEND _ws_ninja "build ${_obj}: cc ${_f}\n")
         list(APPEND _ws_objs "${_obj}")
     endforeach()
-    flagon_run(COMMAND "${_ws_cc}" ${_ws_ldflags} -o "${_wine_stage}/bin/wineserver" ${_ws_objs})
+    string(JOIN " " _ws_objs_str ${_ws_objs})
+    string(APPEND _ws_ninja "\nbuild wineserver: link ${_ws_objs_str}\n")
+    file(WRITE "${_ws_obj}/build.ninja" "${_ws_ninja}")
+    flagon_run(COMMAND ninja -C "${_ws_obj}" -j "${BUILD_JOBS}" wineserver)
+    file(COPY_FILE "${_ws_obj}/wineserver" "${_wine_stage}/bin/wineserver")
     file(REMOVE_RECURSE "${_ws_obj}")
 endif()
 

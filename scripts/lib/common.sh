@@ -37,12 +37,6 @@ bottle_shellenv() {
     printf 'export WINEMSYNC=${WINEMSYNC:-1}\n'
 }
 
-whisky_ncpu() {
-    local jobs="${WHISKY_BUILD_JOBS:-1}"
-    case "$jobs" in ''|*[!0-9]*|0) echo "ERROR: invalid build parallelism: $jobs" >&2; return 1 ;; esac
-    printf '%s\n' "$jobs"
-}
-
 require_tools() {
     local t
     for t in "$@"; do
@@ -51,50 +45,6 @@ require_tools() {
             exit 1
         }
     done
-}
-
-whisky_clang23_macos_dir() {
-    local llvm_bin sdk out_dir
-    llvm_bin="$PROJECT_DIR/vendor/llvm23/bin"
-    [ -x "$llvm_bin/clang" ] && [ -x "$llvm_bin/clang++" ] || {
-        echo "ERROR: Fork LLVM 23 clang not found at $llvm_bin (run 'cmake --build build/cmake --target llvm-host')." >&2
-        return 1
-    }
-    if [ -n "${SDKROOT:-}" ] && [ -d "$SDKROOT/usr/include" ]; then
-        sdk="$SDKROOT"
-    elif [ -d "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include" ]; then
-        sdk="$(cd "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk" && pwd -P)"
-    else
-        sdk="$(xcrun --show-sdk-path)"
-    fi
-    [ -d "$sdk/usr/include" ] || {
-        echo "ERROR: macOS SDK headers not found under $sdk." >&2
-        return 1
-    }
-    out_dir="$PROJECT_DIR/build/clang23-macos-bin"
-    mkdir -p "$out_dir"
-
-    write_mac_wrapper() {
-        local name="$1" bin="$2" arch="$3"
-        local dst="$out_dir/$name" tmp="$out_dir/.$name.tmp.$$"
-        cat > "$tmp" <<EOF
-#!/bin/sh
-exec "$llvm_bin/$bin" -arch $arch -mmacosx-version-min=$WHISKY_MACOS_DEPLOYMENT_TARGET -isysroot "$sdk" -ftrivial-auto-var-init=zero -Qunused-arguments "\$@"
-EOF
-        chmod +x "$tmp"
-        if [ -f "$dst" ] && cmp -s "$tmp" "$dst"; then
-            rm -f "$tmp"
-        else
-            mv "$tmp" "$dst"
-        fi
-    }
-
-    write_mac_wrapper "clang23-macos-x86_64"   "clang"   "x86_64"
-    write_mac_wrapper "clangxx23-macos-x86_64" "clang++" "x86_64"
-    write_mac_wrapper "clang23-macos-arm64"    "clang"   "arm64"
-    write_mac_wrapper "clangxx23-macos-arm64"  "clang++" "arm64"
-
-    printf '%s\n' "$out_dir"
 }
 
 whisky_llvm_mingw_dir() {

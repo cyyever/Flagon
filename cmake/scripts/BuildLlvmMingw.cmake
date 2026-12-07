@@ -109,7 +109,7 @@ endfunction()
 _stage_sysroot("x86_64-w64-mingw32" "toolchain-x86_64")
 _stage_sysroot("i686-w64-mingw32"   "toolchain-i686")
 
-# Write target clang / clang++ wrappers (pure LLVM 23 runtime stack, honors WHISKY_CCACHE / CCACHE_DISABLE).
+# Write target clang / clang++ wrappers (pure LLVM 23 runtime stack, honors FLAGON_CCACHE / CCACHE_DISABLE).
 function(_write_pe_wrapper name bin triple mode)
     set(_dst "${_prefix}/bin/${name}")
     set(_extra_cxx "")
@@ -118,7 +118,7 @@ function(_write_pe_wrapper name bin triple mode)
     endif()
     set(_script "#!/bin/sh
 CCACHE_BIN=\"\"
-if [ \"\${WHISKY_CCACHE:-1}\" != \"0\" ] && [ -z \"\${CCACHE_DISABLE:-}\" ]; then
+if [ \"\${FLAGON_CCACHE:-\${WHISKY_CCACHE:-1}}\" != \"0\" ] && [ -z \"\${CCACHE_DISABLE:-}\" ]; then
     CCACHE_BIN=\"\$(command -v ccache 2>/dev/null || true)\"
 fi
 set -- \\
@@ -156,10 +156,10 @@ foreach(_triple x86_64-w64-mingw32 i686-w64-mingw32)
 endforeach()
 
 # ---------------------------------------------------------------------------
-# Stage 3: compiler-rt builtins for x86_64-w64-mingw32 and i686-w64-mingw32
+# Stage 2: compiler-rt builtins for x86_64-w64-mingw32 and i686-w64-mingw32
 # ---------------------------------------------------------------------------
 function(_build_compiler_rt triple arch_flags rt_arch)
-    message(STATUS "=== [3/4] Building compiler-rt builtins (${triple}) ===")
+    message(STATUS "=== [2/3] Building compiler-rt builtins (${triple}) ===")
     flagon_run(
         COMMAND "${CMAKE_COMMAND}"
             -S "${_llvm_source}/compiler-rt/lib/builtins"
@@ -226,10 +226,10 @@ foreach(_triple x86_64-w64-mingw32 i686-w64-mingw32)
 endforeach()
 
 # ---------------------------------------------------------------------------
-# Stage 4: Static libunwind + libcxxabi + libc++ (Win32 threads, UCRT)
+# Stage 3: Static libunwind + libcxxabi + libc++ (Win32 threads, UCRT)
 # ---------------------------------------------------------------------------
 function(_build_runtimes triple arch_flags)
-    message(STATUS "=== [4/4] Building static libunwind + libcxxabi + libc++ (${triple}) ===")
+    message(STATUS "=== [3/3] Building static libunwind + libcxxabi + libc++ (${triple}) ===")
     flagon_run(
         COMMAND "${CMAKE_COMMAND}"
             -S "${_llvm_source}/runtimes"
