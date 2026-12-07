@@ -168,6 +168,9 @@ _flagon_add_test(app_install "host;bundle"
 _flagon_add_test(wine_processes "host;bundle"
     COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/wine-processes-test.py"
         --swiftc "${FLAGON_SWIFTC}" --sdk "${FLAGON_SWIFT_SDK}")
+_flagon_add_test(bottle_storage "host;bundle"
+    COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/bottle-storage-test.py"
+        --swiftc "${FLAGON_SWIFTC}" --sdk "${FLAGON_SWIFT_SDK}")
 _flagon_add_test(process_stream "host;bundle"
     COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/process-stream-test.py"
     --swiftc "${FLAGON_SWIFTC}" --sdk "${FLAGON_SWIFT_SDK}")
