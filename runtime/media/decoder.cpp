@@ -180,6 +180,7 @@ struct flagon_audio_decoder {
     bool out_is_24bit = false;
 
     ByteFifo fifo{32768};
+    AudioScratchBuffer output_scratch;
 
     bool has_pts = false;
     int64_t next_pts = 0;
@@ -234,41 +235,28 @@ struct flagon_audio_decoder {
         if (!swr) return FLAGON_OK;
 
         const int in_rate = swr_in_rate ? swr_in_rate : static_cast<int>(out_rate);
-        const int64_t delay = swr_get_delay(swr.get(), in_rate);
-        int max_out_frames =
-            static_cast<int>(av_rescale_rnd(delay + in_frames,
-                                            static_cast<int>(out_rate), in_rate, AV_ROUND_UP)) + 64;
-        if (max_out_frames < 64)
-            max_out_frames = 64;
-
-        const size_t swr_out_sample_bytes =
-            static_cast<size_t>(av_get_bytes_per_sample(out_swr_fmt)) * out_channels;
-        std::unique_ptr<uint8_t[]> tmp_out(
-            new (std::nothrow) uint8_t[static_cast<size_t>(max_out_frames) * swr_out_sample_bytes]);
-        if (!tmp_out)
+        const int max_out_frames = resampled_frame_capacity(
+            swr.get(), in_frames, in_rate, static_cast<int>(out_rate));
+        const size_t sample_bytes = out_is_24bit ? 3 : av_get_bytes_per_sample(out_swr_fmt);
+        if (!max_out_frames || !out_channels || !sample_bytes ||
+            static_cast<size_t>(max_out_frames) > SIZE_MAX / out_channels / sample_bytes)
             return FLAGON_ERR_NO_MEMORY;
+        const size_t max_samples = static_cast<size_t>(max_out_frames) * out_channels;
+        if (out_is_24bit && !output_scratch.reserve(max_samples))
+            return FLAGON_ERR_NO_MEMORY;
+        uint8_t *tail = fifo.reserve_tail(max_samples * sample_bytes);
+        if (!tail) return FLAGON_ERR_NO_MEMORY;
 
-        uint8_t *out_ptr[1] = {tmp_out.get()};
+        uint8_t *out_ptr[1] = {out_is_24bit ? reinterpret_cast<uint8_t *>(output_scratch.data()) : tail};
         const int out_frames = swr_convert(swr.get(), out_ptr, max_out_frames, in_data, in_frames);
         if (out_frames < 0)
             return FLAGON_ERR_FAILED;
 
-        if (out_frames > 0) {
-            if (out_is_24bit) {
-                const size_t total_samples = static_cast<size_t>(out_frames) * out_channels;
-                const size_t packed_bytes = total_samples * 3;
-                std::unique_ptr<uint8_t[]> packed(new (std::nothrow) uint8_t[packed_bytes]);
-                if (!packed)
-                    return FLAGON_ERR_NO_MEMORY;
-                pack_s32_to_s24(reinterpret_cast<const int32_t *>(tmp_out.get()),
-                                packed.get(), total_samples);
-                if (!fifo.append(packed.get(), packed_bytes))
-                    return FLAGON_ERR_NO_MEMORY;
-            } else {
-                if (!fifo.append(tmp_out.get(), static_cast<size_t>(out_frames) * swr_out_sample_bytes))
-                    return FLAGON_ERR_NO_MEMORY;
-            }
-        }
+        const size_t samples = static_cast<size_t>(out_frames) * out_channels;
+        if (out_is_24bit && samples)
+            pack_s32_to_s24(output_scratch.data(), tail, samples);
+        if (!fifo.commit_tail(samples * sample_bytes))
+            return FLAGON_ERR_FAILED;
 
         return FLAGON_OK;
     }

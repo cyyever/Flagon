@@ -91,13 +91,14 @@ if(FLAGON_BUILD_TESTS)
 
     add_custom_command(
         OUTPUT "${_out}/test_media"
-        COMMAND "${FLAGON_X86_CXX}" ${_san_flags} "-I${CMAKE_CURRENT_SOURCE_DIR}"
+        COMMAND "${FLAGON_X86_CXX}" ${_san_flags} "-I${CMAKE_CURRENT_SOURCE_DIR}" "${_ffmpeg_inc}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/test_media.cpp"
                 "${_out}/transform-san.o" "${_out}/decoder-san.o"
                 ${_ffmpeg_link} -o "${_out}/test_media"
         DEPENDS
             "${CMAKE_CURRENT_SOURCE_DIR}/test_media.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/flagon_media.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg_raii.hpp"
             "${_out}/transform-san.o"
             "${_out}/decoder-san.o"
         COMMENT "Linking test_media (x86_64 ASan+UBSan)"

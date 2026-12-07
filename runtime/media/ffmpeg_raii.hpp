@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <new>
 #include <utility>
@@ -148,27 +149,46 @@ public:
     ByteFifo(const ByteFifo &) = delete;
     ByteFifo &operator=(const ByteFifo &) = delete;
 
-    [[nodiscard]] bool append(const uint8_t *data, size_t len) noexcept {
-        if (len == 0) return true;
+    // The returned tail remains private until committed. A later reserve,
+    // consume or clear invalidates it; failed reservations preserve queued PCM.
+    [[nodiscard]] uint8_t *reserve_tail(size_t bytes) noexcept {
+        reserved_ = 0;
+        constexpr size_t max_size = static_cast<size_t>(PTRDIFF_MAX);
+        if (bytes > max_size - len_) return nullptr;
+        const size_t required = len_ + bytes;
 
-        if (head_ > 0 && head_ + len_ + len > cap_) {
+        if (head_ > 0 && bytes > cap_ - head_ - len_) {
             if (len_ > 0) std::memmove(buf_, buf_ + head_, len_);
             head_ = 0;
         }
-        if (head_ + len_ + len > cap_) {
-            size_t new_cap = cap_ ? cap_ * 2 : min_growth_;
-            while (new_cap < len_ + len) new_cap *= 2;
+        if (bytes > cap_ - head_ - len_) {
+            size_t new_cap = cap_ ? cap_ : min_growth_;
+            if (new_cap > max_size) new_cap = required;
+            while (new_cap < required) {
+                if (!new_cap || new_cap > max_size / 2) {
+                    new_cap = required;
+                    break;
+                }
+                new_cap *= 2;
+            }
             auto *new_buf = static_cast<uint8_t *>(std::realloc(buf_, new_cap));
-            if (!new_buf) return false;
+            if (!new_buf) return nullptr;
             buf_ = new_buf;
             cap_ = new_cap;
         }
-        std::memcpy(buf_ + head_ + len_, data, len);
-        len_ += len;
+        reserved_ = bytes;
+        return buf_ ? buf_ + head_ + len_ : nullptr;
+    }
+
+    [[nodiscard]] bool commit_tail(size_t bytes) noexcept {
+        if (bytes > reserved_) return false;
+        len_ += bytes;
+        reserved_ = 0;
         return true;
     }
 
     size_t consume(uint8_t *dst, size_t bytes) noexcept {
+        reserved_ = 0;
         if (bytes > len_) bytes = len_;
         if (bytes > 0) {
             std::memcpy(dst, buf_ + head_, bytes);
@@ -180,6 +200,7 @@ public:
     }
 
     void clear() noexcept {
+        reserved_ = 0;
         head_ = 0;
         len_ = 0;
     }
@@ -193,7 +214,42 @@ private:
     size_t head_ = 0;
     size_t len_ = 0;
     size_t min_growth_;
+    size_t reserved_ = 0;
 };
+
+// S24 conversion uses S32 samples internally. Keep scratch storage per stream;
+// it is never queued, and is reused across calls and flushes.
+class AudioScratchBuffer {
+public:
+    [[nodiscard]] bool reserve(size_t samples) noexcept {
+        if (samples <= capacity_) return true;
+        constexpr size_t max_samples = static_cast<size_t>(PTRDIFF_MAX) / sizeof(int32_t);
+        if (samples > max_samples) return false;
+        const size_t grown = capacity_ <= max_samples / 2 ? capacity_ * 2 : max_samples;
+        const size_t capacity = samples > grown ? samples : grown;
+        std::unique_ptr<int32_t[]> data(new (std::nothrow) int32_t[capacity]);
+        if (!data) return false;
+        data_ = std::move(data);
+        capacity_ = capacity;
+        return true;
+    }
+
+    [[nodiscard]] int32_t *data() noexcept { return data_.get(); }
+
+private:
+    std::unique_ptr<int32_t[]> data_;
+    size_t capacity_ = 0;
+};
+
+inline int resampled_frame_capacity(SwrContext *swr, int in_frames,
+                                    int in_rate, int out_rate) noexcept {
+    if (in_frames < 0 || in_rate <= 0 || out_rate <= 0) return 0;
+    const int64_t delay = swr_get_delay(swr, in_rate);
+    if (delay < 0 || delay > INT64_MAX - in_frames) return 0;
+    const int64_t frames = av_rescale_rnd(delay + in_frames, out_rate, in_rate, AV_ROUND_UP);
+    if (frames < 0 || frames > std::numeric_limits<int>::max() - 64) return 0;
+    return static_cast<int>(frames) + 64;
+}
 
 /* ---------------- Shared Format & Plane Helpers ---------------- */
 

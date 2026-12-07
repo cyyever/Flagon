@@ -4,8 +4,9 @@
  * using real test vectors from vendor/proton-wine/dlls/mf/tests/.
  */
 
-#include "flagon_media.h"
+#include "ffmpeg_raii.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -51,6 +52,47 @@ bool read_file(const char *rel_name, std::vector<uint8_t> &out) {
     const size_t n = std::fread(out.data(), 1, out.size(), f);
     std::fclose(f);
     return n == out.size();
+}
+
+void test_audio_fifo() {
+    using namespace flagon::media;
+    std::printf("[TEST] audio_fifo...\n");
+    ByteFifo fifo(8);
+    CHECK(!fifo.reserve_tail(0) && fifo.commit_tail(0), "empty reservation failed");
+    auto *tail = fifo.reserve_tail(6);
+    CHECK(tail && fifo.empty(), "reserved data became visible before commit");
+    std::memcpy(tail, "abcdef", 6);
+    CHECK(!fifo.commit_tail(7) && fifo.empty(), "commit exceeded reservation");
+    CHECK(fifo.commit_tail(6) && fifo.size() == 6, "initial commit failed");
+    uint8_t out[32]{};
+    CHECK(fifo.consume(out, 4) == 4 && !std::memcmp(out, "abcd", 4), "partial consume failed");
+    tail = fifo.reserve_tail(5); // compaction while two committed bytes remain
+    CHECK(tail && fifo.size() == 2, "compaction changed queued size");
+    std::memcpy(tail, "ghijk", 5);
+    CHECK(fifo.commit_tail(5) && fifo.size() == 7, "commit after compaction failed");
+    CHECK(!fifo.reserve_tail(SIZE_MAX) && fifo.size() == 7, "overflow corrupted queued size");
+    CHECK(!fifo.commit_tail(1), "failed reserve left a writable reservation");
+    CHECK(fifo.consume(out, 7) == 7 && !std::memcmp(out, "efghijk", 7), "queued bytes changed");
+    tail = fifo.reserve_tail(19); // growth
+    CHECK(tail, "FIFO growth failed");
+    std::memset(tail, 42, 19);
+    CHECK(fifo.commit_tail(0) && fifo.empty(), "zero output published unused tail bytes");
+    tail = fifo.reserve_tail(4);
+    CHECK(tail, "reserve after zero output failed");
+    std::memset(tail, 43, 4);
+    fifo.clear();
+    CHECK(fifo.empty() && !fifo.commit_tail(4), "clear retained a pending reservation");
+    tail = fifo.reserve_tail(1);
+    CHECK(tail, "reserve after clear failed");
+    *tail = 44;
+    CHECK(fifo.commit_tail(1), "commit after clear failed");
+    CHECK(fifo.consume(out, sizeof(out)) == 1 && out[0] == 44, "clear exposed stale bytes");
+    AudioScratchBuffer scratch;
+    CHECK(scratch.reserve(32), "scratch allocation failed");
+    auto *data = scratch.data();
+    CHECK(scratch.reserve(16) && scratch.data() == data, "scratch was not reused");
+    CHECK(!scratch.reserve(SIZE_MAX) && scratch.data() == data, "scratch overflow lost storage");
+    std::puts("  PASS (reserve/commit, compaction, growth, overflow, clear, scratch reuse)");
 }
 
 /* 1. Video Converter: NV12 -> BGRA (top-down & bottom-up), scaling, YV12, error checks */
@@ -200,6 +242,85 @@ void test_audio_resampler() {
     flagon_audio_resampler_destroy(r);
 
     std::printf("  PASS (44.1k->48k frames=%u RMS=%.4f, flush, S24 round-trip)\n", out_frames, rms);
+}
+
+/* Fragmented input and partial output must match one-shot conversion, including
+ * a flush/replay with retained FIFO and S24 scratch capacity. */
+void test_audio_resampler_fragments() {
+    std::printf("[TEST] audio_resampler_fragments...\n");
+    const flagon_sample_fmt_t formats[] = {FLAGON_SAMPLE_FMT_S16, FLAGON_SAMPLE_FMT_S24,
+                                          FLAGON_SAMPLE_FMT_S32, FLAGON_SAMPLE_FMT_F32};
+    for (const auto input_fmt : formats) {
+        const uint32_t input_bytes = input_fmt == FLAGON_SAMPLE_FMT_S16 ? 2 :
+                                     input_fmt == FLAGON_SAMPLE_FMT_S24 ? 3 : 4;
+        constexpr size_t frames = 12017;
+        std::vector<uint8_t> input(frames * 2 * input_bytes);
+        for (size_t i = 0; i < frames * 2; ++i) {
+            const int32_t value = static_cast<int32_t>((i * 17011) % 50001) - 25000;
+            if (input_fmt == FLAGON_SAMPLE_FMT_F32) {
+                const float sample = static_cast<float>(value) / 32768.0f;
+                std::memcpy(input.data() + i * input_bytes, &sample, sizeof(sample));
+            } else {
+                const uint32_t sample = static_cast<uint32_t>(value) << (8 * (input_bytes - 2));
+                for (uint32_t j = 0; j < input_bytes; ++j)
+                    input[i * input_bytes + j] = static_cast<uint8_t>(sample >> (8 * j));
+            }
+        }
+        for (const auto output_fmt : formats) {
+            flagon_audio_format in_fmt{input_fmt, 2, 44100, 0};
+            flagon_audio_format out_fmt{output_fmt, 2, 48000, 0};
+            flagon_audio_resampler_t *raw = nullptr;
+            CHECK(flagon_audio_resampler_create(&in_fmt, &out_fmt, &raw) == FLAGON_OK,
+                  "fragment resampler create failed");
+            std::unique_ptr<flagon_audio_resampler_t, decltype(&flagon_audio_resampler_destroy)>
+                resampler(raw, flagon_audio_resampler_destroy);
+            std::vector<uint8_t> reference;
+            for (unsigned pass = 0; pass < 3; ++pass) {
+                std::vector<uint8_t> output;
+                uint8_t chunk[1013]; // deliberately not a multiple of any stereo block size
+                auto pull = [&]() {
+                    uint32_t got = 0, remaining = 0;
+                    for (;;) {
+                        const auto status = flagon_audio_resampler_pull(raw, chunk, sizeof(chunk), &got, &remaining);
+                        if (status == FLAGON_ERR_NEED_MORE_INPUT) return true;
+                        if (status != FLAGON_OK || !got) return false;
+                        output.insert(output.end(), chunk, chunk + got);
+                    }
+                };
+                CHECK(flagon_audio_resampler_flush(raw) == FLAGON_OK, "fragment flush failed");
+                uint32_t got = 99, remaining = 99;
+                CHECK(flagon_audio_resampler_pull(raw, chunk, sizeof(chunk), &got, &remaining) ==
+                          FLAGON_ERR_NEED_MORE_INPUT && got == 0 && remaining == 0,
+                      "flush exposed stale PCM");
+                // Prime the stream, then discard both queued PCM and resampler delay.
+                CHECK(flagon_audio_resampler_push(raw, input.data(), 91 * 2 * input_bytes) == FLAGON_OK,
+                      "flush prime failed");
+                CHECK(flagon_audio_resampler_flush(raw) == FLAGON_OK, "primed flush failed");
+                size_t offset = 0;
+                unsigned block = 0;
+                const size_t fragments[] = {1, 17, 1001, 4097, 3, 257};
+                while (offset < frames) {
+                    const size_t wanted = pass == 0 ? frames : fragments[block++ % 6];
+                    const size_t count = std::min(wanted, frames - offset);
+                    CHECK(flagon_audio_resampler_push(raw, input.data() + offset * 2 * input_bytes,
+                                                      static_cast<uint32_t>(count * 2 * input_bytes)) == FLAGON_OK,
+                          "fragment push failed");
+                    offset += count;
+                    if (pass == 1) CHECK(pull(), "interleaved fragment pull failed");
+                }
+                CHECK(flagon_audio_resampler_drain(raw) == FLAGON_OK, "fragment drain failed");
+                CHECK(pull(), "fragment final pull failed");
+                CHECK(!output.empty(), "empty fragment output");
+                if (pass == 0) reference = output;
+                else CHECK(output == reference, "fragmented PCM differs: format %d -> %d pass %u",
+                           input_fmt, output_fmt, pass);
+                CHECK(flagon_audio_resampler_drain(raw) == FLAGON_OK, "repeated drain failed");
+                CHECK(flagon_audio_resampler_pull(raw, chunk, sizeof(chunk), &got, &remaining) ==
+                          FLAGON_ERR_NEED_MORE_INPUT, "repeated drain duplicated PCM");
+            }
+        }
+    }
+    std::printf("  PASS (16 format pairs, fragmented/pending output, flush/replay, repeated drain)\n");
 }
 
 /* 3. H.264 decoder + stream change + 16-byte align + edge replication */
@@ -359,8 +480,8 @@ void test_wmv1_decoder() {
 }
 
 /* 5. AAC decoder using aacencdata.bin */
-void test_aac_decoder() {
-    std::printf("[TEST] aac_decoder (aacencdata.bin)...\n");
+void test_aac_decoder(flagon_sample_fmt_t sample_fmt = FLAGON_SAMPLE_FMT_S16) {
+    std::printf("[TEST] aac_decoder (aacencdata.bin, format %d)...\n", sample_fmt);
 
     CHECK(flagon_audio_decoder_check(FLAGON_AUDIO_CODEC_AAC) == FLAGON_OK,
           "AAC decoder not available");
@@ -377,7 +498,7 @@ void test_aac_decoder() {
     cfg.sample_rate = 44100;
     cfg.bits_per_sample = 16;
     cfg.avg_bytes_per_sec = 12000;
-    cfg.output.sample_fmt = FLAGON_SAMPLE_FMT_S16;
+    cfg.output.sample_fmt = sample_fmt;
     cfg.output.channels = 1;
     cfg.output.sample_rate = 44100;
 
@@ -385,8 +506,9 @@ void test_aac_decoder() {
     CHECK(flagon_audio_decoder_create(&cfg, asc, sizeof(asc), &dec) == FLAGON_OK && dec != nullptr,
           "AAC create failed");
 
-    std::vector<int16_t> pcm;
-    int16_t out_buf[2048];
+    const uint32_t sample_bytes = sample_fmt == FLAGON_SAMPLE_FMT_S24 ? 3 : 2;
+    std::vector<uint8_t> pcm;
+    uint8_t out_buf[1013];
     size_t pos = 0;
     int64_t pts = 0;
 
@@ -409,27 +531,38 @@ void test_aac_decoder() {
         flagon_audio_out_info info{};
         while (flagon_audio_decoder_process_output(dec, out_buf, sizeof(out_buf), &info) ==
                FLAGON_OK) {
-            pcm.insert(pcm.end(), out_buf, out_buf + info.size / sizeof(int16_t));
+            pcm.insert(pcm.end(), out_buf, out_buf + info.size);
         }
     }
 
     CHECK(flagon_audio_decoder_drain(dec) == FLAGON_OK, "AAC drain failed");
     flagon_audio_out_info info{};
     while (flagon_audio_decoder_process_output(dec, out_buf, sizeof(out_buf), &info) == FLAGON_OK) {
-        pcm.insert(pcm.end(), out_buf, out_buf + info.size / sizeof(int16_t));
+        pcm.insert(pcm.end(), out_buf, out_buf + info.size);
     }
 
-    CHECK(pcm.size() > 10000, "unexpectedly few AAC decoded samples: %zu", pcm.size());
+    const size_t samples = pcm.size() / sample_bytes;
+    CHECK(samples > 10000, "unexpectedly few AAC decoded samples: %zu", samples);
     double sum_sq = 0.0;
-    for (int16_t s : pcm) {
-        const double v = static_cast<double>(s) / 32768.0;
+    for (size_t i = 0; i < samples; ++i) {
+        const uint8_t *sample = pcm.data() + i * sample_bytes;
+        const uint32_t raw_sample = sample_bytes == 3
+            ? sample[0] | (static_cast<uint32_t>(sample[1]) << 8) | (static_cast<uint32_t>(sample[2]) << 16)
+            : sample[0] | (static_cast<uint32_t>(sample[1]) << 8);
+        const int32_t signed_sample = sample_bytes == 3
+            ? static_cast<int32_t>(raw_sample << 8) / 256
+            : static_cast<int16_t>(raw_sample);
+        const double v = static_cast<double>(signed_sample) / (sample_bytes == 3 ? 8388608.0 : 32768.0);
         sum_sq += v * v;
     }
-    const double rms = std::sqrt(sum_sq / static_cast<double>(pcm.size()));
+    const double rms = std::sqrt(sum_sq / static_cast<double>(samples));
     CHECK(rms > 0.01, "AAC decoded audio is silent (RMS=%.6f)", rms);
+    CHECK(flagon_audio_decoder_flush(dec) == FLAGON_OK, "AAC flush failed");
+    CHECK(flagon_audio_decoder_process_output(dec, out_buf, sizeof(out_buf), &info) ==
+              FLAGON_ERR_NEED_MORE_INPUT, "AAC flush exposed stale PCM");
     flagon_audio_decoder_destroy(dec);
 
-    std::printf("  PASS (samples=%zu RMS=%.4f)\n", pcm.size(), rms);
+    std::printf("  PASS (samples=%zu RMS=%.4f)\n", samples, rms);
 }
 
 /* 6. WMAv2 decoder using wmaencdata.bin */
@@ -560,11 +693,14 @@ void test_multichannel_audio_downmix() {
 } /* namespace */
 
 int main() {
+    test_audio_fifo();
     test_video_converter();
     test_audio_resampler();
+    test_audio_resampler_fragments();
     test_h264_decoder();
     test_wmv1_decoder();
     test_aac_decoder();
+    test_aac_decoder(FLAGON_SAMPLE_FMT_S24);
     test_wma2_decoder();
     test_multichannel_audio_downmix();
 
