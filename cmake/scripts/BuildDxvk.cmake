@@ -1,4 +1,4 @@
-# Build DXVK (d3d8/d3d9 win32 + win64) as Wine builtins using llvm-mingw23.
+# Build DXVK (d3d8/d3d9 win32 + win64) as Wine builtins using vendor/llvm23.
 # Replaces scripts/build-dxvk.sh (eliminates double-ccache wrapping & debug track).
 
 include("${CMAKE_CURRENT_LIST_DIR}/Common.cmake")
