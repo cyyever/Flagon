@@ -19,19 +19,8 @@
 import Foundation
 import os.log
 
-/// Removing the on-disk state a killed client left behind.
-///
-/// Several game clients decide "am I already running?" from files rather than
-/// from anything the OS tracks, so a run that ended in a SIGKILL — Flagon's own
-/// reaping, a crash, a wineserver death — leaves them convinced an instance is
-/// still live. The failure is quiet and intermittent: the client either exits 0
-/// with nothing on screen (GOG Galaxy) or comes up with no UI at all (Steam's
-/// CEF), and whether it happens is decided by how the *previous* session ended.
-///
-/// Which files each client leaves is client-specific knowledge and stays with
-/// that client (`GogGalaxy.clearStaleLocks`). What they
-/// share is only the mechanics below — remove if present, and say so, since a
-/// silent removal makes the next report of "it hung again" impossible to read.
+/// Remove GOG Galaxy's stale client state, with failures recorded in the log.
+/// Callers must establish that the client is no longer running in this bottle.
 enum StaleLocks {
     /// Remove one lock file if it is there. `what` names it in the log.
     @discardableResult

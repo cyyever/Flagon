@@ -33,9 +33,15 @@ extension Program {
     /// cleanup and launch feedback. Runtime defaults and graphics DLL selection
     /// are provided by the installed Proton build.
     public func launch() async {
-        let alreadyLaunching = await MainActor.run { bottle.isLaunching(url) }
-        if alreadyLaunching { return }
+        await ProgramLaunchCoordinator.shared.run(
+            bottle: bottle.url, program: url, steam: Steam.isSteamClient(url)
+        ) {
+            await self.launchReserved()
+        }
+    }
 
+    private func launchReserved() async {
+        guard !Task.isCancelled else { return }
         let isSteam = Steam.isSteamClient(url)
         // Steam is single-instance: if a client is already running, warn and do not
         // start a second (their CEF trees would fight over the one -steampid). If

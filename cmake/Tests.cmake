@@ -164,6 +164,9 @@ _flagon_add_test(wine_processes "host;bundle"
 _flagon_add_test(process_stream "host;bundle"
     COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/process-stream-test.py"
     --swiftc "${FLAGON_SWIFTC}" --sdk "${FLAGON_SWIFT_SDK}")
+_flagon_add_test(launch_coordinator "host;bundle"
+    COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/launch-coordinator-test.py"
+    --swiftc "${FLAGON_SWIFTC}" --sdk "${FLAGON_SWIFT_SDK}")
 _flagon_add_test(license_bundle "host"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/license-bundle-test.py")
 

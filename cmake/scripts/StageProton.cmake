@@ -1,6 +1,26 @@
 # Stage Proton Wine in the build directory using its regular bin/lib/share layout.
 # Included at the end of BuildProton.cmake after `make install DESTDIR=${_tmp_install}`.
 
+# Read the version from the pinned Wine source before modifying the staged tree.
+set(_wine_version_file "${_wine_src}/VERSION")
+if(NOT EXISTS "${_wine_version_file}" OR IS_DIRECTORY "${_wine_version_file}")
+    message(FATAL_ERROR "Wine source VERSION file is missing: ${_wine_version_file}")
+endif()
+file(READ "${_wine_version_file}" _ver_file_txt)
+string(STRIP "${_ver_file_txt}" _ver_file_txt)
+if(NOT _ver_file_txt MATCHES "^Wine version ([0-9]+\\.[0-9]+(\\.[0-9]+)?)$")
+    message(FATAL_ERROR "Invalid Wine source VERSION at ${_wine_version_file}; expected 'Wine version <major>.<minor>[.<patch>]', got '${_ver_file_txt}'")
+endif()
+set(_wine_ver "${CMAKE_MATCH_1}")
+string(REPLACE "." ";" _ver_parts "${_wine_ver}")
+list(GET _ver_parts 0 _major)
+list(GET _ver_parts 1 _minor)
+list(LENGTH _ver_parts _ver_len)
+set(_patch "0")
+if(_ver_len EQUAL 3)
+    list(GET _ver_parts 2 _patch)
+endif()
+
 file(GLOB_RECURSE _wine_bin_candidates LIST_DIRECTORIES false "${_tmp_install}/wine")
 list(FILTER _wine_bin_candidates INCLUDE REGEX "/bin/wine$")
 if(NOT _wine_bin_candidates)
@@ -201,38 +221,6 @@ endif()
 
 # Sign the regular staging launchers so development tests can use them directly.
 flagon_run(COMMAND "${CMAKE_COMMAND}" "-DWINE_ROOT=${_wine_stage}" -P "${CMAKE_CURRENT_LIST_DIR}/SignWine.cmake")
-
-# Determine Wine version from VERSION file (fallback: wine64 --version).
-set(_wine_ver "")
-if(EXISTS "${_wine_src}/VERSION")
-    file(READ "${_wine_src}/VERSION" _ver_file_txt)
-    if(_ver_file_txt MATCHES "Wine version ([0-9]+\\.[0-9]+(\\.[0-9]+)?)")
-        set(_wine_ver "${CMAKE_MATCH_1}")
-    endif()
-endif()
-if("${_wine_ver}" STREQUAL "")
-    execute_process(
-        COMMAND "${_wine_stage}/bin/wine64" --version
-        OUTPUT_VARIABLE _ver_out
-        ERROR_VARIABLE _ver_err
-        OUTPUT_STRIP_TRAILING_WHITESPACE
-    )
-    string(REGEX REPLACE "^wine-([0-9]+\\.[0-9]+(\\.[0-9]+)?).*$" "\\1" _wine_ver "${_ver_out}${_ver_err}")
-endif()
-string(REPLACE "." ";" _ver_parts "${_wine_ver}")
-list(LENGTH _ver_parts _ver_len)
-set(_major "0")
-set(_minor "0")
-set(_patch "0")
-if(_ver_len GREATER 0)
-    list(GET _ver_parts 0 _major)
-endif()
-if(_ver_len GREATER 1)
-    list(GET _ver_parts 1 _minor)
-endif()
-if(_ver_len GREATER 2)
-    list(GET _ver_parts 2 _patch)
-endif()
 
 # Record the vendor/proton-wine submodule commit so Flagon.app can verify its Wine build.
 execute_process(

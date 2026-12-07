@@ -55,38 +55,36 @@ public enum Steam {
     /// invisible-Steam trap). It is found by its `WINEPREFIX` environment and killed
     /// with `kill(2)` — not `wineserver -k`, which can't reach a detached session.
     public static func reapSteamProcesses(in bottle: Bottle) async {
-        await SteamLaunchGuard.shared.serialize {
-            let prefix = bottle.url.path(percentEncoded: false)
-            let staleSteam = WineProcesses.matching(patterns: steamProcessPatterns)
-            if !staleSteam.isEmpty {
-                for pid in staleSteam {
-                    kill(pid, SIGKILL)
-                }
-                // SIGKILL is prompt, but reparented children can take a moment to
-                // disappear; wait (bounded ~5s) before clearing the server.
-                for _ in 0..<25 {
-                    if WineProcesses.matching(patterns: steamProcessPatterns).isEmpty { break }
-                    try? await Task.sleep(for: .milliseconds(200))
-                }
-            }
-            // Kill the bottle's whole Wine tree by working directory, not by name:
-            // the wineserver plus its detached service processes (services.exe,
-            // svchost.exe, plugplay.exe, rpcss.exe, tabtip.exe, winedevice.exe,
-            // explorer.exe). Once these reparent to launchd their argv/env go
-            // unreadable via KERN_PROCARGS2, so the pattern and WINEPREFIX-env
-            // matchers above never see them, and killing the server does not
-            // cascade to PPID-1 children — so they leak and pile up across every
-            // server death (crash, `wineserver -k`, Wine rebuild). Their cwd stays
-            // inside this bottle's prefix, readable via proc_pidinfo, and scoped to
-            // this bottle so another bottle's Wine is never touched.
-            for pid in WineProcesses.withWorkingDirectory(under: prefix) {
+        let prefix = bottle.url.path(percentEncoded: false)
+        let staleSteam = WineProcesses.matching(patterns: steamProcessPatterns, in: bottle)
+        if !staleSteam.isEmpty {
+            for pid in staleSteam {
                 kill(pid, SIGKILL)
             }
-            // Belt and suspenders: a wineserver whose cwd is not under the prefix
-            // is still caught by its WINEPREFIX environment.
-            for pid in WineProcesses.wineservers(forPrefix: prefix) {
-                kill(pid, SIGKILL)
+            // SIGKILL is prompt, but reparented children can take a moment to
+            // disappear; wait (bounded ~5s) before clearing the server.
+            for _ in 0..<25 {
+                if WineProcesses.matching(patterns: steamProcessPatterns, in: bottle).isEmpty { break }
+                try? await Task.sleep(for: .milliseconds(200))
             }
+        }
+        // Kill the bottle's whole Wine tree by working directory, not by name:
+        // the wineserver plus its detached service processes (services.exe,
+        // svchost.exe, plugplay.exe, rpcss.exe, tabtip.exe, winedevice.exe,
+        // explorer.exe). Once these reparent to launchd their argv/env go
+        // unreadable via KERN_PROCARGS2, so the pattern and WINEPREFIX-env
+        // matchers above never see them, and killing the server does not
+        // cascade to PPID-1 children — so they leak and pile up across every
+        // server death (crash, `wineserver -k`, Wine rebuild). Their cwd stays
+        // inside this bottle's prefix, readable via proc_pidinfo, and scoped to
+        // this bottle so another bottle's Wine is never touched.
+        for pid in WineProcesses.withWorkingDirectory(under: prefix) {
+            kill(pid, SIGKILL)
+        }
+        // Belt and suspenders: a wineserver whose cwd is not under the prefix
+        // is still caught by its WINEPREFIX environment.
+        for pid in WineProcesses.wineservers(forPrefix: prefix) {
+            kill(pid, SIGKILL)
         }
     }
 
@@ -153,22 +151,4 @@ public enum Steam {
         }
     }
 
-}
-
-/// Serializes Steam launch reaps within the process so two overlapping launch
-/// requests can't interleave their reap-and-launch and momentarily leave two CEF
-/// trees. Each call chains after the previous one's completion.
-private actor SteamLaunchGuard {
-    static let shared = SteamLaunchGuard()
-    private var tail: Task<Void, Never> = Task {}
-
-    func serialize(_ body: @escaping @Sendable () async -> Void) async {
-        let previous = tail
-        let task = Task {
-            await previous.value
-            await body()
-        }
-        tail = task
-        await task.value
-    }
 }

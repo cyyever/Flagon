@@ -164,8 +164,7 @@ function(flagon_prewarm_rosetta_aot)
     if(_cc_rc EQUAL 0)
         message(STATUS "Pre-warming Rosetta AOT cache (${_count} module(s))")
         execute_process(
-            COMMAND "${CMAKE_COMMAND}" -E env "DYLD_FALLBACK_LIBRARY_PATH=${INSTALL_DIR}/Wine/lib"
-                    /usr/bin/arch -x86_64 "${_tmp}/warm" ${_existing}
+            COMMAND /usr/bin/arch -x86_64 "${_tmp}/warm" ${_existing}
             OUTPUT_QUIET ERROR_QUIET
         )
     endif()

@@ -47,7 +47,14 @@ enum WineProcesses {
         let old = ["wine", "wine64", "wine-preloader", "wine64-preloader", "wineserver"].map {
             legacy.appending(path: $0)
         }
-        return Set((bundled + old).map { $0.resolvingSymlinksInPath().standardizedFileURL.path })
+        return Set((bundled + old).flatMap { url -> [String] in
+            var paths = [url.path, url.resolvingSymlinksInPath().standardizedFileURL.path]
+            if let resolved = realpath(url.path, nil) {
+                paths.append(String(cString: resolved))
+                free(resolved)
+            }
+            return paths
+        })
     }()
 
     /// Returns the standardized URLs of `bottle.settings.pins` whose executable is currently
@@ -188,7 +195,9 @@ enum WineProcesses {
                 return String(cString: base)
             })
         else { return nil }
-        return URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
+        // proc_pidpath already returns the kernel's executable path. Compare it
+        // against the pre-resolved runtime paths without filesystem work per PID.
+        return path
     }
 
     /// The exec path + argv and individual environment variables of `pid`, via

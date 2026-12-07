@@ -156,7 +156,9 @@ public class Wine {
             .filter { !$0.key.hasPrefix("DYLD_") }
             .merging(wineEnv, uniquingKeysWith: { $1 })
         process.qualityOfService = .userInitiated
-        if let fileHandle = try? makeFileHandle() {
+        let fileHandle = try? makeFileHandle()
+        defer { try? fileHandle?.close() }
+        if let fileHandle {
             fileHandle.writeApplicaitonInfo()
             fileHandle.writeInfo(for: bottle)
             fileHandle.writeInfo(for: process)
@@ -291,7 +293,8 @@ extension Wine {
         }
 
         let dateString = Date.now.ISO8601Format()
-        let fileURL = Self.logsFolder.appending(path: dateString).appendingPathExtension("log")
+        let fileURL = Self.logsFolder.appending(path: "\(dateString)-\(UUID().uuidString)").appendingPathExtension(
+            "log")
         try "".write(to: fileURL, atomically: true, encoding: .utf8)
         return try FileHandle(forWritingTo: fileURL)
     }
