@@ -135,6 +135,18 @@ if(_gst_leaks)
     message(FATAL_ERROR "Unexpected GStreamer/GLib artifacts found in ${_wine_stage}: ${_gst_leaks}")
 endif()
 
+# Core Text creates font descriptors before winemac loads AppKit. Keep AppKit's
+# initialization dependency even though win32u calls no exported AppKit symbols.
+execute_process(
+    COMMAND /usr/bin/otool -l "${_wine_stage}/lib/wine/x86_64-unix/win32u.so"
+    RESULT_VARIABLE _win32u_load_rc OUTPUT_VARIABLE _win32u_load_commands
+    ERROR_VARIABLE _win32u_load_error
+)
+if(NOT _win32u_load_rc EQUAL 0 OR NOT _win32u_load_commands MATCHES
+   "cmd LC_LOAD_DYLIB\n[ \t]+cmdsize [0-9]+\n[ \t]+name /System/Library/Frameworks/AppKit\\.framework/[^ \n]+/AppKit ")
+    message(FATAL_ERROR "win32u is missing its required AppKit initialization dependency; retain -needed_framework AppKit. ${_win32u_load_error}")
+endif()
+
 # Patch rpaths on Wine x86_64-unix .so modules so dyld finds sibling modules in x86_64-unix/.
 message(STATUS "=== Patching rpaths on Wine unix modules ===")
 file(GLOB _unix_sos "${_wine_stage}/lib/wine/x86_64-unix/*.so")

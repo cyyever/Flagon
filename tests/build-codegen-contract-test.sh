@@ -9,6 +9,7 @@
 #   3. Shipped Wine binaries contain no accidental AVX-512 (%zmm) instructions
 #      (must stay within Rosetta 2's macOS 27 x86-64-v3 / 128-bit preferred width).
 #   4. wineserver is a native arm64 Mach-O binary.
+#   5. win32u retains AppKit, whose initialization bridges Core Text descriptors.
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -39,6 +40,23 @@ if echo "$ws_file" | grep -q 'Mach-O 64-bit executable arm64'; then
     echo "PASS: wineserver is native arm64 ($ws_file)"
 else
     echo "FAIL: wineserver is not native arm64 ($ws_file)"
+    fail=$((fail + 1))
+fi
+
+# Core Text font enumeration precedes winemac loading AppKit. Its initialization
+# must already have run for CTFontDescriptor/NSFontDescriptor bridging; stripping
+# the otherwise-unused dependency causes later native font/window operations to
+# send Objective-C font selectors to __NSCFType objects.
+win32u="$FLAGON_WINE_NATIVE/win32u.so"
+if [ -f "$win32u" ] && /usr/bin/otool -l "$win32u" | awk '
+    $1 == "cmd" { command = $2 }
+    command == "LC_LOAD_DYLIB" && $1 == "name" &&
+        $2 ~ /^\/System\/Library\/Frameworks\/AppKit\.framework\/.*\/AppKit$/ { found = 1 }
+    END { exit !found }
+'; then
+    echo "PASS: win32u retains its required AppKit initialization dependency"
+else
+    echo "FAIL: win32u lacks a required AppKit load command (Core Text descriptor bridging)"
     fail=$((fail + 1))
 fi
 
