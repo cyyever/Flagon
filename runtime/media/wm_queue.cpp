@@ -18,8 +18,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <memory>
 #include <new>
-#include <vector>
 
 namespace {
 
@@ -53,21 +53,26 @@ struct MallocAllocator {
     }
 };
 
-using ByteVector = std::vector<uint8_t, MallocAllocator<uint8_t>>;
+struct FreeBuffer {
+    void operator()(uint8_t *data) const noexcept { std::free(data); }
+};
 
 struct WmSample {
-    ByteVector data;
+    std::unique_ptr<uint8_t, FreeBuffer> data;
+    uint32_t size = 0;
     uint32_t offset = 0;
     uint64_t pts = 0;
     uint64_t duration = 0;
     uint32_t flags = 0;
 
+    [[nodiscard]] uint64_t elapsed_at(uint32_t position) const noexcept {
+        /* Divide first so even long durations cannot overflow during scaling. */
+        return size ? (duration / size) * position +
+                          ((duration % size) * position) / size : 0;
+    }
+
     [[nodiscard]] uint64_t current_pts() const noexcept {
-        if (!data.empty() && offset > 0) {
-            return pts + (duration * static_cast<uint64_t>(offset)) /
-                             static_cast<uint64_t>(data.size());
-        }
-        return pts;
+        return pts + elapsed_at(offset);
     }
 };
 
@@ -107,15 +112,30 @@ FLAGON_WM_API int flagon_wm_queue_push(flagon_wm_queue_t *q, const void *data,
         return 0;
     }
 
+    void *copy = nullptr;
+    if (size > 0) {
+        copy = std::malloc(size);
+        if (!copy) {
+            return 0;
+        }
+        std::memcpy(copy, data, size);
+    }
+    return flagon_wm_queue_push_owned(q, copy, size, pts, duration, flags);
+}
+
+FLAGON_WM_API int flagon_wm_queue_push_owned(flagon_wm_queue_t *q, void *data,
+                                             uint32_t size, uint64_t pts,
+                                             uint64_t duration, uint32_t flags) {
+    if (!q || (size > 0 && !data)) {
+        return 0;
+    }
+
     WmSample sample;
+    sample.data.reset(static_cast<uint8_t *>(data));
+    sample.size = size;
     sample.pts = pts;
     sample.duration = duration;
     sample.flags = flags;
-    if (size > 0) {
-        const auto *bytes = static_cast<const uint8_t *>(data);
-        sample.data.assign(bytes, bytes + size);
-    }
-
     q->samples.push_back(std::move(sample));
     return 1;
 }
@@ -135,9 +155,29 @@ FLAGON_WM_API int flagon_wm_queue_push_audio(flagon_wm_queue_t *q,
     } else {
         effective_pts = q->next_audio_pts;
     }
+    if (!flagon_wm_queue_push(q, data, size, effective_pts, duration, flags)) {
+        return 0;
+    }
     q->next_audio_pts = effective_pts + duration;
+    return 1;
+}
 
-    return flagon_wm_queue_push(q, data, size, effective_pts, duration, flags);
+FLAGON_WM_API int flagon_wm_queue_push_audio_owned(flagon_wm_queue_t *q,
+                                                   void *data, uint32_t size,
+                                                   int has_pts, uint64_t pts,
+                                                   uint64_t duration,
+                                                   uint32_t flags) {
+    if (!q || (size > 0 && !data)) {
+        return 0;
+    }
+
+    const uint64_t effective_pts = has_pts && (pts > 0 || q->next_audio_pts == 0)
+                                      ? pts : q->next_audio_pts;
+    if (!flagon_wm_queue_push_owned(q, data, size, effective_pts, duration, flags)) {
+        return 0;
+    }
+    q->next_audio_pts = effective_pts + duration;
+    return 1;
 }
 
 FLAGON_WM_API void flagon_wm_queue_clear(flagon_wm_queue_t *q) {
@@ -177,7 +217,7 @@ FLAGON_WM_API int flagon_wm_queue_detach_head(flagon_wm_queue_t *q,
     }
 
     WmSample &s = q->samples.front();
-    const uint32_t total = static_cast<uint32_t>(s.data.size());
+    const uint32_t total = s.size;
     const uint32_t avail = total - s.offset;
     uint32_t chunk = avail;
 
@@ -190,23 +230,21 @@ FLAGON_WM_API int flagon_wm_queue_detach_head(flagon_wm_queue_t *q,
     }
 
     uint8_t *buf = nullptr;
-    if (chunk > 0) {
+    if (s.offset == 0 && chunk == total) {
+        buf = s.data.release();
+    } else if (chunk > 0) {
         buf = static_cast<uint8_t *>(std::malloc(chunk));
         if (!buf) {
             return -1;
         }
-        std::memcpy(buf, s.data.data() + s.offset, chunk);
+        std::memcpy(buf, s.data.get() + s.offset, chunk);
     }
 
     out_chunk->data = buf;
     out_chunk->size = chunk;
     if (total > 0) {
-        out_chunk->pts =
-            s.pts + (s.duration * static_cast<uint64_t>(s.offset)) /
-                        static_cast<uint64_t>(total);
-        out_chunk->duration =
-            (s.duration * static_cast<uint64_t>(chunk)) /
-            static_cast<uint64_t>(total);
+        out_chunk->pts = s.current_pts();
+        out_chunk->duration = s.elapsed_at(s.offset + chunk) - s.elapsed_at(s.offset);
     } else {
         out_chunk->pts = s.pts;
         out_chunk->duration = s.duration;

@@ -45,6 +45,14 @@ int flagon_wm_queue_push(flagon_wm_queue_t *q, const void *data, uint32_t size,
                          uint64_t pts, uint64_t duration, uint32_t flags);
 
 /*
+ * Queue a malloc-allocated buffer without copying its payload. On success the
+ * queue owns `data`; on failure the caller retains ownership. A complete,
+ * unsplit sample is detached using this same allocation.
+ */
+int flagon_wm_queue_push_owned(flagon_wm_queue_t *q, void *data, uint32_t size,
+                               uint64_t pts, uint64_t duration, uint32_t flags);
+
+/*
  * Push an audio sample with monotonic `next_audio_pts` tracking:
  *   - If `has_pts` is non-zero and (`pts > 0` or `next_audio_pts == 0`), uses `pts`.
  *   - Otherwise uses the current `next_audio_pts`.
@@ -54,6 +62,11 @@ int flagon_wm_queue_push(flagon_wm_queue_t *q, const void *data, uint32_t size,
 int flagon_wm_queue_push_audio(flagon_wm_queue_t *q, const void *data, uint32_t size,
                                int has_pts, uint64_t pts, uint64_t duration,
                                uint32_t flags);
+
+/* Audio PTS tracking with the same ownership contract as push_owned. */
+int flagon_wm_queue_push_audio_owned(flagon_wm_queue_t *q, void *data, uint32_t size,
+                                     int has_pts, uint64_t pts, uint64_t duration,
+                                     uint32_t flags);
 
 /* Discard all queued samples and reset `next_audio_pts = 0`. */
 void flagon_wm_queue_clear(flagon_wm_queue_t *q);
@@ -76,6 +89,7 @@ int flagon_wm_queue_peek_pts(const flagon_wm_queue_t *q, uint64_t *out_pts);
  *   - `pts` and `duration` are linearly interpolated from byte offset / size.
  *   - `FLAGON_WM_SF_DISCONTINUITY` is preserved on the first chunk only and
  *     cleared for subsequent chunks of the same sample.
+ * Detached chunks remain valid after clearing or destroying the queue.
  *
  * Returns:
  *    1  detached a chunk into `*out_chunk`
