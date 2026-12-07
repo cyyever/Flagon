@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 WINE64="${WINE64:-$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries/Wine/bin/wine64}"
-BOTTLE="${WINEPREFIX:-$HOME/Library/Containers/com.isaacmarovitz.Whisky/Bottles/0CD14AC6-C7D7-4981-AB34-E7EA14F860F5}"
+BOTTLE="${WINEPREFIX:-$(ls -d "$HOME/Library/Containers/dev.cyyever.Flagon/Bottles"/*/ 2>/dev/null | head -1)}"
 
 echo "=== Building host & Wine D3D11VA benchmarks ==="
 clang -O2 -ObjC -I"$ROOT" -I"$ROOT/vendor/mullion/src/winemetal" -I"$ROOT/vendor/mullion/include" \

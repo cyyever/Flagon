@@ -7,6 +7,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DXVK="$ROOT/vendor/dxvk"
 [ "$#" -eq 0 ] || { echo "Usage: $0" >&2; exit 2; }
+export SDKROOT="${SDKROOT:-$(xcrun --show-sdk-path 2>/dev/null || echo /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk)}"
 CXX="${CXX:-$ROOT/vendor/llvm23/bin/clang++}"
 [ -x "$CXX" ] || { echo "ERROR: LLVM clang++ required" >&2; exit 1; }
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/dxvk-repro.XXXXXX")"

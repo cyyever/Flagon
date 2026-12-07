@@ -18,7 +18,7 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-WINE_PREFIX_BIN="${WHISKY_WINE_BIN:-$HOME/Library/Application Support/com.isaacmarovitz.Whisky/Libraries/Wine/bin}"
+WINE_PREFIX_BIN="${FLAGON_WINE_BIN:-${WHISKY_WINE_BIN:-$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries/Wine/bin}}"
 WINE64="$WINE_PREFIX_BIN/wine64"
 WINE32="$WINE_PREFIX_BIN/wine"
 WS="${WINESERVER:-$WINE_PREFIX_BIN/wineserver}"

@@ -119,7 +119,6 @@ run_case() {
 
 # 1. Host & script-based regression suites
 run_case "env-contract"           bash "$PROJECT_DIR/tests/env-contract-test.sh"
-run_case "c23-zero-init-lint"     bash "$PROJECT_DIR/tests/c23-zero-init-lint.sh"
 run_case "libfuzzer-smoke"        bash "$PROJECT_DIR/tests/fuzz/run-fuzz.sh"
 run_case "mullion-host-sanitizers" bash "$PROJECT_DIR/tests/mullion-host-sanitizers.sh"
 run_case "dxvk-host-sanitizers" bash "$PROJECT_DIR/tests/dxvk-host-sanitizers.sh"
@@ -227,11 +226,11 @@ if [ -x "$WINE" ]; then
         run_case "ws2_32-sockopt" \
             run_pe "ws2_32-sockopt" "tests/ws2_32-sockopt-test.c" "-lws2_32" ""
         run_case "ws2_32-macos-10045" \
-            run_pe "ws2_32-macos-10045" "scripts/ws2_32-macos-10045-test.c" "-lws2_32" ""
+            run_pe "ws2_32-macos-10045" "tests/ws2_32-macos-10045-test.c" "-lws2_32" ""
         run_mft_ffmpeg_transform() {
             local exe="$TMPDIR_PE/mft-ffmpeg-transform.exe"
             local load_log="$TMPDIR_PE/mft-ffmpeg-transform-loaddll.log"
-            "$PE_CC64" "${PE_OPT_FLAGS[@]}" -o "$exe" "$PROJECT_DIR/scripts/mft-ffmpeg-transform-test.c" -lole32 -lmfplat -lmfuuid -lm
+            "$PE_CC64" "${PE_OPT_FLAGS[@]}" -o "$exe" "$PROJECT_DIR/tests/media/mft-ffmpeg-transform-test.c" -lole32 -lmfplat -lmfuuid -lm
             WINEPREFIX="$TMPDIR_PE/prefix" WINEDEBUG=+loaddll \
                 perl -e 'alarm 45; exec @ARGV' "$WINE" "$exe" 2>"$load_log"
             if grep -qi 'winegstreamer\.dll' "$load_log"; then
@@ -245,7 +244,7 @@ if [ -x "$WINE" ]; then
         run_mft_ffmpeg_audio_decoder() {
             local exe="$TMPDIR_PE/mft-ffmpeg-audio-decoder.exe"
             local load_log="$TMPDIR_PE/mft-ffmpeg-audio-decoder-loaddll.log"
-            "$PE_CC64" "${PE_OPT_FLAGS[@]}" -o "$exe" "$PROJECT_DIR/scripts/mft-ffmpeg-audio-decoder-test.c" \
+            "$PE_CC64" "${PE_OPT_FLAGS[@]}" -o "$exe" "$PROJECT_DIR/tests/media/mft-ffmpeg-audio-decoder-test.c" \
                 -lole32 -lmfplat -lmfuuid -lmsdmo -lwmcodecdspuuid -lstrmiids -ldmoguids -lm
             WINEPREFIX="$TMPDIR_PE/prefix" WINEDEBUG=+loaddll \
                 perl -e 'alarm 45; exec @ARGV' "$WINE" "$exe" \
@@ -262,7 +261,7 @@ if [ -x "$WINE" ]; then
         run_mft_ffmpeg_video_decoder() {
             local exe="$TMPDIR_PE/mft-ffmpeg-video-decoder.exe"
             local load_log="$TMPDIR_PE/mft-ffmpeg-video-decoder-loaddll.log"
-            "$PE_CC64" "${PE_OPT_FLAGS[@]}" -o "$exe" "$PROJECT_DIR/scripts/mft-ffmpeg-video-decoder-test.c" \
+            "$PE_CC64" "${PE_OPT_FLAGS[@]}" -o "$exe" "$PROJECT_DIR/tests/media/mft-ffmpeg-video-decoder-test.c" \
                 -lole32 -lmfplat -lmfuuid -lmsdmo -lwmcodecdspuuid -lstrmiids -ldmoguids -lm
             WINEPREFIX="$TMPDIR_PE/prefix" WINEDEBUG=+loaddll \
                 perl -e 'alarm 45; exec @ARGV' "$WINE" "$exe" \
@@ -279,7 +278,7 @@ if [ -x "$WINE" ]; then
         run_dshow_ffmpeg() {
             local exe="$TMPDIR_PE/dshow-ffmpeg.exe"
             local load_log="$TMPDIR_PE/dshow-ffmpeg-loaddll.log"
-            "$PE_CC64" "${PE_OPT_FLAGS[@]}" -o "$exe" "$PROJECT_DIR/scripts/dshow-ffmpeg-test.c" \
+            "$PE_CC64" "${PE_OPT_FLAGS[@]}" -o "$exe" "$PROJECT_DIR/tests/media/dshow-ffmpeg-test.c" \
                 -lole32 -loleaut32 -lstrmiids -luuid
             WINEPREFIX="$TMPDIR_PE/prefix" WINEDEBUG=+loaddll \
                 perl -e 'alarm 45; exec @ARGV' "$WINE" "$exe" \

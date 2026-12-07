@@ -20,10 +20,10 @@ set -u
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 TESTS="$PWD/tests"
-WINE_DIR="$HOME/Library/Application Support/com.isaacmarovitz.Whisky/Libraries/Wine"
+WINE_DIR="$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries/Wine"
 WINE="$WINE_DIR/bin/wine64"
 WINESERVER="$WINE_DIR/bin/wineserver"
-BOTTLE="${1:-$(ls -d "$HOME/Library/Containers/com.isaacmarovitz.Whisky/Bottles"/*/ 2>/dev/null | head -1)}"
+BOTTLE="${1:-$(ls -d "$HOME/Library/Containers/dev.cyyever.Flagon/Bottles"/*/ 2>/dev/null | head -1)}"
 NATIVE="$TESTS/window-visibility-native"
 WINE_EXE="$TESTS/win-toplevel-visible-test.exe"
 # Both halves ask for a 640x480 *content* area; the frame that CGWindowList

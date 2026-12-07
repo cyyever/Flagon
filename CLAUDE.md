@@ -24,8 +24,8 @@ make app / make run   # build / run the app
 Fresh-machine order: ARM brew deps (`autoconf automake bison cmake meson ninja nasm glslang pkg-config mingw-w64 ccache llvm libclc spirv-llvm-translator spirv-tools`, plus `mako pyyaml` for brew's python3) → Rosetta 2 → `git submodule update --init --recursive vendor/mullion` → `make llvm-x86` → `vendor/proton-wine` (built by `cmake/scripts/BuildProton.cmake`) → `make x86-deps` → `make kosmickrisp` → `make proton` → `make dxvk`. Set `WHISKY_MULLION_LLVM` for a different LLVM prefix.
 
 ## Key paths
-- Wine install: `~/Library/Application Support/com.isaacmarovitz.Whisky/Libraries/Wine/`
-- Bottles: `~/Library/Containers/com.isaacmarovitz.Whisky/Bottles/`
+- Wine install: `~/Library/Application Support/dev.cyyever.Flagon/Libraries/Wine/`
+- Bottles: `~/Library/Containers/dev.cyyever.Flagon/Bottles/`
 - x86_64 libraries: `vendor/x86-deps/` (gitignored), cross-built by the arm64 clang with `-arch x86_64` — there is no x86_64 Homebrew. Build scripts: `scripts/`.
 
 ## Operational gotchas

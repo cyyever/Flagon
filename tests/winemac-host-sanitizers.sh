@@ -2,6 +2,7 @@
 # Native unit tests of the real Wine focus and main-thread completion functions.
 # Peripheral Win32/Cocoa APIs are test doubles; this is not full Wine/game TSan.
 set -euo pipefail
+export SDKROOT="${SDKROOT:-$(xcrun --show-sdk-path 2>/dev/null || echo /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk)}"
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SOURCE="${WHISKY_WINEMAC_SOURCE:-$PROJECT_DIR/vendor/proton-wine/dlls/winemac.drv}"
 CC="${CC:-$PROJECT_DIR/vendor/llvm23/bin/clang}"

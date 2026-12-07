@@ -15,7 +15,7 @@
 # (the bundle identifier is inherited from upstream Whisky), and a stale copy
 # makes a script silently pass by finding nothing to check.
 
-BOTTLES_DIR="${BOTTLES_DIR:-$HOME/Library/Containers/com.isaacmarovitz.Whisky/Bottles}"
+BOTTLES_DIR="${BOTTLES_DIR:-$HOME/Library/Containers/dev.cyyever.Flagon/Bottles}"
 
 select_bottles() {
     if [ $# -ge 1 ]; then

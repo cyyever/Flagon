@@ -25,7 +25,7 @@ set -uo pipefail
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$PROJECT_DIR/tests/lib/bottles.sh"
 
-WHISKY_LIB="$HOME/Library/Application Support/com.isaacmarovitz.Whisky/Libraries/Wine"
+WHISKY_LIB="$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries/Wine"
 VK_HEADERS="$PROJECT_DIR/vendor/x86-deps/include"
 PROBE_SRC="$PROJECT_DIR/tests/vulkan/vk-instance-ext-test.c"
 PROBE_EXE="$PROJECT_DIR/tests/vulkan/vk-instance-ext-test.exe"

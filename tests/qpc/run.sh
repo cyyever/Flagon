@@ -2,7 +2,7 @@
 # Isolated prefixes: never restart the game or change a game executable.
 set -euo pipefail
 project="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-wine_root="${1:-$HOME/Library/Application Support/com.isaacmarovitz.Whisky/Libraries/Wine}"
+wine_root="${1:-$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries/Wine}"
 work="$(mktemp -d "${TMPDIR:-/private/tmp}/whisky-qpc.XXXXXX")"
 echo "Artifacts: $work"
 export WINEPREFIX="$work/prefix" WINEDEBUG=-all WINETEST_PLATFORM=wine WINETEST_DEBUG=1

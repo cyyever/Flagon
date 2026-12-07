@@ -27,7 +27,7 @@ set -euo pipefail
 # Usage: tests/loadorder/run.sh
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-INSTALL_DIR="$HOME/Library/Application Support/com.isaacmarovitz.Whisky/Libraries"
+INSTALL_DIR="$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries"
 WINE="$INSTALL_DIR/Wine/bin/wine64"
 
 [ -x "$WINE" ] || { echo "ERROR: Wine not found at $WINE (run make proton)"; exit 1; }
