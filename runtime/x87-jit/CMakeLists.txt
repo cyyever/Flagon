@@ -1,10 +1,10 @@
 # Standalone C++26 x87-to-SSE2 translator library exporting a C API (x87-jit.h).
 # Built with -std=c++26 -fno-exceptions -fno-rtti so both the static archive and
-# whisky_x87jit.dll link with zero C++ runtime dependency.
+# flagon_x87jit.dll link with zero C++ runtime dependency.
 
 set(_out "${CMAKE_CURRENT_BINARY_DIR}")
 set(FLAGON_X87JIT_I386_LIB "${_out}/libx87jit-i386.a"  PARENT_SCOPE)
-set(FLAGON_X87JIT_DLL      "${_out}/whisky_x87jit.dll" PARENT_SCOPE)
+set(FLAGON_X87JIT_DLL      "${_out}/flagon_x87jit.dll" PARENT_SCOPE)
 
 # --- Native host static library (for native tests/fuzzers & compile_commands.json) ---
 add_library(x87jit_host STATIC
@@ -56,24 +56,24 @@ add_custom_command(
 
 set(_x87_strip_cmd "")
 if(FLAGON_STRIP_BINARIES)
-    set(_x87_strip_cmd COMMAND "${FLAGON_LLVM_MINGW_BIN}/llvm-strip" --strip-unneeded "${_out}/whisky_x87jit.dll")
+    set(_x87_strip_cmd COMMAND "${FLAGON_LLVM_MINGW_BIN}/llvm-strip" --strip-unneeded "${_out}/flagon_x87jit.dll")
 endif()
 
 add_custom_command(
-    OUTPUT "${_out}/whisky_x87jit.dll"
+    OUTPUT "${_out}/flagon_x87jit.dll"
     COMMAND "${FLAGON_LLVM_MINGW_BIN}/i686-w64-mingw32-clang"
             -shared ${FLAGON_C_OPT_FLAGS} -Wl,--kill-at -Wl,--gc-sections
-            -o "${_out}/whisky_x87jit.dll"
+            -o "${_out}/flagon_x87jit.dll"
             ${_i386_objs}
-            "${CMAKE_CURRENT_SOURCE_DIR}/whisky_x87jit.def"
+            "${CMAKE_CURRENT_SOURCE_DIR}/flagon_x87jit.def"
             -lkernel32
     ${_x87_strip_cmd}
-    DEPENDS ${_i386_objs} "${CMAKE_CURRENT_SOURCE_DIR}/whisky_x87jit.def"
-    COMMENT "Linking whisky_x87jit.dll (i386 PE C++26, ${CMAKE_BUILD_TYPE})"
+    DEPENDS ${_i386_objs} "${CMAKE_CURRENT_SOURCE_DIR}/flagon_x87jit.def"
+    COMMENT "Linking flagon_x87jit.dll (i386 PE C++26, ${CMAKE_BUILD_TYPE})"
     VERBATIM
 )
 
 add_custom_target(x87-jit
-    DEPENDS x87jit_host "${_out}/libx87jit-i386.a" "${_out}/whisky_x87jit.dll"
+    DEPENDS x87jit_host "${_out}/libx87jit-i386.a" "${_out}/flagon_x87jit.dll"
 )
 add_dependencies(x87-jit ensure-llvm-mingw)

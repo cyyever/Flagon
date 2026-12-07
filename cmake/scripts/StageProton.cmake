@@ -226,7 +226,7 @@ endif()
 # Install standalone C++26 x87-to-SSE2 runtime accelerator DLL (i386, built by CMake).
 file(COPY_FILE
     "${FLAGON_X87JIT_DLL}"
-    "${_wine_stage}/lib/wine/i386-windows/whisky_x87jit.dll"
+    "${_wine_stage}/lib/wine/i386-windows/flagon_x87jit.dll"
 )
 
 # Create minimal Game.app bundle around the Wine loader for macOS Game Mode and sign.
@@ -337,7 +337,6 @@ file(WRITE "${_version_stage}" "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 # Atomically replace only after the complete Wine tree and its metadata have been assembled.
 file(REMOVE_RECURSE "${INSTALL_DIR}/Wine")
 file(RENAME "${_wine_stage}" "${INSTALL_DIR}/Wine")
-file(REMOVE "${INSTALL_DIR}/WhiskyWineVersion.plist")
 file(RENAME "${_version_stage}" "${INSTALL_DIR}/FlagonWineVersion.plist")
 
 flagon_prewarm_rosetta_aot(

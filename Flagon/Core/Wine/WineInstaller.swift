@@ -31,21 +31,7 @@ public class WineInstaller {
     public static let binFolder: URL = libraryFolder.appending(path: "Wine").appending(path: "bin")
 
     public static func isWineInstalled() -> Bool {
-        migrateLegacyLibrariesIfNeeded()
         return wineVersion() != nil
-    }
-
-    public static func migrateLegacyLibrariesIfNeeded() {
-        let fm = FileManager.default
-        guard !fm.fileExists(atPath: libraryFolder.path) else { return }
-        let legacyLibraries = fm.urls(
-            for: .applicationSupportDirectory, in: .userDomainMask
-        )[0]
-            .appending(path: Bundle.legacyWhiskyBundleIdentifier)
-            .appending(path: "Libraries")
-        guard fm.fileExists(atPath: legacyLibraries.path) else { return }
-        try? fm.createDirectory(at: applicationFolder, withIntermediateDirectories: true)
-        try? fm.moveItem(at: legacyLibraries, to: libraryFolder)
     }
 
     public static func wineVersion() -> SemanticVersion? {
@@ -71,9 +57,7 @@ public class WineInstaller {
 
     private static func installedInfo() -> WineVersion? {
         do {
-            let primary = libraryFolder.appending(path: "FlagonWineVersion.plist")
-            let legacy = libraryFolder.appending(path: "WhiskyWineVersion.plist")
-            let versionPlist = FileManager.default.fileExists(atPath: primary.path) ? primary : legacy
+            let versionPlist = libraryFolder.appending(path: "FlagonWineVersion.plist")
 
             let decoder = PropertyListDecoder()
             let data = try Data(contentsOf: versionPlist)

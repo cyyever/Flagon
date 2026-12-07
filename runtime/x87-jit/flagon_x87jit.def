@@ -1,4 +1,4 @@
-LIBRARY whisky_x87jit.dll
+LIBRARY flagon_x87jit.dll
 EXPORTS
     x87jit_accelerate_module
     x87jit_scan_pe
