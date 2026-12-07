@@ -97,8 +97,8 @@ flagon_run(COMMAND ninja -C "${_tools_build}" -j "${BUILD_JOBS}"
     src/compiler/clc/mesa_clc src/compiler/spirv/vtn_bindgen2)
 
 file(MAKE_DIRECTORY "${_tools_bin}")
-file(COPY_FILE "${_tools_build}/src/compiler/clc/mesa_clc"     "${_tools_bin}/mesa_clc")
-file(COPY_FILE "${_tools_build}/src/compiler/spirv/vtn_bindgen2" "${_tools_bin}/vtn_bindgen2")
+file(COPY_FILE "${_tools_build}/src/compiler/clc/mesa_clc"     "${_tools_bin}/mesa_clc" ONLY_IF_DIFFERENT)
+file(COPY_FILE "${_tools_build}/src/compiler/spirv/vtn_bindgen2" "${_tools_bin}/vtn_bindgen2" ONLY_IF_DIFFERENT)
 
 set(_driver_build "${_mesa_src}/build-x86_64")
 set(_cross_file   "${BUILD_ROOT_DIR}/mesa-x86_64-darwin-cross.ini")
