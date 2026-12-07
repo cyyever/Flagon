@@ -23,7 +23,7 @@ if(DEFINED ENV{FLAGON_MULLION_LLVM} AND NOT "$ENV{FLAGON_MULLION_LLVM}" STREQUAL
 elseif(DEFINED ENV{WHISKY_MULLION_LLVM} AND NOT "$ENV{WHISKY_MULLION_LLVM}" STREQUAL "")
     set(_llvm_prefix "$ENV{WHISKY_MULLION_LLVM}")
 else()
-    set(_llvm_prefix "${VENDOR_DIR}/llvm23-x86_64")
+    set(_llvm_prefix "${LLVM_HOST_DIR}/x86_64-apple-darwin")
 endif()
 if(NOT EXISTS "${_llvm_prefix}/bin/llvm-config")
     message(FATAL_ERROR "Mullion needs x86_64 LLVM 23 at ${_llvm_prefix}; run 'cmake --build build/cmake --target llvm-x86'.")

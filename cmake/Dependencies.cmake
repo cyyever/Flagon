@@ -573,7 +573,7 @@ _flagon_ensure_target(llvm-mingw "${FLAGON_LLVM_MINGW_STAMP}")
 # 5. macOS-only vendor deps: llvm-x86, kosmickrisp, vulkan-validation
 # ==============================================================================
 if(FLAGON_IS_MACOS)
-    set(FLAGON_LLVM_X86_DIR   "${FLAGON_VENDOR_DIR}/llvm23-x86_64")
+    set(FLAGON_LLVM_X86_DIR   "${FLAGON_LLVM_HOST_DIR}/x86_64-apple-darwin")
     set(FLAGON_LLVM_X86_STAMP "${FLAGON_LLVM_X86_DIR}/.built")
     set(FLAGON_KK_STAMP       "${FLAGON_VENDOR_DIR}/kosmickrisp/libvulkan_kosmickrisp.dylib")
     set(FLAGON_VVL_DIR        "${FLAGON_VENDOR_DIR}/vulkan-validation")
