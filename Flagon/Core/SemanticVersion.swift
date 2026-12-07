@@ -19,7 +19,7 @@
 import Foundation
 
 /// Lightweight semantic version matching the on-disk plist schema (`major`, `minor`, `patch`,
-/// `preRelease`, `build`) used by `Metadata.plist`, `BottleVM.plist`, and `FlagonWineVersion.plist`.
+/// `preRelease`, `build`) used by `Metadata.plist`, `BottleVM.plist`, and `RuntimeManifest.plist`.
 public struct SemanticVersion: Codable, Hashable, Sendable, CustomStringConvertible {
     public var major: Int
     public var minor: Int

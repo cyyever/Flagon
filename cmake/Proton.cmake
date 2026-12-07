@@ -1,7 +1,7 @@
 # Proton (proton-wine), DXVK (D3D8/D3D9), and Mullion (macOS Metal D3D10/11/12/DXGI).
 
 set(FLAGON_WINE_SRC   "${FLAGON_VENDOR_DIR}/proton-wine")
-set(FLAGON_WINE_STAMP "${FLAGON_VENDOR_DIR}/.proton-installed")
+set(FLAGON_WINE_STAMP "${FLAGON_INSTALL_DIR}/.proton-built")
 set(_cmake_scripts    "${CMAKE_SOURCE_DIR}/cmake/scripts")
 
 # Let Ninja check source timestamps instead of rerunning Wine configure/install
@@ -35,8 +35,7 @@ if(_wine_ref AND EXISTS "${_wine_git_dir}/${_wine_ref}")
 endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_wine_git_inputs})
 
-# The installation is shared by presets. Check its recorded configuration even
-# when another preset's newer stamp would otherwise hide a Release/Debug switch.
+# Each preset has its own complete staging tree and configuration stamp.
 set(_wine_configuration_check "${CMAKE_BINARY_DIR}/proton-configuration.stamp")
 add_custom_target(proton-configuration-check
     COMMAND "${CMAKE_COMMAND}"
@@ -45,7 +44,7 @@ add_custom_target(proton-configuration-check
         "-DCHECK_STAMP=${_wine_configuration_check}"
         -P "${_cmake_scripts}/CheckProtonConfiguration.cmake"
     BYPRODUCTS "${_wine_configuration_check}"
-    COMMENT "Checking installed Proton build configuration"
+    COMMENT "Checking staged Proton build configuration"
     VERBATIM
 )
 
@@ -61,7 +60,6 @@ add_custom_command(
         "${FLAGON_BUILD_ENV_FILE}"
         "${_cmake_scripts}/BuildProton.cmake"
         "${_cmake_scripts}/StageProton.cmake"
-        "${_cmake_scripts}/InstallKosmicKrisp.cmake"
         "${_cmake_scripts}/InstallWine.cmake"
         "${_cmake_scripts}/Common.cmake"
         "${_cmake_scripts}/SignWine.cmake"
@@ -72,16 +70,16 @@ add_custom_command(
         "${FLAGON_WMQUEUE_X86_64_LIB}"
         "${FLAGON_X87JIT_NTDLL_LIB}"
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-    COMMENT "Building and installing Proton x86_64 + wineserver (${CMAKE_BUILD_TYPE})"
+    COMMENT "Building and staging Proton x86_64 + wineserver (${CMAKE_BUILD_TYPE})"
     USES_TERMINAL
 )
 add_custom_target(proton DEPENDS "${FLAGON_WINE_STAMP}")
-add_dependencies(proton ensure-x86-deps ensure-ffmpeg ensure-llvm-mingw ensure-kosmickrisp)
+add_dependencies(proton ensure-x86-deps ensure-ffmpeg ensure-llvm-mingw)
 add_custom_target(ensure-proton DEPENDS proton)
 
 add_custom_target(clean-proton
     COMMAND ${CMAKE_COMMAND} -E rm -rf "${FLAGON_WINE_SRC}/build" "${FLAGON_WINE_STAMP}"
-    COMMENT "Removing Proton Wine build tree and stamp (keeps installed Wine)"
+    COMMENT "Removing Proton Wine build tree and stamp (keeps staged Wine)"
 )
 
 # --- DXVK (D3D8/D3D9 on Vulkan -> KosmicKrisp) ---
@@ -103,6 +101,20 @@ add_custom_target(mullion
     USES_TERMINAL
 )
 add_dependencies(mullion ensure-proton ensure-llvm-mingw ensure-llvm-x86)
+
+# Packaging runs after every overlay, and only updates its stamp if runtime
+# content or provenance changed. The GUI assembly depends on that stamp.
+set(FLAGON_RUNTIME_BUNDLE "${CMAKE_BINARY_DIR}/runtime-bundle/Game.app")
+set(FLAGON_RUNTIME_BUNDLE_STAMP "${CMAKE_BINARY_DIR}/runtime-bundle/runtime.stamp")
+add_custom_target(runtime-bundle
+    COMMAND ${FLAGON_BUILD_ENV} "${CMAKE_COMMAND}" ${FLAGON_SCRIPT_ARGS}
+        -P "${_cmake_scripts}/PackageRuntime.cmake"
+    BYPRODUCTS "${FLAGON_RUNTIME_BUNDLE_STAMP}"
+    DEPENDS proton mullion dxvk kosmickrisp
+    COMMENT "Packaging the self-contained Wine runtime"
+    USES_TERMINAL
+    VERBATIM
+)
 
 # --- Submodules (top-level only: never pull Mullion's 3.5 GB tests/engines/unity-graphics) ---
 add_custom_target(submodule

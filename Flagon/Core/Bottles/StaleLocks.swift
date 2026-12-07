@@ -29,7 +29,7 @@ import os.log
 /// CEF), and whether it happens is decided by how the *previous* session ended.
 ///
 /// Which files each client leaves is client-specific knowledge and stays with
-/// that client (`Steam.clearStaleLocks`, `GogGalaxy.clearStaleLocks`). What they
+/// that client (`GogGalaxy.clearStaleLocks`). What they
 /// share is only the mechanics below — remove if present, and say so, since a
 /// silent removal makes the next report of "it hung again" impossible to read.
 enum StaleLocks {

@@ -150,6 +150,22 @@ _flagon_add_test(proton_ntdll_sync "proton;installed"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/proton-ntdll-sync-test.sh")
 _flagon_add_test(loadorder_builtins "proton;installed"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/loadorder/run.sh")
+_flagon_add_test(bundle_relocation "installed;bundle"
+    COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/bundle-relocation-test.py")
+set_tests_properties(bundle_relocation PROPERTIES TIMEOUT 480)
+_flagon_add_test(app_runtime "host;bundle"
+    COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/app-runtime-test.py"
+        --swiftc "${FLAGON_SWIFTC}" --sdk "${FLAGON_SWIFT_SDK}")
+_flagon_add_test(app_install "host;bundle"
+    COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/app-install-test.py")
+_flagon_add_test(wine_processes "host;bundle"
+    COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/wine-processes-test.py"
+        --swiftc "${FLAGON_SWIFTC}" --sdk "${FLAGON_SWIFT_SDK}")
+_flagon_add_test(process_stream "host;bundle"
+    COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/process-stream-test.py"
+    --swiftc "${FLAGON_SWIFTC}" --sdk "${FLAGON_SWIFT_SDK}")
+_flagon_add_test(license_bundle "host"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/license-bundle-test.py")
 
 # --- mullion (D3D10/11/12/DXGI/D3D11VA -> Metal) ---
 _flagon_add_test(mullion_host_sanitizers "mullion;host"
@@ -173,15 +189,6 @@ foreach(_label host runtime mullion dxvk proton kosmickrisp)
         COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${CMAKE_BINARY_DIR}" --output-on-failure -L "${_label}"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
         COMMENT "Running CTest suite for label '${_label}'"
-        USES_TERMINAL
-    )
-endforeach()
-
-foreach(_backend wine dxvk mesa)
-    add_custom_target(tidy-${_backend}
-        COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/clang-tidy-scan.sh" "${_backend}"
-        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-        COMMENT "Running clang-tidy scan on ${_backend}"
         USES_TERMINAL
     )
 endforeach()

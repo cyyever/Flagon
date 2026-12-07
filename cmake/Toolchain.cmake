@@ -73,7 +73,7 @@ else()
     set(FLAGON_STRIP_BINARIES      FALSE)
 endif()
 
-set(FLAGON_INSTALL_DIR "$ENV{HOME}/Library/Application Support/dev.cyyever.Flagon/Libraries")
+set(FLAGON_INSTALL_DIR "${CMAKE_BINARY_DIR}/runtime-stage")
 
 find_program(_flagon_brew_exe NAMES brew PATHS /opt/homebrew/bin /usr/local/bin)
 if(_flagon_brew_exe)

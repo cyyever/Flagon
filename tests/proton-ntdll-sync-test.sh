@@ -10,12 +10,12 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-WINE_PREFIX_BIN="${FLAGON_WINE_BIN:-$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries/Wine/bin}"
-WINE="${FLAGON_WINE:-$WINE_PREFIX_BIN/wine64}"
-WS="${WINESERVER:-$WINE_PREFIX_BIN/wineserver}"
+source "$PROJECT_DIR/tests/lib/common.sh"
+WINE="$FLAGON_WINE"
+WS="${WINESERVER:-$FLAGON_WINESERVER}"
 SYNC_SRC="$PROJECT_DIR/vendor/proton-wine/dlls/ntdll/tests/sync.c"
 
-[ -x "$WINE" ] || { echo "SKIP: wine64 not found at $WINE"; exit 0; }
+[ -x "$WINE" ] || { echo "SKIP: Wine not found at $WINE"; exit 0; }
 [ -f "$SYNC_SRC" ] || { echo "SKIP: Proton ntdll sync test source not found at $SYNC_SRC"; exit 0; }
 
 PE_CC64=""

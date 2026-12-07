@@ -64,19 +64,14 @@ endif()
 include(Dependencies)
 
 add_subdirectory(runtime/http)
-add_subdirectory(Flagon)
 add_subdirectory(runtime/media)
 add_subdirectory(runtime/x87-jit)
 
 include(Proton)
+add_subdirectory(Flagon)
+include(Analysis)
 if(FLAGON_BUILD_TESTS)
     include(Tests)
 endif()
 
-add_custom_target(all-stack
-    COMMAND "${CMAKE_COMMAND}" "-DAPP_BUNDLE=${CMAKE_BINARY_DIR}/Flagon.app"
-        -P "${CMAKE_SOURCE_DIR}/Flagon/cmake/InstallApp.cmake"
-    DEPENDS app proton mullion dxvk kosmickrisp
-    COMMENT "Build and install Flagon.app, Proton Wine, Mullion, DXVK, and KosmicKrisp"
-    USES_TERMINAL
-)
+add_custom_target(all-stack DEPENDS install-app)

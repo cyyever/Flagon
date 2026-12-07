@@ -4,11 +4,11 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-WINE_DIR="${WINE_DIR:-$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries/Wine}"
+source "$ROOT_DIR/tests/lib/common.sh"
 CC="$ROOT_DIR/vendor/llvm23/bin/x86_64-w64-mingw32-clang"
 
-if [ ! -x "$WINE_DIR/bin/wine" ]; then
-  echo "error: Wine not installed at $WINE_DIR" >&2
+if [ ! -x "$FLAGON_WINE" ]; then
+  echo "error: Wine not installed at $FLAGON_RUNTIME_CONTENTS" >&2
   exit 1
 fi
 if [ ! -x "$CC" ]; then
@@ -19,7 +19,7 @@ fi
 TMPDIR_WORK="$(mktemp -d /tmp/flagon-wine-fs-tests.XXXXXX)"
 TMPPFX="$TMPDIR_WORK/pfx"
 mkdir -p "$TMPPFX"
-trap 'WINEPREFIX="$TMPPFX" "$WINE_DIR/bin/wineserver" -k 2>/dev/null || true; rm -rf "$TMPDIR_WORK"' EXIT
+trap 'WINEPREFIX="$TMPPFX" "$FLAGON_WINESERVER" -k 2>/dev/null || true; rm -rf "$TMPDIR_WORK"' EXIT
 
 CLANG_RES="$("$CC" -print-resource-dir)"
 RT_BUILTINS="$("$CC" --no-default-config -target x86_64-w64-mingw32 -print-libgcc-file-name)"
@@ -65,13 +65,13 @@ build_test "$ROOT_DIR/vendor/proton-wine/dlls/ntdll/tests/file.c" file ntdll_fil
 build_test "$ROOT_DIR/vendor/proton-wine/dlls/kernel32/tests/file.c" file kernel32_file
 
 export WINEPREFIX="$TMPPFX" WINEDEBUG=-all WINESHMRPC="${WINESHMRPC:-1}" WINEMSYNC="${WINEMSYNC:-1}"
-"$WINE_DIR/bin/wine" wineboot --init >/dev/null 2>&1 || true
-"$WINE_DIR/bin/wineserver" -w
+"$FLAGON_WINE" wineboot --init >/dev/null 2>&1 || true
+"$FLAGON_WINESERVER" -w
 
 fail=0
 for t in ntdll_directory kernel32_directory; do
   echo "=== RUN $t ==="
-  out="$("$WINE_DIR/bin/wine" "$TMPDIR_WORK/${t}.exe" 2>&1 || true)"
+  out="$("$FLAGON_WINE" "$TMPDIR_WORK/${t}.exe" 2>&1 || true)"
   echo "$out" | grep -E "Test failed:|tests executed" | tail -n 20
   if echo "$out" | grep -q "Test failed:"; then
     fail=1
@@ -80,7 +80,7 @@ done
 
 for t in ntdll_file kernel32_file; do
   echo "=== RUN $t ==="
-  out="$("$WINE_DIR/bin/wine" "$TMPDIR_WORK/${t}.exe" 2>&1 || true)"
+  out="$("$FLAGON_WINE" "$TMPDIR_WORK/${t}.exe" 2>&1 || true)"
   echo "$out" | grep -E "Test failed:|tests executed" | tail -n 30
 done
 

@@ -299,10 +299,13 @@ bool load_resume_bitmap(
     std::string content;
     char buf[4096];
     size_t n = 0;
-    while ((n = std::fread(buf, 1, sizeof(buf), fp)) > 0) {
+    do {
+        n = std::fread(buf, 1, sizeof(buf), fp);
         content.append(buf, n);
-    }
+    } while (n == sizeof(buf));
+    const bool read_failed = std::ferror(fp) != 0;
     std::fclose(fp);
+    if (read_failed) return false;
 
     int64_t saved_total = -1;
     int64_t saved_chunk = -1;

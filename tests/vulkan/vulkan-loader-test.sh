@@ -4,28 +4,15 @@
 #
 #   tests/vulkan/vulkan-loader-test.sh [bottle]
 #
-# WHY. SSFIV exited 3 on every launch. The cause was DXVK failing to create a
-# Vulkan instance, and behind it a missing HOME: the loader reads
-# `$HOME/.local/share/vulkan/icd.d/*.json`, where BuildKosmicKrisp.cmake/BuildProton.cmake
-# installs the KosmicKrisp manifest. Without it, 3 loader-only extensions, no
-# VK_KHR_surface, VK_ERROR_INCOMPATIBLE_DRIVER. Nothing in that chain warns.
-#
-#   1. with HOME    -> must succeed
-#   2. HOME stripped -> must fail
-#
-# Arm 2 is not padding: if it passes, the ICD is being found some other way and
-# arm 1 proves nothing.
-#
-# Does NOT check that Flagon passes HOME -- revert Wine.swift's merge and both
-# arms still pass. tests/env-contract-test.sh holds the Swift side.
-#
+# The bundled driver must be discoverable with the user's HOME and with a
+# fresh HOME containing no globally registered ICD. The relocation regression
+# additionally proves the actual native modules came from the moved app.
 # Exit code is the number of failed checks.
 set -uo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$PROJECT_DIR/tests/lib/bottles.sh"
 
-FLAGON_WINE_LIB="$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries/Wine"
 VK_HEADERS="$PROJECT_DIR/vendor/x86-deps/include"
 PROBE_SRC="$PROJECT_DIR/tests/vulkan/vk-instance-ext-test.c"
 PROBE_EXE="$PROJECT_DIR/tests/vulkan/vk-instance-ext-test.exe"
@@ -35,13 +22,13 @@ fail() { echo "FAIL  $*"; failures=$((failures + 1)); }
 pass() { echo "pass  $*"; }
 
 MINGW_CC="$PROJECT_DIR/vendor/llvm23/bin/i686-w64-mingw32-clang"
-[ -x "$FLAGON_WINE_LIB/bin/wine64" ] || { echo "SKIP: no Wine at $FLAGON_WINE_LIB (run 'cmake --build build/cmake --target proton')"; exit 0; }
+[ -x "$FLAGON_WINE" ] || { echo "SKIP: no Wine at $FLAGON_RUNTIME_CONTENTS (run 'cmake --build build/cmake --target all-stack')"; exit 0; }
 [ -x "$MINGW_CC" ] ||
     { echo "SKIP: llvm-mingw not found (run 'cmake --build build/cmake --target llvm-mingw')"; exit 0; }
 [ -f "$VK_HEADERS/vulkan/vulkan.h" ] ||
     { echo "SKIP: no vulkan headers at $VK_HEADERS (run 'cmake --build build/cmake --target x86-deps')"; exit 0; }
 
-# Any bottle, and one is enough: the search is per-process, keyed on HOME.
+# One bottle is enough: ICD discovery is per-process.
 select_bottles "$@"
 BOTTLE="${bottles[0]}"
 echo "bottle: $(basename "$BOTTLE")"
@@ -54,11 +41,7 @@ fi
 # NOT a mirror of Wine.constructWineEnvironment(): only what can change where
 # the loader looks. The rest of Flagon's list cannot affect an ICD search.
 run_probe() {  # $@ = extra `env` assignments
-    ( cd "$FLAGON_WINE_LIB/bin" && env -i "$@" \
-        WINEPREFIX="$BOTTLE" \
-        WINEDEBUG=-all \
-        DYLD_FALLBACK_LIBRARY_PATH="$FLAGON_WINE_LIB/lib" \
-        ./wine64 "$PROBE_EXE" 2>/dev/null )
+    env -i "$@" WINEPREFIX="$BOTTLE" WINEDEBUG=-all "$FLAGON_WINE" "$PROBE_EXE" 2>/dev/null
 }
 
 echo "=== 1. with HOME, as a shipped launch has it ==="
@@ -68,26 +51,25 @@ if [ "$rc_with" -eq 0 ]; then
     pass "a driver is reachable and vkCreateInstance succeeds"
 else
     fail "no usable Vulkan driver even with HOME set ($rc_with failed check(s) in the probe)"
-    echo "      Look at: is the KosmicKrisp ICD manifest still in"
-    echo "      \$HOME/.local/share/vulkan/icd.d/ ? (cmake --build build/cmake --target kosmickrisp writes it)"
+    echo "      Rebuild and install Flagon with its complete runtime bundle."
 fi
 
 echo
-echo "=== 2. control: HOME stripped, the state that produced the bug ==="
-out_without=$(run_probe); rc_without=$?
+EMPTY_HOME="$(mktemp -d "${TMPDIR:-/private/tmp}/flagon-vulkan-home.XXXXXX")"
+trap 'rm -rf "$EMPTY_HOME"' EXIT
+echo "=== 2. isolated HOME without a registered ICD ==="
+out_without=$(run_probe HOME="$EMPTY_HOME"); rc_without=$?
 echo "$out_without" | sed -n '/instance extensions offered/,/VK_KHR_win32_surface/p' | sed 's/^/    /'
 # A nonzero exit is not enough: a bug in this script exits nonzero too. Require
 # the probe's own output as proof it ran.
 if ! echo "$out_without" | grep -q 'instance extensions offered'; then
-    fail "the probe never ran without HOME, so this arm proves nothing"
+    fail "the probe never ran with isolated HOME, so this arm proves nothing"
     echo "      Output was:"
     echo "$out_without" | sed 's/^/      /'
-elif [ "$rc_without" -ne 0 ]; then
-    pass "fails without HOME, so arm 1 is testing what it claims to"
+elif [ "$rc_without" -eq 0 ]; then
+    pass "bundle ICD works without a user registration"
 else
-    fail "succeeded without HOME -- the ICD is being found some other way, so arm 1"
-    echo "      no longer proves the passthrough works. Check for a system-wide"
-    echo "      manifest or an exported VK_DRIVER_FILES/VK_ICD_FILENAMES."
+    fail "the bundled Vulkan driver is unavailable with an isolated HOME"
 fi
 
 echo

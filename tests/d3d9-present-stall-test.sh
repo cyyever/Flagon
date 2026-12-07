@@ -22,14 +22,13 @@ PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$PROJECT_DIR/tests/lib/bottles.sh"
 . "$PROJECT_DIR/tests/lib/common.sh"
 
-FLAGON_WINE_LIB="$INSTALL_DIR/Wine"
 SRC="$PROJECT_DIR/tests/d3d9-present-stall-test.c"
 EXE="$PROJECT_DIR/tests/d3d9-present-stall-test.exe"
 
 # 32-bit: SSFIV is, and DXVK's d3d9 is loaded as a builtin for both bitnesses.
 CC=i686-w64-mingw32-gcc
 command -v "$CC" >/dev/null || { echo "SKIP: $CC not found (brew install mingw-w64)"; exit 0; }
-[ -x "$FLAGON_WINE_LIB/bin/wine" ] || { echo "SKIP: no Wine at $FLAGON_WINE_LIB (run 'cmake --build build/cmake --target proton')"; exit 0; }
+[ -x "$FLAGON_WINE" ] || { echo "SKIP: no Wine at $FLAGON_RUNTIME_CONTENTS (run 'cmake --build build/cmake --target all-stack')"; exit 0; }
 
 SECONDS_ARG=40
 if [ $# -gt 0 ] && [ "$1" -eq "$1" ] 2>/dev/null; then SECONDS_ARG="$1"; shift; fi
@@ -42,7 +41,7 @@ if [ ! -f "$EXE" ] || [ "$SRC" -nt "$EXE" ]; then
 fi
 
 # bottle_shellenv, not a hand-built env: keeps PATH, WINEPREFIX,
-# DYLD_FALLBACK_LIBRARY_PATH, and WINEMSYNC aligned with Flagon's launch env.
+# and WINEMSYNC aligned with Flagon's launch env.
 eval "$(bottle_shellenv "$BOTTLE")"
 export WINEDEBUG=-all
 

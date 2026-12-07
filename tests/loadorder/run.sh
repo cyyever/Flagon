@@ -27,11 +27,10 @@ set -euo pipefail
 # Usage: tests/loadorder/run.sh
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-INSTALL_DIR="$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries"
-WINE="$INSTALL_DIR/Wine/bin/wine64"
+source "$SCRIPT_DIR/../lib/common.sh"
+WINE="$FLAGON_WINE"
 
-[ -x "$WINE" ] || { echo "ERROR: Wine not found at $WINE (run make proton)"; exit 1; }
-export DYLD_FALLBACK_LIBRARY_PATH="$INSTALL_DIR/Wine/lib"
+[ -x "$WINE" ] || { echo "ERROR: Wine not found at $WINE (run cmake --build build/cmake --target all-stack)"; exit 1; }
 
 export PATH="/opt/homebrew/bin:/usr/bin:/bin"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
@@ -60,7 +59,7 @@ echo '__declspec(dllexport) int stub(void){return 0;}' \
 # Throwaway prefix — no DllOverrides, so only the load-order default decides.
 export WINEPREFIX="$WORK/prefix"
 unset WINEDLLOVERRIDES WINEARCH WINEMSYNC WINEESYNC WINEFSYNC
-SERVER="${WINESERVER:-$INSTALL_DIR/Wine/bin/wineserver}"
+SERVER="${WINESERVER:-$FLAGON_WINESERVER}"
 cleanup() {
     timeout 15 "$SERVER" -k >/dev/null 2>&1 || true
     if timeout 15 "$SERVER" -w >/dev/null 2>&1; then

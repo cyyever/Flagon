@@ -12,7 +12,7 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-WINE_ROOT="${FLAGON_WINE_ROOT:-$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries/Wine}"
+source "$PROJECT_DIR/tests/lib/common.sh"
 
 OBJDUMP=""
 for cand in "$PROJECT_DIR/vendor/llvm23/bin/llvm-objdump" "$(command -v llvm-objdump 2>/dev/null || true)" /usr/bin/objdump; do
@@ -29,7 +29,7 @@ fi
 fail=0
 
 # 1. wineserver must be native arm64
-ws="$WINE_ROOT/bin/wineserver"
+ws="$FLAGON_WINESERVER"
 if [ ! -x "$ws" ]; then
     echo "FAIL: wineserver missing at $ws"
     exit 1
@@ -51,7 +51,7 @@ echo ""
 echo "--- 32-bit PE DLL x87 vs SSE2 audit ---"
 check_i386_dll() {
     local dll="$1" max_x87_arith="$2" min_sse="$3"
-    local path="$WINE_ROOT/lib/wine/i386-windows/$dll"
+    local path="$FLAGON_WINE_PE/i386-windows/$dll"
     if [ ! -f "$path" ]; then
         echo "FAIL: missing $path"
         fail=$((fail + 1))
@@ -91,7 +91,7 @@ check_i386_dll "ucrtbase.dll"  20  100
 echo ""
 echo "--- Wine Unix .so optimization (-O2) & ISA audit ---"
 for mod in ntdll.so win32u.so winemac.so winevulkan.so winecoreaudio.so; do
-    path="$WINE_ROOT/lib/wine/x86_64-unix/$mod"
+    path="$FLAGON_WINE_NATIVE/$mod"
     if [ ! -f "$path" ]; then
         echo "FAIL: missing $path"
         fail=$((fail + 1))

@@ -1,0 +1,119 @@
+[
+  {
+    "archive": "gmp-6.3.0.tar.xz",
+    "archiveSHA256": "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898",
+    "component": "GMP",
+    "digestVariable": "GMP_SHA",
+    "files": {
+      "AUTHORS": "da5870e2f0482c5dc15b4cfed8bbfb51ce1279c8f8fc52bdb8c13c7cee949c32",
+      "COPYING": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+      "COPYING.LESSERv3": "a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c",
+      "COPYINGv2": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+      "COPYINGv3": "e6037104443f9a7829b2aa7c5370d0789a7bda3ca65a0b904cdc0c2e285d9195",
+      "SOURCE-NOTICES.txt": "1f9434e28a515c43ae6cdd730cc911de77a0ef22d05e9460e4e91f934bdc9495"
+    },
+    "url": "https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz",
+    "version": "6.3.0",
+    "versionVariable": "GMP_VER"
+  },
+  {
+    "archive": "nettle-3.10.2.tar.gz",
+    "archiveSHA256": "fe9ff51cb1f2abb5e65a6b8c10a92da0ab5ab6eaf26e7fc2b675c45f1fb519b5",
+    "component": "Nettle",
+    "digestVariable": "NETTLE_SHA",
+    "files": {
+      "AUTHORS": "6fd91e60caa0c33dd22888b710fcfa36532bbbef00d85c78de385dcd97f7b9ee",
+      "COPYING.LESSERv3": "a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c",
+      "COPYINGv2": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+      "COPYINGv3": "e6037104443f9a7829b2aa7c5370d0789a7bda3ca65a0b904cdc0c2e285d9195",
+      "SOURCE-NOTICES.txt": "33214ceb59af31fbbb129a99104df07707fb0173fbd5e64e945730384cb2927c"
+    },
+    "url": "https://ftp.gnu.org/gnu/nettle/nettle-3.10.2.tar.gz",
+    "version": "3.10.2",
+    "versionVariable": "NETTLE_VER"
+  },
+  {
+    "archive": "libtasn1-4.21.0.tar.gz",
+    "archiveSHA256": "1d8a444a223cc5464240777346e125de51d8e6abf0b8bac742ac84609167dc87",
+    "component": "libtasn1",
+    "digestVariable": "LIBTASN1_SHA",
+    "files": {
+      "AUTHORS": "34384e8860c713e31e9339a5d4eb0727a9a93d2a5bb74b36053d9a66920bff9e",
+      "COPYING": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+      "COPYING.LESSERv2": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
+      "SOURCE-NOTICES.txt": "2bd60bfaf9e14accab5be045163a831f229ead6793f317d79a5280a23c8f9707"
+    },
+    "url": "https://ftp.gnu.org/gnu/libtasn1/libtasn1-4.21.0.tar.gz",
+    "version": "4.21.0",
+    "versionVariable": "LIBTASN1_VER"
+  },
+  {
+    "archive": "gnutls-3.8.14.tar.xz",
+    "archiveSHA256": "7e2d258071f5db9620aa7ff34259331d004f7beafa3eb18560cfaf60acfbf02a",
+    "component": "GnuTLS",
+    "digestVariable": "GNUTLS_SHA",
+    "files": {
+      "AUTHORS": "d9777d55324dce281c626418e6c7b9f4e3e070fa6cc2c786774f15ec4893715c",
+      "COPYING": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+      "COPYING.LESSERv2": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
+      "SOURCE-NOTICES.txt": "3c93469cb1a81c26ef2145e9f1eb2e94c050ea512ce8633679f2a74d13313e0f",
+      "doc/examples/tlsproxy/LICENSE": "b42dbe48110754b99f026ad30e69b1069f826fb07e7c616b526bd1090952fb1b",
+      "lib/accelerated/x86/license.txt": "0c35a52bcfa4da2f0df4a1282a6034e211c976b8b6d43691a639eef9c8aebf7e",
+      "lib/crau/LICENSE": "b3c9aed2f5750f6bf698c74916d675d1734e12455b96bfdf6f90e23ab01595cd",
+      "lib/inih/LICENSE.txt": "9ae3b39e83e9158e44b67733baa3bb2d84e80efdcfb14a5820210a42c7abdf7f"
+    },
+    "url": "https://www.gnupg.org/ftp/gcrypt/gnutls/v3.8/gnutls-3.8.14.tar.xz",
+    "version": "3.8.14",
+    "versionVariable": "GNUTLS_VER"
+  },
+  {
+    "archive": "freetype-2.15.0.tar.xz",
+    "archiveSHA256": "93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5",
+    "component": "FreeType",
+    "digestVariable": "FREETYPE_SHA",
+    "files": {
+      "LICENSE.TXT": "bd36c8b474855fa294c2ec5c184544478ef3720aad37d65a6296a4f264fd2d3b",
+      "SOURCE-NOTICES.txt": "1c54ed09ba44473e9737f761132fb6be810e6c1dc5e19ef8ebc63bd691e55c06",
+      "docs/FTL.TXT": "5a5ee54c5001bbad1cdc1a57cc3dd4c42199b2da09d39c7ee41fab002d02967f",
+      "docs/GPLv2.TXT": "c4120c6752c910c299e3bd9cb3a46ff262c268303ca2069b61f92f10a5656c18",
+      "src/bdf/README": "7984455e7e5a9faba3797c8bf095fbe10cc846316b7320aff8c58402e22b82fe",
+      "src/pcf/README": "18d9782898d9eac04476e2f744678137b2a889689ed3e923e052fc396a86f86b"
+    },
+    "url": "https://downloads.sourceforge.net/project/freetype/freetype2/2.15.0/freetype-2.15.0.tar.xz",
+    "version": "2.15.0",
+    "versionVariable": "FREETYPE_VER"
+  },
+  {
+    "archive": "Vulkan-Headers-vulkan-sdk-1.4.363.0.tar.gz",
+    "archiveSHA256": "4a078be12bef21cfebc09d878b77a63cff9d68f899254a0b00d0e37ef73e7f7e",
+    "component": "Vulkan-Headers",
+    "digestVariable": "VULKAN_HEADERS_SHA",
+    "files": {
+      "LICENSE.md": "95ad366d23fadf701d355bc45fb8b82ae2d700239471d35d41286ac3b08ff903",
+      "LICENSES/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "LICENSES/MIT.txt": "1ca3502222d967f3be5751c55f6b7ee735b5383909c3b501495f54b216dbf227",
+      "SOURCE-NOTICES.txt": "cf816fe5408d70dd4b152c0b0c069f53d8ecff82ca46c55c882ee14c49c97c36"
+    },
+    "url": "https://codeload.github.com/KhronosGroup/Vulkan-Headers/tar.gz/refs/tags/vulkan-sdk-1.4.363.0",
+    "version": "vulkan-sdk-1.4.363.0",
+    "versionVariable": "VULKAN_VER"
+  },
+  {
+    "archive": "Vulkan-Loader-vulkan-sdk-1.4.363.0.tar.gz",
+    "archiveSHA256": "941eff558fc74f248745fb7df367640cf89a8457f216dae498a74ae14b6ba6f7",
+    "component": "Vulkan-Loader",
+    "digestVariable": "VULKAN_LOADER_SHA",
+    "files": {
+      "LICENSE.txt": "43c0a37e6a0fa7ff3c843b3ec5a4fac84b712558ddac103fbd4c1649662a9ece",
+      "LICENSES/Apache-2.0.txt": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff",
+      "LICENSES/CC-BY-4.0.txt": "d557539df68e771cc1eedcc91d13f70fca930e508d11eedcafa4b15db49e3744",
+      "LICENSES/HPND-Kevlin-Henney.txt": "9c73641270f020fce60e4b6aa93f56754763916517cd72d21a73527696ccd3ed",
+      "LICENSES/MIT-Khronos-old.txt": "fbeaca472f4f70e276dd1106ca5097435967a22ad6c1d8200aef7ad9f70aaf3f",
+      "LICENSES/MIT.txt": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5",
+      "SOURCE-NOTICES.txt": "0bebd54525c80ee70a8c5583bcf908730104e51123bf85242685d371c03768f2"
+    },
+    "url": "https://codeload.github.com/KhronosGroup/Vulkan-Loader/tar.gz/refs/tags/vulkan-sdk-1.4.363.0",
+    "version": "vulkan-sdk-1.4.363.0",
+    "versionVariable": "VULKAN_VER"
+  }
+]

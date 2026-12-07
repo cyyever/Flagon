@@ -5,7 +5,14 @@
 # the runtime/toolchain discovery helpers consumed by tests/.
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-INSTALL_DIR="$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries"
+# Default to the runtime actually shipped with the installed application.
+# Development runs may explicitly override the app, Contents root or binaries.
+FLAGON_APP_PATH="${FLAGON_APP_PATH:-/Applications/Flagon.app}"
+FLAGON_RUNTIME_CONTENTS="${FLAGON_RUNTIME_CONTENTS:-$FLAGON_APP_PATH/Contents/Helpers/Game.app/Contents}"
+FLAGON_WINE="${FLAGON_WINE:-$FLAGON_RUNTIME_CONTENTS/MacOS/wine}"
+FLAGON_WINESERVER="${FLAGON_WINESERVER:-$FLAGON_RUNTIME_CONTENTS/Helpers/wineserver}"
+FLAGON_WINE_PE="$FLAGON_RUNTIME_CONTENTS/Resources/Wine"
+FLAGON_WINE_NATIVE="$FLAGON_RUNTIME_CONTENTS/Frameworks"
 
 FLAGON_MACOS_DEPLOYMENT_TARGET="27.0"
 export MACOSX_DEPLOYMENT_TARGET="$FLAGON_MACOS_DEPLOYMENT_TARGET"
@@ -27,8 +34,7 @@ bottle_shellenv() {
         echo "bottle_shellenv: bottle directory not found: '$bottle_dir'" >&2
         return 1
     fi
-    local wine_dir="$INSTALL_DIR/Wine"
-    printf 'export PATH=%q\n' "$wine_dir/bin:$PATH"
+    printf 'export PATH=%q\n' "$(dirname "$FLAGON_WINE"):$(dirname "$FLAGON_WINESERVER"):$PATH"
     printf 'export WINEPREFIX=%q\n' "$bottle_dir"
     printf 'export WINEMSYNC=${WINEMSYNC:-1}\n'
 }

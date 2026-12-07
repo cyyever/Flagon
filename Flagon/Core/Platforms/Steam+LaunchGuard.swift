@@ -87,56 +87,7 @@ public enum Steam {
             for pid in WineProcesses.wineservers(forPrefix: prefix) {
                 kill(pid, SIGKILL)
             }
-            // Everything above is SIGKILL, which is precisely what leaves the
-            // state cleared below. Reaping without this is a half-measure: the
-            // next launch comes up crippled instead of clean.
-            clearStaleLocks(in: bottle)
         }
-    }
-
-    /// Remove the state a killed Steam leaves behind, so the next launch is not
-    /// treated as a second instance.
-    ///
-    /// Steam's CEF holds Chromium's singleton lock plus a LevelDB `LOCK` per
-    /// store under `htmlcache`, and Steam itself keeps a `.crash` marker that it
-    /// only deletes on a clean exit. After a SIGKILL — ours above, a crash, or a
-    /// wineserver death — all of it survives into the next launch.
-    ///
-    /// This is hygiene, not a fix for anything measured. It was written for a
-    /// Steam that intermittently came up with no UI (browser process running, no
-    /// renderers, no window), on the theory that the leftovers were read as a
-    /// live instance. That theory is **not** supported: the same hang occurs
-    /// with this clearing in place, and on a run whose `.crash` and `lockfile`
-    /// were freshly created by the very process that was hanging. Whatever
-    /// causes it, it is not these files. Removing them is still right — they are
-    /// genuinely stale and cost microseconds — but do not reach for this when
-    /// the no-UI hang shows up again.
-    ///
-    /// Only safe with no client running — every caller reaps first.
-    /// Same failure and same fix as GOG Galaxy's, see `GogGalaxy.clearStaleLocks`.
-    static func clearStaleLocks(in bottle: Bottle) {
-        let driveC = bottle.url.appending(path: "drive_c")
-
-        // Steam's own "last exit was not clean" marker.
-        StaleLocks.remove(
-            driveC
-                .appending(path: "Program Files (x86)")
-                .appending(path: "Steam")
-                .appending(path: ".crash"),
-            describing: "Steam .crash marker")
-
-        // Chromium's singleton lock, plus the LevelDB LOCK each store under it
-        // holds open for the process lifetime.
-        let htmlCache =
-            driveC
-            .appending(path: "users")
-            .appending(path: "steamuser")
-            .appending(path: "AppData")
-            .appending(path: "Local")
-            .appending(path: "Steam")
-            .appending(path: "htmlcache")
-        StaleLocks.remove(htmlCache.appending(path: "lockfile"), describing: "Steam CEF lockfile")
-        StaleLocks.removeAll(named: "LOCK", under: htmlCache, describing: "Steam LevelDB LOCK file(s)")
     }
 
     /// True when any Wine process running inside `bottle` has mapped a visible,
@@ -167,34 +118,27 @@ public enum Steam {
     }
 
     /// Wait after `wine start Steam.exe` returns until Steam actually maps a window
-    /// (or exits early / reaches a ~45s bound), invoking `onLoadingUI` once CEF
-    /// (`steamwebhelper`) starts up.
+    /// (or exits early / reaches a ~45s bound). Progress reflects process/window
+    /// observations rather than renderer counts or a simulated percentage.
     public static func waitForWindowAfterLaunch(
         in bottle: Bottle,
         onProgress: @Sendable (Double, String?) async -> Void
     ) async {
         var sawSteam = false
-        var stage = 0  // 0: launching, 1: steam.exe, 2: webhelper, 3: webhelper renderers
-        var progress = 0.24
         var missingTicksAfterSawSteam = 0
         for _ in 0..<180 {  // ~45s at 250ms
+            guard !Task.isCancelled else { return }
             if hasVisibleBottleWindow(in: bottle) {
                 await onProgress(1.0, String(localized: "launch.ready", defaultValue: "Ready"))
                 try? await Task.sleep(for: .milliseconds(350))
                 return
             }
 
-            await updateWebHelperProgress(in: bottle, stage: &stage, progress: &progress, onProgress: onProgress)
-
             let running = !WineProcesses.matching(patterns: ["steam.exe"], in: bottle).isEmpty
             if running {
                 if !sawSteam {
                     sawSteam = true
-                    if stage < 1 {
-                        stage = 1
-                        progress = max(progress, 0.32)
-                        await onProgress(progress, nil)
-                    }
+                    await onProgress(0.4, nil)
                 }
                 missingTicksAfterSawSteam = 0
             } else if sawSteam {
@@ -205,47 +149,10 @@ public enum Steam {
                 }
             }
 
-            // Smoothly ease toward the next milestone ceiling so the pour stays fluid.
-            let ceiling = progressCeiling(for: stage)
-            if progress < ceiling {
-                progress = min(ceiling, progress + (ceiling - progress) * 0.08 + 0.004)
-                await onProgress(progress, nil)
-            }
-
             try? await Task.sleep(for: .milliseconds(250))
         }
     }
 
-    private static func progressCeiling(for stage: Int) -> Double {
-        switch stage {
-        case 0: 0.30
-        case 1: 0.49
-        case 2: 0.73
-        default: 0.94
-        }
-    }
-
-    private static func updateWebHelperProgress(
-        in bottle: Bottle, stage: inout Int, progress: inout Double,
-        onProgress: @Sendable (Double, String?) async -> Void
-    ) async {
-        let webHelpers = WineProcesses.matching(patterns: ["steamwebhelper"], in: bottle).count
-        if webHelpers >= 3 && stage < 3 {
-            stage = 3
-            progress = max(progress, 0.76)
-            await onProgress(
-                progress,
-                String(localized: "launch.loadingSteamUI", defaultValue: "Loading Steam UI…")
-            )
-        } else if webHelpers >= 1 && stage < 2 {
-            stage = 2
-            progress = max(progress, 0.52)
-            await onProgress(
-                progress,
-                String(localized: "launch.startingWebHelper", defaultValue: "Starting Web Helper…")
-            )
-        }
-    }
 }
 
 /// Serializes Steam launch reaps within the process so two overlapping launch

@@ -16,10 +16,10 @@ else
     PE_CC="x86_64-w64-mingw32-gcc"
     PE_UBSAN_FLAGS=(-fsanitize=undefined -fsanitize-undefined-trap-on-error)
 fi
-WINE="$INSTALL_DIR/Wine/bin/wine64"
-SERVER="${WINESERVER:-$INSTALL_DIR/Wine/bin/wineserver}"
-INSTALLED="$INSTALL_DIR/Wine/lib/wine/x86_64-windows"
-[ -x "$WINE" ] || { echo "ERROR: run make proton first" >&2; exit 1; }
+WINE="$FLAGON_WINE"
+SERVER="${WINESERVER:-$FLAGON_WINESERVER}"
+INSTALLED="$FLAGON_WINE_PE/x86_64-windows"
+[ -x "$WINE" ] || { echo "ERROR: build and install Flagon with the all-stack target first" >&2; exit 1; }
 [ "$#" -eq 0 ] || { echo "Usage: $0 (always uses a disposable prefix)" >&2; exit 2; }
 
 for name in d3d10core d3d11 d3d12 d3d12core dxgi nvapi64 nvngx winemetal; do
@@ -36,7 +36,6 @@ WORK="$SCRIPT_DIR/.build"
 mkdir -p "$WORK"
 RUN=$(mktemp -d "$WORK/run.XXXXXX")
 export WINEPREFIX="$RUN/prefix"
-export DYLD_FALLBACK_LIBRARY_PATH="$INSTALL_DIR/Wine/lib"
 export WINEDEBUG=-all VKD3D_DEBUG=warn
 unset WINEDLLOVERRIDES WINEARCH WINEMSYNC WINEESYNC WINEFSYNC
 cleanup() {

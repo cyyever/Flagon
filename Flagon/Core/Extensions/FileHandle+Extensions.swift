@@ -87,17 +87,12 @@ extension FileHandle {
         header += "Bottle Name: \(bottle.settings.name)\n"
         header += "Bottle URL: \(bottle.url.path)\n\n"
 
-        if let version = WineInstaller.wineVersion() {
-            header += "Flagon Wine Version: \(version.major).\(version.minor).\(version.patch)\n"
-        }
-        if let skew = WineInstaller.patchSeriesMismatch() {
-            let installed = skew.installedDescription
-            let repair = "cmake --build build/cmake --target all-stack"
-            header += "*** PATCH SERIES MISMATCH: Wine \(installed), app expects \(skew.expected)\n"
-            header += "*** Repair from the configured checkout: \(repair)\n"
-            Logger.wineKit.warning(
-                "Wine patch series \(installed) != app's \(skew.expected); repair: \(repair)"
-            )
+        if let runtime = try? WineRuntime.bundled() {
+            header += "Flagon Runtime: \(runtime.manifest.runtimeID) (\(runtime.manifest.buildType))\n"
+            header += "Wine Version: \(runtime.manifest.wineVersion)\n"
+            header += "Wine Entrypoint: \(runtime.wineURL.path)\n"
+        } else {
+            header += "*** Incomplete app runtime; repair: cmake --build build/cmake --target all-stack\n"
         }
         header += "\n"
 

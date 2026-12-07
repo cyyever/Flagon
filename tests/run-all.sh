@@ -13,10 +13,10 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-WINE_PREFIX_BIN="${FLAGON_WINE_BIN:-$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries/Wine/bin}"
-WINE_ROOT="$(cd "$WINE_PREFIX_BIN/.." 2>/dev/null && pwd || echo "")"
-WINE="$WINE_PREFIX_BIN/wine64"
-WS="${WINESERVER:-$WINE_PREFIX_BIN/wineserver}"
+source "$PROJECT_DIR/tests/lib/common.sh"
+WINE_PREFIX_BIN="$(dirname "$FLAGON_WINE")"
+WINE="$FLAGON_WINE"
+WS="${WINESERVER:-$FLAGON_WINESERVER}"
 
 PASS=0
 FAIL=0
@@ -72,7 +72,7 @@ if [ -d "$PROJECT_DIR/vendor/proton-wine/build/include" ] && [ -x "$WINE" ]; the
             -I"$PROJECT_DIR/vendor/proton-wine/build/server" -I"$PROJECT_DIR/vendor/proton-wine/server" \
             -I"$PROJECT_DIR/vendor/proton-wine/build/include" -I"$PROJECT_DIR/vendor/proton-wine/include" \
             -D__WINESRC__ -DWINE_UNIX_LIB \
-            -DBINDIR="\"$WINE_PREFIX_BIN\"" -DDATADIR="\"$WINE_ROOT/share\"" \
+            -DBINDIR="\"$WINE_PREFIX_BIN\"" -DDATADIR="\"$FLAGON_WINE_PE/share\"" \
             -fvisibility=hidden -fno-strict-aliasing 2>/dev/null &
     done
     wait
@@ -429,7 +429,7 @@ if [ -n "$TMPDIR_SAN" ]; then
                 -I"$wine_src/build/server" -I"$wine_src/server" \
                 -I"$wine_src/build/include" -I"$wine_src/include" \
                 -D__WINESRC__ -DWINE_UNIX_LIB \
-                -DBINDIR="\"$WINE_PREFIX_BIN\"" -DDATADIR="\"$WINE_ROOT/share\"" \
+                -DBINDIR="\"$WINE_PREFIX_BIN\"" -DDATADIR="\"$FLAGON_WINE_PE/share\"" \
                 -fvisibility=hidden -fno-strict-aliasing 2>/dev/null &
         done
         wait

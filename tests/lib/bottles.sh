@@ -14,6 +14,8 @@
 # The container id lives here rather than in each script so a stale copy cannot
 # make a script silently pass by finding nothing to check.
 
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
+
 BOTTLES_DIR="${BOTTLES_DIR:-$HOME/Library/Containers/dev.cyyever.Flagon/Bottles}"
 
 select_bottles() {

@@ -29,77 +29,9 @@ public enum ProcessOutput: Hashable {
 public extension Process {
     /// Run the process returning a stream output
     func runStream(name: String, fileHandle: FileHandle?) throws -> AsyncStream<ProcessOutput> {
-        let stream = makeStream(name: name, fileHandle: fileHandle)
-        self.logProcessInfo(name: name)
+        logProcessInfo(name: name)
         fileHandle?.writeInfo(for: self)
-        try run()
-        return stream
-    }
-
-    private func makeStream(name: String, fileHandle: FileHandle?) -> AsyncStream<ProcessOutput> {
-        let pipe = Pipe()
-        let errorPipe = Pipe()
-        standardOutput = pipe
-        standardError = errorPipe
-
-        return AsyncStream<ProcessOutput> { continuation in
-            continuation.onTermination = { termination in
-                switch termination {
-                case .finished:
-                    break
-                case .cancelled:
-                    guard self.isRunning else { return }
-                    self.terminate()
-                @unknown default:
-                    break
-                }
-            }
-
-            continuation.yield(.started(self))
-
-            pipe.fileHandleForReading.readabilityHandler = { pipe in
-                guard let line = pipe.nextLine() else { return }
-                continuation.yield(.message(line))
-                guard !line.isEmpty else { return }
-                Logger.wineKit.info("\(line, privacy: .public)")
-                fileHandle?.write(line: line)
-            }
-
-            errorPipe.fileHandleForReading.readabilityHandler = { pipe in
-                guard let line = pipe.nextLine() else { return }
-                continuation.yield(.error(line))
-                guard !line.isEmpty else { return }
-                Logger.wineKit.warning("\(line, privacy: .public)")
-                fileHandle?.write(line: line)
-            }
-
-            // swiftlint:disable:next prefer_self_in_static_references
-            terminationHandler = { (process: Process) in
-                do {
-                    _ = try pipe.fileHandleForReading.readToEnd()
-                    _ = try errorPipe.fileHandleForReading.readToEnd()
-                    try fileHandle?.close()
-                } catch {
-                    Logger.wineKit.error("Error while clearing data: \(error)")
-                }
-
-                process.logTermination(name: name)
-                continuation.yield(.terminated(process))
-                continuation.finish()
-            }
-        }
-    }
-
-    private func logTermination(name: String) {
-        if terminationStatus == 0 {
-            Logger.wineKit.info(
-                "Terminated \(name) with status code '\(self.terminationStatus, privacy: .public)'"
-            )
-        } else {
-            Logger.wineKit.warning(
-                "Terminated \(name) with status code '\(self.terminationStatus, privacy: .public)'"
-            )
-        }
+        return try ProcessStream(process: self, name: name, log: fileHandle).run()
     }
 
     private func logProcessInfo(name: String) {
@@ -116,17 +48,6 @@ public extension Process {
         }
         if let environment {
             Logger.wineKit.info("Environment: \(environment)")
-        }
-    }
-}
-
-extension FileHandle {
-    func nextLine() -> String? {
-        guard let line = String(data: availableData, encoding: .utf8) else { return nil }
-        if !line.isEmpty {
-            return line
-        } else {
-            return nil
         }
     }
 }

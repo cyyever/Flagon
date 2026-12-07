@@ -70,7 +70,7 @@ extension Program {
         }
         do {
             try await Wine.runProgram(
-                at: url, bottle: bottle, environment: generateEnvironment(), gameMode: true
+                at: url, bottle: bottle, environment: generateEnvironment()
             )
             await waitForLaunchWindow(isSteam: isSteam)
         } catch {
@@ -99,13 +99,13 @@ extension Program {
         } else {
             // Keep feedback visible briefly until a window maps (bounded ~3s) so
             // double-clicking an exe never feels unresponsive.
-            for tick in 0..<12 {
+            for _ in 0..<12 {
+                guard !Task.isCancelled else { return }
                 if Steam.hasVisibleBottleWindow(in: bottle) {
                     await bottle.updateLaunchingProgress(1.0)
                     try? await Task.sleep(for: .milliseconds(250))
                     break
                 }
-                await bottle.updateLaunchingProgress(0.25 + Double(tick) * 0.06)
                 try? await Task.sleep(for: .milliseconds(250))
             }
         }

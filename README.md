@@ -47,7 +47,7 @@ cmake --preset default
 cmake --build build/cmake --target llvm-mingw x86-deps ffmpeg llvm-x86 host-curl
 cmake --build build/cmake --target kosmickrisp
 
-# Build & install /Applications/Flagon.app + Proton Wine + Mullion + DXVK
+# Build & install the complete /Applications/Flagon.app
 cmake --build build/cmake --target all-stack
 
 # Build tests separately from the release app and runtime
@@ -57,23 +57,54 @@ ctest --preset default -L host
 ctest --preset default -L installed
 ```
 
-If Flagon reports an incomplete installation, rebuild the app and its runtime from
-this configured checkout with `cmake --build build/cmake --target all-stack`, then
-choose **Retry** in the setup window. The Wine manifest and both Wine executables
-must be present before setup can finish.
+If Flagon reports an incomplete installation, close Windows applications and
+Flagon, run `cmake --build build/cmake --target all-stack` from this configured
+checkout, then reopen Flagon. `install-app` is the same complete build and
+installation entry point. `proton` only stages Wine inside the selected build
+directory; `runtime-bundle` adds Mullion, DXVK and KosmicKrisp and packages the
+runtime without installing the GUI.
+
+The installed app contains its entire runtime at
+`Contents/Helpers/Game.app`. Its executable is `Contents/MacOS/wine`, its server
+is `Contents/Helpers/wineserver`, and its manifest is
+`Contents/Resources/RuntimeManifest.plist`, relative to that nested bundle.
+Native modules and the Vulkan driver live in `Contents/Frameworks`; Windows
+modules and Wine data live in `Contents/Resources/Wine`. Vulkan discovers the
+bundled ICD directly, so moving Flagon.app does not depend on the source checkout
+or a user-wide driver registration. Bottles remain outside the app.
 
 See [`CLAUDE.md`](CLAUDE.md) for architecture details and troubleshooting.
 
+Correctness analysis uses the actual CMake, Ninja, Wine and Meson compilation
+commands, including separate native and Windows architecture variants:
+
+```bash
+cmake --build build/cmake --target tidy-core # runtime, native Wine, Mullion, DXVK, Mesa
+cmake --build build/cmake --target tidy      # additionally analyze every Wine PE variant
+```
+
+These explicit targets never run during normal builds or apply suggested fixes.
+Build the components first so their compilation databases and generated headers
+exist. Reports under `build/cmake/analysis/` record selected translation units,
+excluded entries, failures, compiler profiles and the analyzer version. LLVM
+builders, Mesa host generators, downloaded dependencies and script-only tests
+without compilation databases are outside this product scan. The runner requires
+both Static Analyzer and `bugprone` checks; it prefers the vendored clang-tidy and
+can use a compatible installed Homebrew analyzer when the vendored build lacks
+Static Analyzer. Compilation flags still come from the project's LLVM toolchain.
+Set `CLANG_TIDY` to choose an explicit analyzer, and `FLAGON_TIDY_JOBS` at CMake
+configure time to change the default single-job memory limit.
+
 ## Dependencies & Licenses
 
-Flagon bundles a self-contained runtime with static third-party libraries (zero Homebrew runtime `.dylib` dependencies in the shipped app). Every dependency, its role, and its license are listed below.
+Flagon bundles a self-contained runtime with static third-party libraries (zero Homebrew runtime `.dylib` dependencies in the shipped app). The main dependencies are listed below; individual source files and bundled upstream notices remain authoritative.
 
 ### Git Submodules (`vendor/`)
 
 | Component | Path / Version | Purpose | License |
 | :--- | :--- | :--- | :--- |
-| **[proton-wine](https://github.com/cyyever/proton-wine)** | `vendor/proton-wine` (Proton 11 / WineHQ) | Core Windows compatibility layer (`wine64`, `wineserver`, PE DLLs & Unix `.so` modules) | `LGPL-2.1-or-later` |
-| **[Mullion](https://github.com/cyyever/mullion)** | `vendor/mullion` | Direct3D 10/11/12 → Apple Metal translator (`winemetal.so`, DXGI/D3D11/D3D12) | `LGPL-2.1-only` |
+| **[proton-wine](https://github.com/cyyever/proton-wine)** | `vendor/proton-wine` (Proton 11 / WineHQ) | Core Windows compatibility layer (`wine`, `wineserver`, PE DLLs & Unix `.so` modules) | `LGPL-2.1-or-later` |
+| **[Mullion](https://github.com/cyyever/mullion)** | `vendor/mullion` | Direct3D 10/11/12 → Apple Metal translator (`winemetal.so`, DXGI/D3D11/D3D12) | LGPL 2.1 text; inherited DXMT notice grants `LGPL-2.1-or-later`; separately identified MIT and other components retain their terms |
 | **[DXVK](https://github.com/cyyever/dxvk)** | `vendor/dxvk` | Direct3D 8/9/10/11 → Vulkan translator | `Zlib` |
 | **[Mesa (KosmicKrisp)](https://gitlab.freedesktop.org/mesa/mesa)** | `vendor/mesa` | Vulkan-on-Metal ICD (`libvulkan_kosmickrisp.dylib`) | `MIT` (with `Apache-2.0` / `BSL-1.0` / `SGI-B-2.0` components) |
 | **[SDL2](https://github.com/libsdl-org/SDL)** | `vendor/sdl2` (`release-2.32.x`) | Statically linked gamepad / HID backend for Wine `winebus.so` | `Zlib` |
@@ -136,4 +167,47 @@ seal subset is preserved and renamed during regeneration.
 
 Flagon is free software licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** — see [`LICENSE`](LICENSE) for the full text.
 
-Third-party components listed in [Dependencies & Licenses](#dependencies--licenses) remain under their respective open-source licenses (see each submodule's `LICENSE` / `COPYING` file and [`OFL.txt`](Flagon/Resources/Fonts/OFL.txt)).
+Commercial use and paid distribution are allowed. If you distribute a covered
+modified version, you must preserve the required notices, keep the covered
+derivative work under the GPL, and provide its Corresponding Source as the GPL
+requires. Recipients retain the right to modify and redistribute it. These
+requirements do not require a donation, an upstream pull request, or acceptance
+of your changes by this project.
+
+Private modifications do not by themselves require publication. GPLv3 does not
+impose an AGPL-style source offer solely for network use, and independent software
+is not automatically covered just because it runs with Flagon. See
+[`COPYING.NOTICE`](COPYING.NOTICE) for the project's scope statement; it adds no
+restrictions to the standard license.
+
+Third-party components keep their own licenses. In particular, Mullion's inherited
+DXMT notices credit Feifan He for CodeWeavers and include an LGPL 2.1-or-later
+grant; older MIT-covered code and other components retain their existing terms.
+The app includes the actual upstream license texts and notices under
+`Contents/Resources/Licenses`, including the project's GPL and font OFL notices.
+The collection can include upstream notices for optional code not enabled in this
+build; it does not relicense any component or represent a completed legal audit.
+
+### Contributions
+
+Contributions use the existing license of the affected file or component; new
+Flagon code uses GPL-3.0-or-later unless an appropriate existing component license
+applies. Preserve existing attribution and identify third-party material with its
+source and license. Contributors retain their copyright. No copyright transfer,
+proprietary-relicensing CLA or mandatory donation is required.
+
+### Source for a binary build
+
+Each app includes `Contents/Resources/SOURCE-CODE.txt` and `SourceVersions.json`.
+They record the full project revision, initialized submodule revisions and local
+modification status, with links to the build definitions that pin downloaded
+dependencies and their checksums. Follow those records and the build instructions
+above to retrieve the matching sources. **GitHub's automatic source ZIP/tarball
+does not include submodule contents**; initialize the recorded submodules as well.
+
+These records are a source index, not a complete Corresponding Source archive or
+an automatic discharge of a distributor's obligations. A release must make the
+required matching source, local changes, build scripts and any required relinking
+materials available under the applicable licenses. A dirty development build
+cannot be reconstructed from its commit ID alone. The notices collector and its
+downloaded-dependency provenance are maintained in [`licenses`](licenses).

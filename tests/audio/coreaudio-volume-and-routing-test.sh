@@ -12,9 +12,9 @@ set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$PROJECT_DIR/tests/lib/common.sh"
 
-WINE="$INSTALL_DIR/Wine/bin/wine64"
-SERVER="${WINESERVER:-$INSTALL_DIR/Wine/bin/wineserver}"
-[ -x "$WINE" ] || { echo "ERROR: Wine not found at $WINE (run make proton)" >&2; exit 1; }
+WINE="$FLAGON_WINE"
+SERVER="${WINESERVER:-$FLAGON_WINESERVER}"
+[ -x "$WINE" ] || { echo "ERROR: Wine not found at $WINE (run cmake --build build/cmake --target all-stack)" >&2; exit 1; }
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/flagon-audio-test.XXXXXX")
 OWN_PREFIX=0
@@ -27,7 +27,7 @@ else
 fi
 cleanup() {
     if [ "$OWN_PREFIX" = "1" ]; then
-        WINEPREFIX="$PREFIX" DYLD_FALLBACK_LIBRARY_PATH="$INSTALL_DIR/Wine/lib" "$SERVER" -k >/dev/null 2>&1 || true
+        WINEPREFIX="$PREFIX" "$SERVER" -k >/dev/null 2>&1 || true
     fi
     rm -rf "$WORK"
 }
@@ -103,7 +103,6 @@ BEFORE=$(read_host_vol)
 echo "Host macOS volume before: $BEFORE"
 
 export WINEPREFIX="$PREFIX"
-export DYLD_FALLBACK_LIBRARY_PATH="$INSTALL_DIR/Wine/lib"
 export WINEDEBUG="-all"
 export WINEMSYNC=1
 

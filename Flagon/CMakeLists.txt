@@ -18,18 +18,24 @@ set(FLAGON_APP_BUNDLE      "${CMAKE_BINARY_DIR}/Flagon.app")
 set(FLAGON_INFO_PLIST_IN   "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Info.plist.in")
 set(FLAGON_ASSEMBLE_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/cmake/AssembleApp.cmake")
 set(FLAGON_INSTALL_SCRIPT  "${CMAKE_CURRENT_SOURCE_DIR}/cmake/InstallApp.cmake")
+set(FLAGON_BUILD_REVISION  "${CMAKE_CURRENT_BINARY_DIR}/BuildRevision.txt")
 
-# Query Git at build time so branch switches, detached HEADs, and packed refs all
-# refresh the expected Wine revision. Unchanged content keeps its timestamp.
-set(FLAGON_WINE_DIGEST_FILE "${CMAKE_CURRENT_BINARY_DIR}/wine-digest.txt")
-add_custom_target(flagon-wine-digest
-    COMMAND "${CMAKE_COMMAND}"
-            "-DWINE_SOURCE_DIR=${FLAGON_VENDOR_DIR}/proton-wine"
-            "-DDIGEST_FILE=${FLAGON_WINE_DIGEST_FILE}"
-            "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
-            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/UpdateWineDigest.cmake"
-    BYPRODUCTS "${FLAGON_WINE_DIGEST_FILE}"
-    COMMENT "Checking Flagon's expected Proton Wine revision"
+# Check Git on each build; a stable revision leaves the byproduct's mtime unchanged.
+add_custom_target(flagon-build-revision
+    COMMAND "${CMAKE_COMMAND}" "-DREPO_ROOT=${CMAKE_SOURCE_DIR}"
+            "-DOUTPUT_FILE=${FLAGON_BUILD_REVISION}" "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/UpdateBuildRevision.cmake"
+    BYPRODUCTS "${FLAGON_BUILD_REVISION}"
+    VERBATIM
+)
+
+set(FLAGON_LICENSE_OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/DistributionMetadata")
+add_custom_target(flagon-license-metadata
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CollectLicenses.py"
+            --output "${FLAGON_LICENSE_OUTPUT}"
+    DEPENDS runtime-bundle flagon-build-revision
+    BYPRODUCTS "${FLAGON_LICENSE_OUTPUT}/licenses.stamp"
+    COMMENT "Collecting license notices and source revisions"
     VERBATIM
 )
 
@@ -72,13 +78,19 @@ add_custom_command(
             "-DINFO_PLIST_IN=${FLAGON_INFO_PLIST_IN}"
             "-DAPP_BUNDLE=${FLAGON_APP_BUNDLE}"
             "-DPROJECT_VERSION=${PROJECT_VERSION}"
-            "-DFLAGON_WINE_DIGEST_FILE=${FLAGON_WINE_DIGEST_FILE}"
+            "-DRUNTIME_BUNDLE=${FLAGON_RUNTIME_BUNDLE}"
+            "-DBUILD_REVISION_FILE=${FLAGON_BUILD_REVISION}"
+            "-DLICENSE_METADATA=${FLAGON_LICENSE_OUTPUT}"
             "-DFLAGON_SWIFT_DEPLOYMENT_TARGET=${FLAGON_SWIFT_DEPLOYMENT_TARGET}"
-            "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
             -P "${FLAGON_ASSEMBLE_SCRIPT}"
     DEPENDS
         "${FLAGON_BIN_OUT}"
-        "${FLAGON_WINE_DIGEST_FILE}"
+        "${FLAGON_RUNTIME_BUNDLE_STAMP}"
+        runtime-bundle
+        "${FLAGON_BUILD_REVISION}"
+        flagon-build-revision
+        "${FLAGON_LICENSE_OUTPUT}/licenses.stamp"
+        flagon-license-metadata
         "${FLAGON_INFO_PLIST_IN}"
         "${FLAGON_ASSEMBLE_SCRIPT}"
         "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Flagon.entitlements"
@@ -96,8 +108,10 @@ add_custom_target(app ALL
 )
 
 add_custom_target(install-app
-    COMMAND "${CMAKE_COMMAND}" "-DAPP_BUNDLE=${FLAGON_APP_BUNDLE}" -P "${FLAGON_INSTALL_SCRIPT}"
-    DEPENDS app "${FLAGON_INSTALL_SCRIPT}"
+    COMMAND "${CMAKE_COMMAND}" "-DAPP_BUNDLE=${FLAGON_APP_BUNDLE}"
+            "-DPYTHON_EXECUTABLE=${Python3_EXECUTABLE}" -P "${FLAGON_INSTALL_SCRIPT}"
+    DEPENDS app "${FLAGON_INSTALL_SCRIPT}" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/InstallApp.py"
+            "${CMAKE_SOURCE_DIR}/cmake/scripts/VerifyRuntimeManifest.py"
     COMMENT "Installing Flagon.app to /Applications/Flagon.app"
     USES_TERMINAL
 )

@@ -2,15 +2,15 @@
 # Isolated prefixes: never restart the game or change a game executable.
 set -euo pipefail
 project="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-wine_root="${1:-$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries/Wine}"
+FLAGON_APP_PATH="${1:-${FLAGON_APP_PATH:-/Applications/Flagon.app}}"
+source "$project/tests/lib/common.sh"
 work="$(mktemp -d "${TMPDIR:-/private/tmp}/flagon-qpc.XXXXXX")"
 echo "Artifacts: $work"
 export WINEPREFIX="$work/prefix" WINEDEBUG=-all WINETEST_PLATFORM=wine WINETEST_DEBUG=1
 export WINEDLLOVERRIDES='winemenubuilder.exe=d' WINEMSYNC=1
-export DYLD_FALLBACK_LIBRARY_PATH="$wine_root/lib"
-export PATH="$wine_root/bin:$PATH"
+export PATH="$(dirname "$FLAGON_WINE"):$(dirname "$FLAGON_WINESERVER"):$PATH"
 status=0
-trap '"$wine_root/bin/wineserver" -k >/dev/null 2>&1 || true' EXIT
+trap '"$FLAGON_WINESERVER" -k >/dev/null 2>&1 || true' EXIT
 for arch in i686 x86_64; do
     cc="$project/vendor/llvm23/bin/$arch-w64-mingw32-clang"
     "$cc" -O2 -Wl,--allow-multiple-definition -D__WINESRC__ -D__WINE_PE_BUILD \
@@ -23,13 +23,13 @@ for arch in i686 x86_64; do
     "$cc" -std=c23 -O2 -Wall -Wextra -Werror \
         "$project/tests/qpc/debugger.c" -o "$work/debugger-$arch.exe"
 done
-"$wine_root/bin/wine64" wineboot -u >"$work/wineboot.log" 2>&1
-"$wine_root/bin/wineserver" -w
+"$FLAGON_WINE" wineboot -u >"$work/wineboot.log" 2>&1
+"$FLAGON_WINESERVER" -w
 for arch in i686 x86_64; do
     for test in upstream stress debugger; do
         log="$work/$test-$arch.log"
         echo "=== $test $arch ==="
-        if "$wine_root/bin/wine64" "$work/$test-$arch.exe" >"$log" 2>&1; then
+        if "$FLAGON_WINE" "$work/$test-$arch.exe" >"$log" 2>&1; then
             tail -6 "$log"
             case "$test" in
                 upstream) summary='tests executed' ;;

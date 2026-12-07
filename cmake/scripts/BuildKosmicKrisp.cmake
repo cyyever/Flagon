@@ -217,8 +217,6 @@ file(WRITE "${_out_dir}/kosmickrisp_icd.x86_64.json" "{
 }
 ")
 
-include("${CMAKE_CURRENT_LIST_DIR}/InstallKosmicKrisp.cmake")
-
 message(STATUS "=== Done ===")
 execute_process(COMMAND /usr/bin/file "${_final_dylib}")
 execute_process(

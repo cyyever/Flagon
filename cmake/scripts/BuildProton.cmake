@@ -9,7 +9,7 @@ flagon_require_llvm_mingw()
 set(_wine_src  "${VENDOR_DIR}/proton-wine")
 set(_build_dir "${_wine_src}/build")
 
-# Wine's build tree and installation are shared across presets. Select this
+# Wine's build tree is shared across presets. Select this
 # invocation's archives only while holding the build lock, never at configure time.
 file(MAKE_DIRECTORY "${BUILD_ROOT_DIR}")
 file(LOCK "${BUILD_ROOT_DIR}/proton-build.lock" GUARD PROCESS TIMEOUT 600)
@@ -351,7 +351,7 @@ flagon_run(
 
 message(STATUS "=== Installing to ${INSTALL_DIR} ===")
 file(MAKE_DIRECTORY "${INSTALL_DIR}")
-set(_tmp_install   "${BUILD_ROOT_DIR}/.proton-tmpinstall")
+set(_tmp_install   "${FLAGON_CMAKE_BINARY_DIR}/.proton-tmpinstall")
 set(_wine_stage    "${INSTALL_DIR}/.Wine-stage")
 set(_version_stage "${INSTALL_DIR}/.FlagonWineVersion.plist.stage")
 file(REMOVE_RECURSE "${_tmp_install}" "${_wine_stage}" "${_version_stage}")
@@ -364,7 +364,6 @@ flagon_run(
 
 include("${CMAKE_CURRENT_LIST_DIR}/StageProton.cmake")
 
-# Only record the configuration after successful installation, never on a failed
-# build. The shared stamp lets another preset detect and replace this runtime.
+# Only record the configuration after successful staging.
 file(SHA256 "${FLAGON_BUILD_ENV_FILE}" _installed_configuration)
-file(WRITE "${VENDOR_DIR}/.proton-installed" "${_installed_configuration}\n")
+file(WRITE "${INSTALL_DIR}/.proton-built" "${_installed_configuration}\n")

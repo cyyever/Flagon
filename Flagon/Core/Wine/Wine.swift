@@ -18,39 +18,8 @@
 
 import Foundation
 import OSLog
-import Synchronization
 
 public class Wine {
-    /// The `bin` directory for a bottle's selected Wine backend — the canonical
-    /// Path to the installed Wine `bin` directory. Proton is the only backend and
-    /// installs over `Libraries/Wine`, so every bottle resolves to the same place.
-    /// (The `bottle` argument is kept for call-site stability / future per-bottle Wine.)
-    public static func binFolder(for _: Bottle?) -> URL {
-        return WineInstaller.binFolder
-    }
-    /// Path to the `wine64` binary for a bottle's selected backend
-    public static func wineBinary(for bottle: Bottle?) -> URL {
-        binFolder(for: bottle).appending(path: "wine64")
-    }
-    /// Path to the Game.app Wine loader bundle for macOS Game Mode.
-    /// Falls back to `wineBinary(for:)` if `Game.app` is not present.
-    public static func gameWineBinary(for bottle: Bottle?) -> URL {
-        let gameLoader = binFolder(for: bottle)
-            .deletingLastPathComponent()
-            .appending(path: "Game.app")
-            .appending(path: "Contents")
-            .appending(path: "MacOS")
-            .appending(path: "wine")
-        if FileManager.default.isExecutableFile(atPath: gameLoader.path(percentEncoded: false)) {
-            return gameLoader
-        }
-        return wineBinary(for: bottle)
-    }
-    /// Path to the `wineserver` binary for a bottle's selected backend
-    private static func wineserverBinary(for bottle: Bottle?) -> URL {
-        binFolder(for: bottle).appending(path: "wineserver")
-    }
-
     /// Run a process on a executable file given by the `executableURL`
     private static func runProcess(
         name: String? = nil, args: [String], environment: [String: String], executableURL: URL, directory: URL? = nil,
@@ -82,22 +51,22 @@ public class Wine {
 
     /// Run a `wine` process with the given arguments and environment variables returning a stream of output
     private static func runWineProcess(
-        name: String? = nil, args: [String], bottle: Bottle?, environment: [String: String] = [:],
+        name: String? = nil, args: [String], environment: [String: String] = [:],
         fileHandle: FileHandle?
     ) throws -> AsyncStream<ProcessOutput> {
         return try runProcess(
-            name: name, args: args, environment: environment, executableURL: wineBinary(for: bottle),
+            name: name, args: args, environment: environment, executableURL: WineRuntime.bundled().wineURL,
             fileHandle: fileHandle
         )
     }
 
     /// Run a `wineserver` process with the given arguments and environment variables returning a stream of output
     private static func runWineserverProcess(
-        name: String? = nil, args: [String], bottle: Bottle?, environment: [String: String] = [:],
+        name: String? = nil, args: [String], environment: [String: String] = [:],
         fileHandle: FileHandle?
     ) throws -> AsyncStream<ProcessOutput> {
         return try runProcess(
-            name: name, args: args, environment: environment, executableURL: wineserverBinary(for: bottle),
+            name: name, args: args, environment: environment, executableURL: WineRuntime.bundled().wineserverURL,
             fileHandle: fileHandle
         )
     }
@@ -111,7 +80,7 @@ public class Wine {
         fileHandle.writeInfo(for: bottle)
 
         return try runWineProcess(
-            name: name, args: args, bottle: bottle,
+            name: name, args: args,
             environment: constructWineEnvironment(for: bottle, environment: environment),
             fileHandle: fileHandle
         )
@@ -126,65 +95,10 @@ public class Wine {
         fileHandle.writeInfo(for: bottle)
 
         return try runWineserverProcess(
-            name: name, args: args, bottle: bottle,
+            name: name, args: args,
             environment: constructWineServerEnvironment(for: bottle, environment: environment),
             fileHandle: fileHandle
         )
-    }
-
-    private static let prewarmedBottlePaths = Mutex<Set<String>>([])
-
-    /// Silently pre-warm `wineserver` (60s idle persistence) and `wineboot --init`
-    /// for up to two active bottles when Flagon opens, hiding Wine's ~4.6s cold
-    /// prefix startup behind the time the user spends picking an app.
-    /// `wineboot --init` automatically skips prefix updates when `.update-timestamp`
-    /// is current, and runs them in the background only after a Proton upgrade.
-    public static func prewarmBottles(_ bottles: [Bottle]) {
-        guard WineInstaller.isWineInstalled() else { return }
-        let targets =
-            bottles
-            .filter { $0.isAvailable && !$0.pinnedPrograms.isEmpty }
-            .prefix(2)
-
-        for bottle in targets {
-            let key = bottle.url.standardizedFileURL.path
-            let inserted = prewarmedBottlePaths.withLock { $0.insert(key).inserted }
-            guard inserted else { continue }
-
-            let server = Process()
-            server.executableURL = wineserverBinary(for: bottle)
-            server.arguments = ["-p60"]
-            server.environment = ProcessInfo.processInfo.environment
-                .filter { !$0.key.hasPrefix("DYLD_") }
-                .merging(constructWineServerEnvironment(for: bottle), uniquingKeysWith: { $1 })
-            server.standardOutput = FileHandle.nullDevice
-            server.standardError = FileHandle.nullDevice
-            server.qualityOfService = .utility
-            do {
-                try server.run()
-                server.waitUntilExit()
-            } catch {
-                Logger.wineKit.warning("Prewarm wineserver failed for \(bottle.settings.name): \(error)")
-                continue
-            }
-
-            let boot = Process()
-            boot.executableURL = wineBinary(for: bottle)
-            boot.arguments = ["wineboot", "--init"]
-            boot.currentDirectoryURL = wineBinary(for: bottle).deletingLastPathComponent()
-            boot.environment = ProcessInfo.processInfo.environment
-                .filter { !$0.key.hasPrefix("DYLD_") }
-                .merging(constructWineEnvironment(for: bottle), uniquingKeysWith: { $1 })
-            boot.standardOutput = FileHandle.nullDevice
-            boot.standardError = FileHandle.nullDevice
-            boot.qualityOfService = .utility
-            do {
-                try boot.run()
-                Logger.wineKit.info("Prewarming bottle '\(bottle.settings.name)' in background")
-            } catch {
-                Logger.wineKit.warning("Prewarm wineboot failed for \(bottle.settings.name): \(error)")
-            }
-        }
     }
 
     /// Convert a file URL inside `<bottle>/drive_c/` to a native Windows `C:\...` path
@@ -207,7 +121,7 @@ public class Wine {
     /// files use `start /unix` (with `/wait` when waiting for exit).
     public static func runProgram(
         at url: URL, args: [String] = [], bottle: Bottle,
-        environment: [String: String] = [:], waitForExit: Bool = false, gameMode: Bool = false
+        environment: [String: String] = [:], waitForExit: Bool = false
     ) async throws {
         // Installer path: stream + log the output. `start /wait` keeps the `wine`
         // process alive until the installer exits, so the stream completes cleanly
@@ -228,7 +142,7 @@ public class Wine {
             directExe
             ? [windowsPath(for: url, in: bottle)] + args
             : ["start", "/unix", url.path(percentEncoded: false)] + args
-        let launcher = gameMode ? gameWineBinary(for: bottle) : wineBinary(for: bottle)
+        let launcher = try WineRuntime.bundled().wineURL
         let process = Process()
         process.executableURL = launcher
         process.arguments = launchArgs
@@ -304,7 +218,7 @@ public class Wine {
         }
 
         for await output in try runWineProcess(
-            args: args, bottle: bottle, environment: environment, fileHandle: fileHandle
+            args: args, environment: environment, fileHandle: fileHandle
         ) {
             switch output {
             case .started, .terminated:

@@ -2,7 +2,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-WINE64="${WINE64:-$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries/Wine/bin/wine64}"
+source "$ROOT/tests/lib/common.sh"
+WINE64="${WINE64:-$FLAGON_WINE}"
 BOTTLE="${WINEPREFIX:-$(ls -d "$HOME/Library/Containers/dev.cyyever.Flagon/Bottles"/*/ 2>/dev/null | head -1)}"
 
 echo "=== Building host & Wine D3D11VA benchmarks ==="

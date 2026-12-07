@@ -18,12 +18,12 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-WINE_PREFIX_BIN="${FLAGON_WINE_BIN:-$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries/Wine/bin}"
-WINE64="$WINE_PREFIX_BIN/wine64"
-WINE32="$WINE_PREFIX_BIN/wine"
-WS="${WINESERVER:-$WINE_PREFIX_BIN/wineserver}"
+source "$PROJECT_DIR/tests/lib/common.sh"
+WINE64="$FLAGON_WINE"
+WINE32="$FLAGON_WINE"
+WS="${WINESERVER:-$FLAGON_WINESERVER}"
 
-[ -x "$WINE64" ] || { echo "SKIP: wine64 not installed at $WINE64"; exit 0; }
+[ -x "$WINE64" ] || { echo "SKIP: Wine not installed at $WINE64"; exit 0; }
 
 PE_CC64=""
 PE_CC32=""

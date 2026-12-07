@@ -403,7 +403,7 @@ public enum WineMonoInstaller {
     private static func cachedMSI(
         onStatus: (@Sendable (String, Double?) -> Void)? = nil
     ) async throws -> URL {
-        let cacheDir = WineInstaller.libraryFolder.appending(path: "Cache", directoryHint: .isDirectory)
+        let cacheDir = WineRuntime.cacheFolder
         try FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
         let dest = cacheDir.appending(path: filename)
 

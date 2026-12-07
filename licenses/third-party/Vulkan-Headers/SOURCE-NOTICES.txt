@@ -1,0 +1,60 @@
+Upstream source notices (paths identify their scope).
+This collection also covers optional source files not used by every build.
+
+Sources: include/vk_video/vulkan_video_codec_av1std.h, include/vk_video/vulkan_video_codec_av1std_decode.h, include/vk_video/vulkan_video_codec_av1std_encode.h, include/vk_video/vulkan_video_codec_h264std.h, include/vk_video/vulkan_video_codec_h264std_decode.h, include/vk_video/vulkan_video_codec_h264std_encode.h, include/vk_video/vulkan_video_codec_h265std.h, include/vk_video/vulkan_video_codec_h265std_decode.h, include/vk_video/vulkan_video_codec_h265std_encode.h, include/vk_video/vulkan_video_codec_vp9std.h, include/vk_video/vulkan_video_codec_vp9std_decode.h, include/vk_video/vulkan_video_codecs_common.h, include/vulkan/vulkan_android.h, include/vulkan/vulkan_beta.h, include/vulkan/vulkan_core.h, include/vulkan/vulkan_directfb.h, include/vulkan/vulkan_fuchsia.h, include/vulkan/vulkan_ggp.h, include/vulkan/vulkan_ios.h, include/vulkan/vulkan_macos.h, include/vulkan/vulkan_metal.h, include/vulkan/vulkan_ohos.h, include/vulkan/vulkan_screen.h, include/vulkan/vulkan_ubm.h, include/vulkan/vulkan_vi.h, include/vulkan/vulkan_wayland.h, include/vulkan/vulkan_win32.h, include/vulkan/vulkan_xcb.h, include/vulkan/vulkan_xlib.h, include/vulkan/vulkan_xlib_xrandr.h
+/*
+** Copyright 2015-2026 The Khronos Group Inc.
+**
+** SPDX-License-Identifier: Apache-2.0 OR MIT
+*/
+
+Sources: include/vulkan/vk_icd.h, include/vulkan/vk_layer.h
+/*
+ * Copyright 2015-2023 The Khronos Group Inc.
+ * Copyright 2015-2023 Valve Corporation
+ * Copyright 2015-2023 LunarG, Inc.
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
+ */
+
+Sources: include/vulkan/vk_platform.h
+/*
+** Copyright 2014-2026 The Khronos Group Inc.
+** SPDX-License-Identifier: Apache-2.0 OR MIT
+*/
+
+Sources: include/vulkan/vulkan.h
+/*
+** Copyright 2015-2026 The Khronos Group Inc.
+** SPDX-License-Identifier: Apache-2.0 OR MIT
+*/
+
+Sources: include/vulkan/vulkan.hpp, include/vulkan/vulkan_enums.hpp, include/vulkan/vulkan_extension_inspection.hpp, include/vulkan/vulkan_format_traits.hpp, include/vulkan/vulkan_funcs.hpp, include/vulkan/vulkan_handles.hpp, include/vulkan/vulkan_hash.hpp, include/vulkan/vulkan_hpp_macros.hpp, include/vulkan/vulkan_raii.hpp, include/vulkan/vulkan_shared.hpp, include/vulkan/vulkan_static_assertions.hpp, include/vulkan/vulkan_structs.hpp, include/vulkan/vulkan_to_string.hpp
+// Copyright 2015-2026 The Khronos Group Inc.
+// SPDX-License-Identifier: Apache-2.0 OR MIT
+//
+
+
+Sources: include/vulkan/vulkan_video.hpp
+// Copyright 2021-2026 The Khronos Group Inc.
+// SPDX-License-Identifier: Apache-2.0 OR MIT
+//
+
+
+Sources: tests/vk_hpp.cpp, tests/vk_hpp_module.cpp
+/*
+ * Copyright 2025 The Khronos Group Inc.
+ * Copyright 2025 Valve Corporation
+ * Copyright 2025 LunarG, Inc.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+Sources: tests/vk_icd.c, tests/vk_layer.c
+/*
+ * Copyright 2022-2023 The Khronos Group Inc.
+ * Copyright 2022-2023 Valve Corporation
+ * Copyright 2022-2023 LunarG, Inc.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+

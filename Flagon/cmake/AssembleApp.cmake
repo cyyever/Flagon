@@ -1,20 +1,16 @@
 # Pure CMake bundle assembler for Flagon.app (zero Xcode, zero bash, zero jq, zero PlistBuddy).
 # Required -D variables:
 #   REPO_ROOT, BIN_PATH, INFO_PLIST_IN, APP_BUNDLE, PROJECT_VERSION, FLAGON_SWIFT_DEPLOYMENT_TARGET,
-#   FLAGON_WINE_DIGEST_FILE
+#   RUNTIME_BUNDLE, BUILD_REVISION_FILE, LICENSE_METADATA
 
 cmake_minimum_required(VERSION 3.30)
 
 foreach(_v REPO_ROOT BIN_PATH INFO_PLIST_IN APP_BUNDLE PROJECT_VERSION FLAGON_SWIFT_DEPLOYMENT_TARGET
-           FLAGON_WINE_DIGEST_FILE)
+           RUNTIME_BUNDLE BUILD_REVISION_FILE LICENSE_METADATA)
     if(NOT DEFINED ${_v} OR "${${_v}}" STREQUAL "")
         message(FATAL_ERROR "AssembleApp.cmake: missing required -D${_v}=...")
     endif()
 endforeach()
-
-if(NOT DEFINED GIT_EXECUTABLE OR "${GIT_EXECUTABLE}" STREQUAL "")
-    find_program(GIT_EXECUTABLE NAMES git REQUIRED)
-endif()
 
 set(CONTENTS   "${APP_BUNDLE}/Contents")
 set(MACOS_DIR  "${CONTENTS}/MacOS")
@@ -87,6 +83,13 @@ file(REMOVE_RECURSE "${RES_DIR}/Fonts")
 file(COPY "${FLAGON_RES}/Fonts" DESTINATION "${RES_DIR}")
 file(COPY_FILE "${REPO_ROOT}/Flagon/Views/Cards/WinePourShader.metal" "${RES_DIR}/WinePourShader.metal")
 
+# Keep complete upstream license documents and source provenance with the executable.
+file(REMOVE_RECURSE "${RES_DIR}/Licenses")
+file(COPY "${LICENSE_METADATA}/Licenses" DESTINATION "${RES_DIR}")
+foreach(_source_record SOURCE-CODE.txt SourceVersions.json)
+    file(COPY_FILE "${LICENSE_METADATA}/${_source_record}" "${RES_DIR}/${_source_record}")
+endforeach()
+
 # 4. Compile Localizable.xcstrings JSON -> binary plist <lang>.lproj/Localizable.strings
 file(READ "${FLAGON_RES}/Localizable.xcstrings" _xc_json)
 string(JSON _str_count LENGTH "${_xc_json}" strings)
@@ -126,35 +129,29 @@ foreach(_lang IN LISTS _langs)
     endif()
 endforeach()
 
-# 5. Render Info.plist directly via configure_file (SHA, UTC date, Proton Wine patch digest)
-execute_process(
-    COMMAND "${GIT_EXECUTABLE}" -C "${REPO_ROOT}" rev-parse --short HEAD
-    OUTPUT_VARIABLE FLAGON_BUILD_SHA
-    OUTPUT_STRIP_TRAILING_WHITESPACE
-    RESULT_VARIABLE _git_rc
-)
-if(NOT _git_rc EQUAL 0 OR "${FLAGON_BUILD_SHA}" STREQUAL "")
-    set(FLAGON_BUILD_SHA "unknown")
-else()
-    execute_process(
-        COMMAND "${GIT_EXECUTABLE}" -C "${REPO_ROOT}" diff --quiet HEAD --ignore-submodules=dirty
-        RESULT_VARIABLE _dirty_rc
-    )
-    if(NOT _dirty_rc EQUAL 0)
-        set(FLAGON_BUILD_SHA "${FLAGON_BUILD_SHA}-dirty")
-    endif()
-endif()
+# 5. Render outer app metadata; runtime identity is owned by its embedded manifest.
+file(READ "${BUILD_REVISION_FILE}" FLAGON_BUILD_SHA)
+string(STRIP "${FLAGON_BUILD_SHA}" FLAGON_BUILD_SHA)
 
 string(TIMESTAMP FLAGON_BUILD_DATE "%Y-%m-%dT%H:%M:%SZ" UTC)
-
-file(READ "${FLAGON_WINE_DIGEST_FILE}" FLAGON_WINE_PATCH_DIGEST)
-string(STRIP "${FLAGON_WINE_PATCH_DIGEST}" FLAGON_WINE_PATCH_DIGEST)
 
 configure_file("${INFO_PLIST_IN}" "${CONTENTS}/Info.plist" @ONLY)
 
 file(REMOVE_RECURSE "${_tmp_dir}")
 
-# 6. Ad-hoc sign with entitlements
+# 6. Embed the fully staged and signed runtime before signing its enclosing app.
+if(NOT EXISTS "${RUNTIME_BUNDLE}/Contents/Resources/RuntimeManifest.plist")
+    message(FATAL_ERROR "Runtime bundle is incomplete: ${RUNTIME_BUNDLE}")
+endif()
+file(MAKE_DIRECTORY "${CONTENTS}/Helpers")
+file(REMOVE_RECURSE "${CONTENTS}/Helpers/Game.app")
+file(COPY "${RUNTIME_BUNDLE}" DESTINATION "${CONTENTS}/Helpers")
+execute_process(
+    COMMAND /usr/bin/codesign --verify --deep --strict "${CONTENTS}/Helpers/Game.app"
+    COMMAND_ERROR_IS_FATAL ANY
+)
+
+# 7. Ad-hoc sign with entitlements
 execute_process(
     COMMAND /usr/bin/codesign --force --sign -
             --entitlements "${FLAGON_RES}/Flagon.entitlements"

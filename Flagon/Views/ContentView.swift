@@ -25,7 +25,6 @@ struct ContentView: View {
     @Binding var showSetup: Bool
 
     @State private var path = NavigationPath()
-    @State private var patchSkew: PatchSeriesSkew?
     @State private var pendingInstall: PendingBottleInstall?
     @State private var installError: String?
     @State private var addCardHovered: Bool = false
@@ -123,9 +122,6 @@ struct ContentView: View {
                 ProgramView(program: program, bottle: program.bottle)
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            patchSkewBanner
-        }
         .alert(
             "menu.platformInstallFailed",
             isPresented: Binding(get: { installError != nil }, set: { if !$0 { installError = nil } })
@@ -147,15 +143,9 @@ struct ContentView: View {
         }
         .task {
             bottleVM.loadBottles()
-            if !WineInstaller.isWineInstalled() || !Rosetta2.isRosettaInstalled {
+            if !WineRuntime.isAvailable || !Rosetta2.isRosettaInstalled {
                 showSetup = true
-            } else {
-                let bottles = bottleVM.bottles
-                Task.detached(priority: .utility) {
-                    Wine.prewarmBottles(bottles)
-                }
             }
-            patchSkew = WineInstaller.installedPatchSeriesSkew()
             while !Task.isCancelled {
                 let bottles = bottleVM.bottles
                 let snapshot = await Task.detached(priority: .utility) {
@@ -166,9 +156,6 @@ struct ContentView: View {
                 }
                 try? await Task.sleep(for: .seconds(2.5))
             }
-        }
-        .onChange(of: showSetup) {
-            patchSkew = WineInstaller.installedPatchSeriesSkew()
         }
     }
 
@@ -304,37 +291,6 @@ private extension ContentView {
         }
     }
 
-    @ViewBuilder
-    var patchSkewBanner: some View {
-        if let skew = patchSkew {
-            HStack(spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("main.wineSkew.title")
-                        .fontWeight(.medium)
-                    Text("main.wineSkew.detail")
-                        .font(FlagonTheme.captionFont())
-                        .foregroundStyle(.secondary)
-                    Text(verbatim: "\(skew.installedDescription) ≠ \(skew.expected)")
-                        .font(FlagonTheme.titleFont(size: 11, weight: .regular))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(FlagonTheme.statusFill(for: colorScheme))
-            .overlay(alignment: .bottom) {
-                Rectangle()
-                    .fill(FlagonTheme.trayBorder(for: colorScheme))
-                    .frame(height: 0.75)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("banner.wineSkew")
-        }
-    }
 }
 
 private struct PendingInstallCard: View {

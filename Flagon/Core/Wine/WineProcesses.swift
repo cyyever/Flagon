@@ -35,9 +35,20 @@ import Foundation
 enum WineProcesses {
     private struct PinnedBottleTarget {
         let bottle: Bottle
-        let prefixLower: String
+        let prefix: String
         let pins: [(url: URL, exeLower: String)]
     }
+
+    private static let runtimeExecutables: Set<String> = {
+        let runtime = Bundle.main.bundleURL.appending(path: "Contents/Helpers/Game.app/Contents")
+        let legacy = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appending(path: Bundle.flagonBundleIdentifier).appending(path: "Libraries/Wine/bin")
+        let bundled = [runtime.appending(path: "MacOS/wine"), runtime.appending(path: "Helpers/wineserver")]
+        let old = ["wine", "wine64", "wine-preloader", "wine64-preloader", "wineserver"].map {
+            legacy.appending(path: $0)
+        }
+        return Set((bundled + old).map { $0.resolvingSymlinksInPath().standardizedFileURL.path })
+    }()
 
     /// Returns the standardized URLs of `bottle.settings.pins` whose executable is currently
     /// running inside `bottle` (matched by `argv` filename + either `cwd` or `WINEPREFIX`
@@ -51,7 +62,7 @@ enum WineProcesses {
                 }
                 guard !pins.isEmpty else { return nil }
                 return PinnedBottleTarget(
-                    bottle: bottle, prefixLower: bottle.url.path(percentEncoded: false).lowercased(), pins: pins
+                    bottle: bottle, prefix: bottle.url.resolvingSymlinksInPath().standardizedFileURL.path, pins: pins
                 )
             }
         guard !targets.isEmpty else { return [:] }
@@ -69,14 +80,14 @@ enum WineProcesses {
             guard targets.contains(where: { $0.pins.contains { argvLower.contains($0.exeLower) } }) else {
                 continue
             }
-            let envLower = info.env.lowercased()
-            let cwdLower = workingDirectory(pid)?.lowercased()
+            let cwd = workingDirectory(pid)
+            let environmentPrefix = info.env["WINEPREFIX"].flatMap(canonicalPrefix)
 
             for entry in targets {
-                let prefixWithSlash = entry.prefixLower.hasSuffix("/") ? entry.prefixLower : entry.prefixLower + "/"
+                let prefixWithSlash = entry.prefix.hasSuffix("/") ? entry.prefix : entry.prefix + "/"
                 let belongsToBottle =
-                    envLower.contains("wineprefix=\(entry.prefixLower)")
-                    || (cwdLower.map { $0 == entry.prefixLower || $0.hasPrefix(prefixWithSlash) } ?? false)
+                    environmentPrefix == entry.prefix
+                    || (cwd.map { $0 == entry.prefix || $0.hasPrefix(prefixWithSlash) } ?? false)
                 guard belongsToBottle else { continue }
 
                 for pin in entry.pins where argvLower.contains(pin.exeLower) {
@@ -111,23 +122,29 @@ enum WineProcesses {
     /// argv (the wineserver binary) plus env (the prefix), so this bottle's server is
     /// reached without touching another bottle's.
     static func wineservers(forPrefix prefix: String) -> [pid_t] {
-        let prefixNeedle = "wineprefix=\(prefix)".lowercased()
+        guard let expectedPrefix = canonicalPrefix(prefix) else { return [] }
         return all().filter { pid in
             guard let info = argvAndEnv(pid) else { return false }
-            return info.argv.lowercased().contains("wineserver")
-                && info.env.lowercased().contains(prefixNeedle)
+            return executablePath(pid).map { URL(fileURLWithPath: $0).lastPathComponent == "wineserver" } == true
+                && info.env["WINEPREFIX"].flatMap(canonicalPrefix) == expectedPrefix
         }
     }
 
-    /// PIDs whose current working directory is `prefix` or lives inside it, via
+    /// Wine PIDs whose current working directory is `prefix` or lives inside it, via
     /// `proc_pidinfo(PROC_PIDVNODEPATHINFO)` — readable even for detached processes
     /// whose argv/env `sysctl(KERN_PROCARGS2)` no longer returns.
     static func withWorkingDirectory(under prefix: String) -> [pid_t] {
+        guard let prefix = canonicalPrefix(prefix) else { return [] }
         let root = prefix.hasSuffix("/") ? prefix : prefix + "/"
         return all().filter { pid in
             guard let cwd = workingDirectory(pid) else { return false }
             return cwd == prefix || cwd.hasPrefix(root)
         }
+    }
+
+    private static func canonicalPrefix(_ prefix: String) -> String? {
+        guard prefix.hasPrefix("/") else { return nil }
+        return URL(fileURLWithPath: prefix).resolvingSymlinksInPath().standardizedFileURL.path
     }
 
     /// The current working directory of `pid`, or nil if unreadable/gone.
@@ -140,11 +157,13 @@ enum WineProcesses {
         guard written == size else { return nil }
         return withUnsafeBytes(of: &info.pvi_cdir.vip_path) { raw -> String? in
             guard let base = raw.baseAddress else { return nil }
-            return String(cString: base.assumingMemoryBound(to: CChar.self))
+            return canonicalPrefix(String(cString: base.assumingMemoryBound(to: CChar.self)))
         }
     }
 
-    /// Every process ID on the system (best-effort).
+    /// Wine processes from this app or its previous runtime installation (best-effort).
+    /// Never classify an unrelated native process by its argv or working directory:
+    /// callers use these results to terminate stale Wine processes.
     static func all() -> [pid_t] {
         let needed = proc_listpids(UInt32(PROC_ALL_PIDS), 0, nil, 0)
         guard needed > 0 else { return [] }
@@ -153,12 +172,28 @@ enum WineProcesses {
         let written = proc_listpids(
             UInt32(PROC_ALL_PIDS), 0, &pids, Int32(capacity * MemoryLayout<pid_t>.size))
         guard written > 0 else { return [] }
-        return pids.prefix(Int(written) / MemoryLayout<pid_t>.size).filter { $0 != 0 }
+        return pids.prefix(Int(written) / MemoryLayout<pid_t>.size).filter { pid in
+            guard pid > 0, let path = executablePath(pid) else { return false }
+            return runtimeExecutables.contains(path)
+        }
     }
 
-    /// The exec path + argv and the environment of `pid`, each as one string, via
+    private static func executablePath(_ pid: pid_t) -> String? {
+        // PROC_PIDPATHINFO_MAXSIZE is a C expression macro not imported by Swift.
+        var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return nil }
+        guard
+            let path = buffer.withUnsafeBufferPointer({ raw -> String? in
+                guard let base = raw.baseAddress else { return nil }
+                return String(cString: base)
+            })
+        else { return nil }
+        return URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
+    }
+
+    /// The exec path + argv and individual environment variables of `pid`, via
     /// `sysctl(KERN_PROCARGS2)`. Returns nil when the process is gone or unreadable.
-    static func argvAndEnv(_ pid: pid_t) -> (argv: String, env: String)? {
+    static func argvAndEnv(_ pid: pid_t) -> (argv: String, env: [String: String])? {
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
         var size = 0
         guard sysctl(&mib, UInt32(mib.count), nil, &size, nil, 0) == 0,
@@ -185,11 +220,12 @@ enum WineProcesses {
             argvParts.append(arg)
             read += 1
         }
-        var envParts: [String] = []
+        var environment: [String: String] = [:]
         while index < buffer.count, buffer[index] == 0 { index += 1 }  // padding before env
         while index < buffer.count, let env = nextString(), !env.isEmpty {
-            envParts.append(env)
+            guard let separator = env.firstIndex(of: "=") else { continue }
+            environment[String(env[..<separator])] = String(env[env.index(after: separator)...])
         }
-        return (argvParts.joined(separator: " "), envParts.joined(separator: " "))
+        return (argvParts.joined(separator: " "), environment)
     }
 }

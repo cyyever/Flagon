@@ -21,7 +21,7 @@ import SwiftUI
 
 struct SetupView: View {
     @State private var showRosetta: Bool = false
-    @State private var wineInstalled = WineInstaller.isWineInstalled()
+    @State private var wineInstalled = WineRuntime.isAvailable
     @Binding var showSetup: Bool
 
     var body: some View {
@@ -44,7 +44,7 @@ struct SetupView: View {
                             .keyboardShortcut(.cancelAction)
                         Spacer()
                         Button("setup.retry") {
-                            wineInstalled = WineInstaller.isWineInstalled()
+                            wineInstalled = WineRuntime.isAvailable
                         }
                         .buttonStyle(.borderedProminent)
                         .keyboardShortcut(.defaultAction)

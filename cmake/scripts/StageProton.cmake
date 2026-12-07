@@ -1,4 +1,4 @@
-# Stage, overlay, sign, and atomically install Proton Wine into ${INSTALL_DIR}/Wine.
+# Stage Proton Wine in the build directory using its regular bin/lib/share layout.
 # Included at the end of BuildProton.cmake after `make install DESTDIR=${_tmp_install}`.
 
 file(GLOB_RECURSE _wine_bin_candidates LIST_DIRECTORIES false "${_tmp_install}/wine")
@@ -115,10 +115,6 @@ if(_gst_leaks)
     message(FATAL_ERROR "Unexpected GStreamer/GLib artifacts found in ${_wine_stage}: ${_gst_leaks}")
 endif()
 
-# Register KosmicKrisp ICD manifest (Vulkan loader itself is statically linked into win32u.so).
-include("${CMAKE_CURRENT_LIST_DIR}/InstallKosmicKrisp.cmake")
-set(_kk_dylib "${INSTALL_DIR}/KosmicKrisp/libvulkan_kosmickrisp.dylib")
-
 # Patch rpaths on Wine x86_64-unix .so modules so dyld finds sibling modules in x86_64-unix/.
 message(STATUS "=== Patching rpaths on Wine unix modules ===")
 file(GLOB _unix_sos "${_wine_stage}/lib/wine/x86_64-unix/*.so")
@@ -185,8 +181,13 @@ string(JOIN " " _ws_objs_str ${_ws_objs})
 string(APPEND _ws_ninja "\nbuild wineserver: link ${_ws_objs_str}\n")
 file(WRITE "${_ws_obj}/build.ninja" "${_ws_ninja}")
 flagon_run(COMMAND ninja -C "${_ws_obj}" -j "${BUILD_JOBS}" wineserver)
+execute_process(COMMAND ninja -C "${_ws_obj}" -t compdb cc
+    OUTPUT_FILE "${_ws_obj}/compile_commands.json" COMMAND_ERROR_IS_FATAL ANY)
 file(COPY_FILE "${_ws_obj}/wineserver" "${_wine_stage}/bin/wineserver")
-file(REMOVE_RECURSE "${_ws_obj}")
+# Keep the actual arm64 compilation database for analysis, without retaining
+# the temporary object files or another copy of the server executable.
+list(TRANSFORM _ws_objs PREPEND "${_ws_obj}/")
+file(REMOVE ${_ws_objs} "${_ws_obj}/wineserver")
 
 # Remove Wine SDK/build-time tools not used at runtime.
 foreach(_sdk_tool widl winebuild winecpp winedump wineg++ winegcc winemaker wmc wrc function_grep.pl)
@@ -198,44 +199,7 @@ if(NOT EXISTS "${_wine_stage}/bin/wine64")
     file(CREATE_LINK "wine" "${_wine_stage}/bin/wine64" SYMBOLIC)
 endif()
 
-# Create minimal Game.app bundle around the Wine loader for macOS Game Mode and sign.
-message(STATUS "=== Creating Game.app bundle for macOS Game Mode ===")
-set(_game_app "${_wine_stage}/Game.app")
-file(MAKE_DIRECTORY "${_game_app}/Contents/MacOS")
-file(COPY_FILE "${_wine_stage}/lib/wine/x86_64-unix/wine" "${_game_app}/Contents/MacOS/wine")
-file(WRITE "${_game_app}/Contents/Info.plist" "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
-<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
-<plist version=\"1.0\">
-<dict>
-\t<key>CFBundleDevelopmentRegion</key>
-\t<string>en</string>
-\t<key>CFBundleExecutable</key>
-\t<string>wine</string>
-\t<key>CFBundleIdentifier</key>
-\t<string>dev.cyyever.Flagon.wine-game</string>
-\t<key>CFBundleInfoDictionaryVersion</key>
-\t<string>6.0</string>
-\t<key>CFBundleName</key>
-\t<string>Flagon Game</string>
-\t<key>CFBundlePackageType</key>
-\t<string>APPL</string>
-\t<key>CFBundleShortVersionString</key>
-\t<string>1.0</string>
-\t<key>CFBundleVersion</key>
-\t<string>1</string>
-\t<key>LSApplicationCategoryType</key>
-\t<string>public.app-category.games</string>
-\t<key>LSSupportsGameMode</key>
-\t<true/>
-\t<key>LSUIElement</key>
-\t<string>1</string>
-\t<key>NSPrincipalClass</key>
-\t<string>WineApplication</string>
-\t<key>NSHighResolutionCapable</key>
-\t<true/>
-</dict>
-</plist>
-")
+# Sign the regular staging launchers so development tests can use them directly.
 flagon_run(COMMAND "${CMAKE_COMMAND}" "-DWINE_ROOT=${_wine_stage}" -P "${CMAKE_CURRENT_LIST_DIR}/SignWine.cmake")
 
 # Determine Wine version from VERSION file (fallback: wine64 --version).
@@ -312,7 +276,6 @@ flagon_prewarm_rosetta_aot(
     "${INSTALL_DIR}/Wine/lib/wine/x86_64-unix/winemac.so"
     "${INSTALL_DIR}/Wine/lib/wine/x86_64-unix/winevulkan.so"
     "${INSTALL_DIR}/Wine/lib/wine/x86_64-unix/winemetal.so"
-    "${_kk_dylib}"
 )
 
 message(STATUS "=== Done! ===")
