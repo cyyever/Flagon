@@ -1,0 +1,66 @@
+Subject: util/disk_cache: release the LRU selection on allocation failure
+
+Treat list/entry/name/path allocation failures consistently as selection failure.
+Release any unlinked entry before unwinding the list, retain ownership of the
+old name if full-path formatting fails, and close the directory on every exit.
+
+--- a/src/util/disk_cache_os.c
++++ b/src/util/disk_cache_os.c
+@@ -274,6 +274,10 @@
+     */
+    unsigned lru_file_count = total_file_count > 10 ? total_file_count / 10 : 1;
+    struct list_head *lru_file_list = malloc(sizeof(struct list_head));
++   if (!lru_file_list) {
++      closedir(dir);
++      return NULL;
++   }
+    list_inithead(lru_file_list);
+ 
+    unsigned processed_files = 0;
+@@ -296,12 +300,18 @@
+             bool new_entry = false;
+             if (processed_files < lru_file_count) {
+                entry = calloc(1, sizeof(struct lru_file));
++               if (!entry)
++                  goto fail;
+                new_entry = true;
+             }
+             processed_files++;
+ 
+             char *tmp = realloc(entry->lru_name, len + 1);
+-            if (tmp) {
++            if (!tmp) {
++               if (new_entry)
++                  free(entry);
++               goto fail;
++            } else {
+                /* Find location to insert new lru item. We want to keep the
+                 * list ordering from most recently used to least recently used.
+                 * This allows us to just evict the head item from the list as
+@@ -343,16 +353,21 @@
+    /* Create the full path for the file list we found */
+    struct lru_file *e;
+    LIST_FOR_EACH_ENTRY(e, lru_file_list, node) {
+-      char *filename = e->lru_name;
+-      if (asprintf(&e->lru_name, "%s/%s", dir_path, filename) < 0)
+-         e->lru_name = NULL;
+-
+-      free(filename);
++      char *filename;
++      if (asprintf(&filename, "%s/%s", dir_path, e->lru_name) < 0)
++         goto fail;
++      free(e->lru_name);
++      e->lru_name = filename;
+    }
+ 
+    closedir(dir);
+ 
+    return lru_file_list;
++
++fail:
++   free_lru_file_list(lru_file_list);
++   closedir(dir);
++   return NULL;
+ }
+ 
+ /* Is entry a regular file, and not having a name with a trailing

@@ -1,0 +1,16 @@
+Subject: util: require the complete file extension to match
+
+Do not treat an empty or truncated extension as the requested extension.
+Keep the existing case-insensitive comparison and require both strings to end.
+
+--- a/src/util/util_env.cpp
++++ b/src/util/util_env.cpp
+@@ -61,7 +61,7 @@
+         return current && *ext && a == *(ext++);
+       });
+ 
+-    return matches ? pos : std::string::npos;
++    return matches && !*ext ? pos : std::string::npos;
+   }
+ 
+ 

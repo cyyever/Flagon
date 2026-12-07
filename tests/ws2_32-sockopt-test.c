@@ -24,6 +24,13 @@
 #include <stdio.h>
 #include <stdint.h>
 
+#ifndef IP_RECVECN
+#define IP_RECVECN IP_ECN
+#endif
+#ifndef IPV6_RECVECN
+#define IPV6_RECVECN IPV6_ECN
+#endif
+
 static int failures = 0;
 
 #define CHECK(cond, fmt, ...) do { \
@@ -60,6 +67,97 @@ static void check_bool_opt(int af, int type, int level, int optname, const char 
           "[%s] getsockopt(len=1) -> val=0x%lx len=%d", name, (unsigned long)out, len);
 
     closesocket(s);
+}
+
+/* TOS/TCLASS and ECN share one host ancillary-data switch, but are independent
+ * Windows options. Disabling either must not stop delivery for the other. */
+static void check_independent_recv_options(int af)
+{
+    SOCKET rx = socket(af, SOCK_DGRAM, IPPROTO_UDP);
+    SOCKET tx = socket(af, SOCK_DGRAM, IPPROTO_UDP);
+    const char *family = af == AF_INET ? "IPv4" : "IPv6";
+    int level = af == AF_INET ? IPPROTO_IP : IPPROTO_IPV6;
+    int recv_traffic = af == AF_INET ? IP_RECVTOS : IPV6_RECVTCLASS;
+    int recv_ecn = af == AF_INET ? IP_RECVECN : IPV6_RECVECN;
+    int traffic_type = af == AF_INET ? IP_TOS : IPV6_TCLASS;
+    int ecn_type = af == AF_INET ? IP_ECN : IPV6_ECN;
+    struct sockaddr_storage address = {0};
+    int address_size = af == AF_INET ? sizeof(struct sockaddr_in) : sizeof(struct sockaddr_in6);
+    GUID guid = WSAID_WSARECVMSG;
+    LPFN_WSARECVMSG recv_message = NULL;
+    DWORD bytes = 0, one = 1, zero = 0, traffic = af == AF_INET ? 0x2a : 0, timeout = 2000;
+    const char payload[] = "independent-tos-ecn";
+    int round;
+
+    CHECK(rx != INVALID_SOCKET && tx != INVALID_SOCKET, "[%s independent] create sockets", family);
+    if (rx == INVALID_SOCKET || tx == INVALID_SOCKET) goto done;
+    if (af == AF_INET) {
+        struct sockaddr_in *v4 = (struct sockaddr_in *)&address;
+        v4->sin_family = AF_INET;
+        v4->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    } else {
+        struct sockaddr_in6 *v6 = (struct sockaddr_in6 *)&address;
+        v6->sin6_family = AF_INET6;
+        ((unsigned char *)&v6->sin6_addr)[15] = 1;
+    }
+    CHECK(bind(rx, (struct sockaddr *)&address, address_size) == 0, "[%s independent] bind", family);
+    CHECK(getsockname(rx, (struct sockaddr *)&address, &address_size) == 0,
+          "[%s independent] getsockname", family);
+    CHECK(setsockopt(rx, SOL_SOCKET, SO_RCVTIMEO, (const char *)&timeout, sizeof(timeout)) == 0,
+          "[%s independent] receive timeout", family);
+    CHECK(WSAIoctl(rx, SIO_GET_EXTENSION_FUNCTION_POINTER, &guid, sizeof(guid),
+                  &recv_message, sizeof(recv_message), &bytes, NULL, NULL) == 0 && recv_message,
+          "[%s independent] WSARecvMsg", family);
+    if (!recv_message) goto done;
+    /* IPV6_TCLASS is ancillary receive data, not a supported Winsock setter. */
+    if (af == AF_INET)
+        CHECK(setsockopt(tx, level, traffic_type, (const char *)&traffic, sizeof(traffic)) == 0,
+              "[%s independent] send traffic class 0x2a", family);
+
+    for (round = 0; round < 3; ++round) {
+        char data[64], control[256] = {0};
+        WSABUF buffer = {sizeof(data), data};
+        WSAMSG message = {0};
+        DWORD received = 0;
+        int got_traffic = -1, got_ecn = -1, result;
+        WSACMSGHDR *header;
+
+        if (round == 0) {
+            CHECK(setsockopt(rx, level, recv_traffic, (const char *)&one, sizeof(one)) == 0,
+                  "[%s independent] enable traffic receipt", family);
+            CHECK(setsockopt(rx, level, recv_ecn, (const char *)&zero, sizeof(zero)) == 0,
+                  "[%s independent] disable ECN without disabling traffic", family);
+        } else if (round == 1) {
+            CHECK(setsockopt(rx, level, recv_ecn, (const char *)&one, sizeof(one)) == 0,
+                  "[%s independent] enable ECN receipt", family);
+            CHECK(setsockopt(rx, level, recv_traffic, (const char *)&zero, sizeof(zero)) == 0,
+                  "[%s independent] disable traffic without disabling ECN", family);
+        } else {
+            CHECK(setsockopt(rx, level, recv_ecn, (const char *)&zero, sizeof(zero)) == 0,
+                  "[%s independent] disable both", family);
+        }
+        CHECK(sendto(tx, payload, sizeof(payload), 0, (struct sockaddr *)&address, address_size) == sizeof(payload),
+              "[%s independent] send round %d", family, round);
+        message.lpBuffers = &buffer;
+        message.dwBufferCount = 1;
+        message.Control.buf = control;
+        message.Control.len = sizeof(control);
+        result = recv_message(rx, &message, &received, NULL, NULL);
+        CHECK(result == 0 && received == sizeof(payload), "[%s independent] receive round %d", family, round);
+        if (result != 0) continue;
+        for (header = WSA_CMSG_FIRSTHDR(&message); header; header = WSA_CMSG_NXTHDR(&message, header)) {
+            if (header->cmsg_level != level) continue;
+            if (header->cmsg_type == traffic_type) memcpy(&got_traffic, WSA_CMSG_DATA(header), sizeof(int));
+            if (header->cmsg_type == ecn_type) memcpy(&got_ecn, WSA_CMSG_DATA(header), sizeof(int));
+        }
+        CHECK(got_traffic == (round == 0 ? (int)traffic : -1),
+              "[%s independent] traffic round %d = %d", family, round, got_traffic);
+        CHECK(got_ecn == (round == 1 ? (int)(traffic & 3) : -1),
+              "[%s independent] ECN round %d = %d", family, round, got_ecn);
+    }
+done:
+    if (rx != INVALID_SOCKET) closesocket(rx);
+    if (tx != INVALID_SOCKET) closesocket(tx);
 }
 
 int main(void)
@@ -248,6 +346,9 @@ int main(void)
         if (rx != INVALID_SOCKET) closesocket(rx);
         if (tx != INVALID_SOCKET) closesocket(tx);
     }
+
+    check_independent_recv_options(AF_INET);
+    check_independent_recv_options(AF_INET6);
 
     WSACleanup();
     printf("RESULT: %s (failures=%d)\n", failures ? "FAIL" : "OK", failures);

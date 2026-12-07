@@ -1,4 +1,4 @@
-// Host-side regression tests for DXVK src/util/ headers.
+// Host-side regression tests for DXVK src/util/ helpers.
 //
 // DXVK upstream has no unit tests and its CI only builds with GCC/MSVC, so
 // several latent bugs only show up under Clang + sanitizers on a weakly
@@ -15,6 +15,7 @@
 #include "util/util_lazy.h"
 #include "util/util_math.h"
 #include "util/util_small_vector.h"
+#include "dxvk-env-matcher.h"
 
 static int g_failures = 0;
 
@@ -34,6 +35,15 @@ static void test_align() {
   CHECK(r == (uint64_t(3) << 32) + 256, "align: 64-bit value keeps high bits with 32-bit alignment");
   CHECK(dxvk::align(uint64_t(5), 256u) == 256, "align: small value");
   CHECK(dxvk::align(uint32_t(257), 256u) == 512, "align: 32-bit value");
+}
+
+static void test_file_extension() {
+  for (const char* name : { "game.exe", "game.EXE", "game.eXe" })
+    CHECK(dxvk::env::matchFileExtension(name, "exe") == 4,
+      "extension: complete case-insensitive match");
+  for (const char* name : { "game", "game.", "game.e", "game.ex", "game.exes", "game.dll" })
+    CHECK(dxvk::env::matchFileExtension(name, "exe") == std::string::npos,
+      name);
 }
 
 // util_lazy.h: double-checked locking on a plain unique_ptr is a data race,
@@ -114,6 +124,7 @@ static void test_small_vector_storage() {
 
 int main() {
   test_align();
+  test_file_extension();
   test_lazy();
   test_lazy_retry();
   test_bitmask<uint32_t>();

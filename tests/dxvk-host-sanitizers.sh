@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 #
 # tests/dxvk-host-sanitizers.sh — build and run host regression tests for DXVK's
-# src/util/ headers under LLVM ASan+UBSan and TSan in C++26, required by
+# src/util/ helpers under LLVM ASan+UBSan and TSan in C++26, required by
 # the cyyever/dxvk fork.
 #
 # DXVK upstream has no unit tests and its CI never uses Clang or sanitizers, so
 # bugs like the racy Lazy<T> can be checked here. The fixes live in the
-# cyyever/dxvk fork that vendor/dxvk pins; see
+# pinned cyyever/dxvk fork and tracked patches/dxvk backports; see
 # tests/dxvk/util_regression.cpp for what each check guards.
 set -euo pipefail
 
@@ -23,9 +23,24 @@ SDK="$(xcrun --show-sdk-path)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/flagon-dxvk-san.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
+# Compile the real platform-independent matcher without the surrounding Win32
+# APIs. Fail explicitly if its source boundaries change.
+python3 - "$DXVK/src/util/util_env.cpp" "$WORK/dxvk-env-matcher.h" <<'PY'
+from pathlib import Path
+import sys
+source = Path(sys.argv[1]).read_text()
+start = "  size_t matchFileExtension("
+end = "  std::string getExeName("
+if source.count(start) != 1 or source.count(end) != 1:
+    raise RuntimeError("DXVK matcher changed; update the extraction boundaries")
+matcher = source[source.index(start):source.index(end)]
+Path(sys.argv[2]).write_text(
+    "#include <numeric>\n#include <string>\nnamespace dxvk::env {\n" + matcher + "}\n")
+PY
+
 SRC="$PROJECT_DIR/tests/dxvk/util_regression.cpp"
 BASE=(-arch arm64 -isysroot "$SDK" -O1 -g -fno-omit-frame-pointer
-      -Wno-deprecated-declarations -I"$DXVK/src" -I"$DXVK/include")
+      -Wno-deprecated-declarations -I"$DXVK/src" -I"$DXVK/include" -I"$WORK")
 
 for std in c++26; do
     "$CXX" "${BASE[@]}" -std="$std" -fsanitize=address,undefined -fno-sanitize-recover=all \

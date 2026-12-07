@@ -2,14 +2,14 @@
 #
 # tests/run-all.sh — Run Flagon's non-interactive automated regression suite.
 #
-# Exercises host unit tests, environment/loadorder contracts, GStreamer
+# Exercises host unit tests, environment/loadorder contracts, FFmpeg and
 # VideoToolbox hardware decode, Vulkan/D3D12, CoreAudio WASAPI, MSync mixed
 # waits, SteamAppId Unix env propagation, foreign-thread VEH fault guard, and
 # macOS BSD socket option normalization.
 #
 # Usage:
 #   tests/run-all.sh
-#   make test
+#   cmake --preset test && cmake --build build/cmake-test --target check
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -122,8 +122,10 @@ run_case "env-contract"           bash "$PROJECT_DIR/tests/env-contract-test.sh"
 run_case "libfuzzer-smoke"        bash "$PROJECT_DIR/tests/fuzz/run-fuzz.sh"
 run_case "mullion-host-sanitizers" bash "$PROJECT_DIR/tests/mullion-host-sanitizers.sh"
 run_case "dxvk-host-sanitizers" bash "$PROJECT_DIR/tests/dxvk-host-sanitizers.sh"
+run_case "mesa-lru-allocation" python3 "$PROJECT_DIR/tests/mesa-lru-allocation-test.py"
 run_case "winemac-host-sanitizers" bash "$PROJECT_DIR/tests/winemac-host-sanitizers.sh"
 run_case "msync-host-sanitizers" bash "$PROJECT_DIR/tests/msync-host-sanitizers.sh"
+run_case "wine-pem-import" python3 "$PROJECT_DIR/tests/wine-pem-import-test.py"
 run_case "dxvk-bug-repro" bash "$PROJECT_DIR/tests/dxvk-bug-repro.sh"
 run_case "dxvk-audit" ruby "$PROJECT_DIR/tests/dxvk/audit/run.rb"
 run_case "kosmickrisp-shader-cache" bash "$PROJECT_DIR/tests/vulkan/shader-cache-test.sh"
@@ -291,7 +293,22 @@ if [ -x "$WINE" ]; then
             echo "PASS: zero winegstreamer.dll load verified"
         }
         run_case "dshow-ffmpeg" run_dshow_ffmpeg
-        run_case "runtime-media-asan" bash -c 'cmake --build "$1/build/cmake" --target flagon-media-tests && ctest --test-dir "$1/build/cmake" -R "flagon_(media|wm_queue)_unit" --output-on-failure' _ "$PROJECT_DIR"
+        run_winedmo_demuxer() {
+            local exe="$TMPDIR_PE/winedmo-demuxer.exe"
+            "$PE_CC64" "${PE_OPT_FLAGS[@]}" -Wall -Wextra -Werror \
+                -isystem "$PROJECT_DIR/vendor/proton-wine/build/include" \
+                -isystem "$PROJECT_DIR/vendor/proton-wine/include" \
+                -o "$exe" "$PROJECT_DIR/tests/media/winedmo-demuxer-test.c"
+            WINEPREFIX="$TMPDIR_PE/prefix" WINEDEBUG=-all \
+                perl -e 'alarm 45; exec @ARGV' "$WINE" "$exe"
+        }
+        run_case "winedmo-demuxer" run_winedmo_demuxer
+        run_runtime_media_asan() {
+            cmake --preset test -S "$PROJECT_DIR" &&
+                cmake --build "$PROJECT_DIR/build/cmake-test" --target flagon-media-tests &&
+                ctest --test-dir "$PROJECT_DIR/build/cmake-test" -R '^flagon_(media|wm_queue)_unit$' --output-on-failure
+        }
+        run_case "runtime-media-asan" run_runtime_media_asan
         run_case "ws2_32-fd-write-rearm" \
             run_pe "ws2_32-fd-write-rearm" "tests/ws2_32-fd-write-rearm-test.c" "-lws2_32" "WINEMSYNC=1"
         run_case "rawinput-active-window" \

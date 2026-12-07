@@ -136,6 +136,8 @@ _flagon_add_test(env_contract "proton;host"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/env-contract-test.sh")
 _flagon_add_test(dxvk_host_sanitizers "dxvk;host"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/dxvk-host-sanitizers.sh")
+_flagon_add_test(mesa_lru_allocation "kosmickrisp;host"
+    COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/mesa-lru-allocation-test.py")
 _flagon_add_test(dxvk_bug_repro "dxvk;host"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/dxvk-bug-repro.sh")
 _flagon_add_test(msync_host_sanitizers "proton;host"
@@ -144,6 +146,8 @@ _flagon_add_test(winemac_host_sanitizers "proton;host"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/winemac-host-sanitizers.sh")
 _flagon_add_test(wine_shm_rpc_abi "proton;host"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/wine-shm-rpc-abi.sh")
+_flagon_add_test(wine_pem_import "proton;host"
+    COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/wine-pem-import-test.py")
 _flagon_add_test(build_codegen_contract "proton;installed"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/build-codegen-contract-test.sh")
 _flagon_add_test(proton_ntdll_sync "proton;installed"
