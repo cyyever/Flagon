@@ -218,7 +218,7 @@ foreach(_sdk_tool widl winebuild winecpp winedump wineg++ winegcc winemaker wmc 
     file(REMOVE "${_wine_stage}/bin/${_sdk_tool}")
 endforeach()
 
-# Create wine64 symlink for Whisky/Flagon compatibility.
+# Create wine64 symlink for Flagon compatibility.
 if(NOT EXISTS "${_wine_stage}/bin/wine64")
     file(CREATE_LINK "wine" "${_wine_stage}/bin/wine64" SYMBOLIC)
 endif()
@@ -337,7 +337,8 @@ file(WRITE "${_version_stage}" "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 # Atomically replace only after the complete Wine tree and its metadata have been assembled.
 file(REMOVE_RECURSE "${INSTALL_DIR}/Wine")
 file(RENAME "${_wine_stage}" "${INSTALL_DIR}/Wine")
-file(RENAME "${_version_stage}" "${INSTALL_DIR}/WhiskyWineVersion.plist")
+file(REMOVE "${INSTALL_DIR}/WhiskyWineVersion.plist")
+file(RENAME "${_version_stage}" "${INSTALL_DIR}/FlagonWineVersion.plist")
 
 flagon_prewarm_rosetta_aot(
     "${INSTALL_DIR}/Wine/lib/wine/x86_64-unix/ntdll.so"

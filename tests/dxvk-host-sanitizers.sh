@@ -20,7 +20,7 @@ else
     CXX="$(xcrun --find clang++)"
 fi
 SDK="$(xcrun --show-sdk-path)"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/whisky-dxvk-san.XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/flagon-dxvk-san.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
 SRC="$PROJECT_DIR/tests/dxvk/util_regression.cpp"

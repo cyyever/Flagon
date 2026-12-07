@@ -2,18 +2,18 @@
 # Reproduce a delayed GUI queue replaying APP_DEACTIVATED after activation.
 # Uses a disposable bottle and briefly switches the desktop focus to Finder.
 # Usage: tests/app-activation-stale-test.sh [all|i686|x86_64]
-# WHISKY_WINE=/absolute/path/to/build/wine selects an uninstalled build.
+# FLAGON_WINE=/absolute/path/to/build/wine selects an uninstalled build.
 # Requires Accessibility and Screen Recording permission; unavailable focus
 # control or an unobserved round trip is an error, never a passing test.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../scripts/lib/common.sh"
 
-WORK=$(mktemp -d /private/tmp/whisky-focus-stale.XXXXXX)
+WORK=$(mktemp -d /private/tmp/flagon-focus-stale.XXXXXX)
 mkdir "$WORK/prefix"
 eval "$(bottle_shellenv "$WORK/prefix")"
 export WINEDEBUG="${WINEDEBUG:--all,+event}"
 export WINEDLLOVERRIDES="winemenubuilder.exe=d"
-COMPILER_DIR=$(whisky_llvm_mingw_dir)
+COMPILER_DIR=$(flagon_llvm_mingw_dir)
 echo "Focus regression results: $WORK (WINEMSYNC=$WINEMSYNC)"
 
 for arch in i686 x86_64; do
@@ -33,9 +33,9 @@ import sys
 import time
 
 work = Path(sys.argv[1])
-wine = os.environ.get("WHISKY_WINE", "wine")
-server = os.environ.get("WHISKY_WINESERVER", "wineserver")
-if "WHISKY_WINE" in os.environ and "WHISKY_WINESERVER" not in os.environ:
+wine = os.environ.get("FLAGON_WINE", "wine")
+server = os.environ.get("FLAGON_WINESERVER", "wineserver")
+if "FLAGON_WINE" in os.environ and "FLAGON_WINESERVER" not in os.environ:
     # build/wine can be a symlink into build/tools/wine; its server is still
     # build/server/wineserver, beside the launcher path supplied by the caller.
     parent = Path(wine).absolute().parent

@@ -292,8 +292,8 @@ static int run_port_churn(const char *self_path, int count)
     char n0[64], n1[64], cmd[1024];
     int i;
 
-    snprintf(n0, sizeof(n0), "Local\\WhiskyMsyncChurn0_%lu", (unsigned long)GetCurrentProcessId());
-    snprintf(n1, sizeof(n1), "Local\\WhiskyMsyncChurn1_%lu", (unsigned long)GetCurrentProcessId());
+    snprintf(n0, sizeof(n0), "Local\\FlagonMsyncChurn0_%lu", (unsigned long)GetCurrentProcessId());
+    snprintf(n1, sizeof(n1), "Local\\FlagonMsyncChurn1_%lu", (unsigned long)GetCurrentProcessId());
     ev[0] = CreateEventA(NULL, TRUE, FALSE, n0);
     ev[1] = CreateEventA(NULL, TRUE, FALSE, n1);
 

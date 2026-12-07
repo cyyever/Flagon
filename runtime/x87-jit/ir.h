@@ -1,5 +1,5 @@
-#ifndef WHISKY_X87_IR_H
-#define WHISKY_X87_IR_H
+#ifndef FLAGON_X87_IR_H
+#define FLAGON_X87_IR_H
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>

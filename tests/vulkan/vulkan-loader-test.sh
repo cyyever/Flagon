@@ -16,7 +16,7 @@
 # Arm 2 is not padding: if it passes, the ICD is being found some other way and
 # arm 1 proves nothing.
 #
-# Does NOT check that Whisky passes HOME -- revert Wine.swift's merge and both
+# Does NOT check that Flagon passes HOME -- revert Wine.swift's merge and both
 # arms still pass. tests/env-contract-test.sh holds the Swift side.
 #
 # Exit code is the number of failed checks.
@@ -25,7 +25,7 @@ set -uo pipefail
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$PROJECT_DIR/tests/lib/bottles.sh"
 
-WHISKY_LIB="$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries/Wine"
+FLAGON_WINE_LIB="$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries/Wine"
 VK_HEADERS="$PROJECT_DIR/vendor/x86-deps/include"
 PROBE_SRC="$PROJECT_DIR/tests/vulkan/vk-instance-ext-test.c"
 PROBE_EXE="$PROJECT_DIR/tests/vulkan/vk-instance-ext-test.exe"
@@ -34,11 +34,11 @@ failures=0
 fail() { echo "FAIL  $*"; failures=$((failures + 1)); }
 pass() { echo "pass  $*"; }
 
-[ -x "$WHISKY_LIB/bin/wine64" ] || { echo "SKIP: no Wine at $WHISKY_LIB (run 'make proton')"; exit 0; }
+[ -x "$FLAGON_WINE_LIB/bin/wine64" ] || { echo "SKIP: no Wine at $FLAGON_WINE_LIB (run 'cmake --build build/cmake --target proton')"; exit 0; }
 command -v i686-w64-mingw32-gcc >/dev/null ||
     { echo "SKIP: mingw-w64 not found (brew install mingw-w64)"; exit 0; }
 [ -f "$VK_HEADERS/vulkan/vulkan.h" ] ||
-    { echo "SKIP: no vulkan headers at $VK_HEADERS (run 'make x86-deps')"; exit 0; }
+    { echo "SKIP: no vulkan headers at $VK_HEADERS (run 'cmake --build build/cmake --target x86-deps')"; exit 0; }
 
 # Any bottle, and one is enough: the search is per-process, keyed on HOME.
 select_bottles "$@"
@@ -51,12 +51,12 @@ if [ ! -f "$PROBE_EXE" ] || [ "$PROBE_SRC" -nt "$PROBE_EXE" ]; then
 fi
 
 # NOT a mirror of Wine.constructWineEnvironment(): only what can change where
-# the loader looks. The rest of Whisky's list cannot affect an ICD search.
+# the loader looks. The rest of Flagon's list cannot affect an ICD search.
 run_probe() {  # $@ = extra `env` assignments
-    ( cd "$WHISKY_LIB/bin" && env -i "$@" \
+    ( cd "$FLAGON_WINE_LIB/bin" && env -i "$@" \
         WINEPREFIX="$BOTTLE" \
         WINEDEBUG=-all \
-        DYLD_FALLBACK_LIBRARY_PATH="$WHISKY_LIB/lib" \
+        DYLD_FALLBACK_LIBRARY_PATH="$FLAGON_WINE_LIB/lib" \
         ./wine64 "$PROBE_EXE" 2>/dev/null )
 }
 

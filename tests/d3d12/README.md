@@ -1,7 +1,7 @@
 # D3D12 on KosmicKrisp
 
 The optional path is vkd3d-proton → winevulkan → KosmicKrisp → Metal.
-Whisky packages win64 `d3d12.dll` and `d3d12core.dll` as Wine builtins. It does
+Flagon packages win64 `d3d12.dll` and `d3d12core.dll` as Wine builtins. It does
 not enable D3D12 in the default build or claim real-game compatibility.
 
 ```sh

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# tests/fuzz/run-fuzz.sh — Build and run Whisky's libFuzzer targets under
+# tests/fuzz/run-fuzz.sh — Build and run Flagon's libFuzzer targets under
 # Homebrew LLVM ASan + UBSan + LSan + nullability + local-bounds.
 #
 # Usage:
@@ -18,7 +18,7 @@ if [ ! -x "$LLVM_CC" ]; then
 fi
 
 SDK="$(xcrun --show-sdk-path)"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/whisky-fuzz.XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/flagon-fuzz.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
 COMMON_FLAGS=(

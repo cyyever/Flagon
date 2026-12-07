@@ -3,7 +3,7 @@
 set -euo pipefail
 project="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 wine_root="${1:-$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries/Wine}"
-work="$(mktemp -d "${TMPDIR:-/private/tmp}/whisky-qpc.XXXXXX")"
+work="$(mktemp -d "${TMPDIR:-/private/tmp}/flagon-qpc.XXXXXX")"
 echo "Artifacts: $work"
 export WINEPREFIX="$work/prefix" WINEDEBUG=-all WINETEST_PLATFORM=wine WINETEST_DEBUG=1
 export WINEDLLOVERRIDES='winemenubuilder.exe=d' WINEMSYNC=1

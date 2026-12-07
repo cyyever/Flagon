@@ -139,7 +139,7 @@ static void cross_process(void)
     PROCESS_INFORMATION process;
     DWORD exit_code;
     LARGE_INTEGER before, after;
-    snprintf(base, sizeof(base), "whisky-qpc-%lu", GetCurrentProcessId());
+    snprintf(base, sizeof(base), "flagon-qpc-%lu", GetCurrentProcessId());
     mapping = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0,
                                 sizeof(*clock), base);
     CHECK(mapping != NULL, "CreateFileMapping failed");

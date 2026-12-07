@@ -20,8 +20,6 @@ endif()
 # Verify x86_64 LLVM 23 static libraries
 if(DEFINED ENV{FLAGON_MULLION_LLVM} AND NOT "$ENV{FLAGON_MULLION_LLVM}" STREQUAL "")
     set(_llvm_prefix "$ENV{FLAGON_MULLION_LLVM}")
-elseif(DEFINED ENV{WHISKY_MULLION_LLVM} AND NOT "$ENV{WHISKY_MULLION_LLVM}" STREQUAL "")
-    set(_llvm_prefix "$ENV{WHISKY_MULLION_LLVM}")
 else()
     set(_llvm_prefix "${LLVM_HOST_DIR}/x86_64-apple-darwin")
 endif()
@@ -64,8 +62,6 @@ set(ENV{PATH} "${_metal_prefix}${LLVM_HOST_BIN}:${BREW_PREFIX}/bin:/usr/bin:/bin
 set(_tests_opt "false")
 if(DEFINED ENV{FLAGON_MULLION_TESTS} AND NOT "$ENV{FLAGON_MULLION_TESTS}" STREQUAL "")
     set(_tests_opt "$ENV{FLAGON_MULLION_TESTS}")
-elseif(DEFINED ENV{WHISKY_MULLION_TESTS} AND NOT "$ENV{WHISKY_MULLION_TESTS}" STREQUAL "")
-    set(_tests_opt "$ENV{WHISKY_MULLION_TESTS}")
 endif()
 
 set(_meson_opts

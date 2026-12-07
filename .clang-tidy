@@ -1,4 +1,4 @@
-# Whisky clang-tidy configuration.
+# Flagon clang-tidy configuration.
 #
 # High-signal, bug-hunting check set for the vendored C/C++ backends (DXVK,
 # DXMT, KosmicKrisp/Mesa) and our own SteamHelper PE shim. The goal is REAL

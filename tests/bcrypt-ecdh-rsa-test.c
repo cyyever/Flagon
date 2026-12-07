@@ -125,7 +125,7 @@ static void test_rsa_raw(void)
     if (st != STATUS_SUCCESS) goto done;
 
     plain[0] = 0x00; /* ensure msg < modulus */
-    memcpy(plain + 1, "Whisky-RSA-BCRYPT_PAD_NONE-test", 31);
+    memcpy(plain + 1, "Flagon-RSA-BCRYPT_PAD_NONE-test", 31);
 
     st = BCryptEncrypt(key, short_in, sizeof(short_in), NULL, NULL, 0, enc, sizeof(enc), &enc_len, BCRYPT_PAD_NONE);
     CHECK(st == (NTSTATUS)STATUS_INVALID_PARAMETER, "[RSA-RAW] Rejects short input (st=0x%08lx)", (unsigned long)st);

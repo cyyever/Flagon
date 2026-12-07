@@ -1,10 +1,10 @@
 # How to contribute
 
-Thanks for your interest! First, make a fork of Whisky, make a new branch for your changes, and get coding!
+Thanks for your interest! First, make a fork of Flagon, make a new branch for your changes, and get coding!
 
 # Build environment
 
-Whisky requires a Swift 6.4 toolchain and uses Swift 6 language mode, targeting macOS 27. The app is validated with Swift 6.4.2 in Xcode 27.2. All external dependencies are handled through the Swift Package Manager. See [`CLAUDE.md`](CLAUDE.md) for the full Proton / DXVK / vkd3d-proton / KosmicKrisp build steps.
+Flagon uses Swift 6 language mode, targeting macOS 27, built via CMake and Command Line Tools `swiftc`. See [`CLAUDE.md`](CLAUDE.md) for the full Proton / Mullion / DXVK / KosmicKrisp build steps.
 
 # Code style
 

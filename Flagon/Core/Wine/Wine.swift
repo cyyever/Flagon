@@ -27,7 +27,7 @@ public class Wine {
     /// installs over `Libraries/Wine`, so every bottle resolves to the same place.
     /// (The `bottle` argument is kept for call-site stability / future per-bottle Wine.)
     public static func binFolder(for _: Bottle?) -> URL {
-        return WhiskyWineInstaller.binFolder
+        return WineInstaller.binFolder
     }
     /// Path to the `wine64` binary for a bottle's selected backend
     public static func wineBinary(for bottle: Bottle?) -> URL {
@@ -144,7 +144,7 @@ public class Wine {
     /// `wineboot --init` automatically skips prefix updates when `.update-timestamp`
     /// is current, and runs them in the background only after a Proton upgrade.
     public static func prewarmBottles(_ bottles: [Bottle]) {
-        guard WhiskyWineInstaller.isWhiskyWineInstalled() else { return }
+        guard WineInstaller.isWineInstalled() else { return }
         let targets = bottles
             .filter { $0.isAvailable && !$0.pinnedPrograms.isEmpty }
             .prefix(2)
@@ -237,7 +237,7 @@ public class Wine {
         process.currentDirectoryURL = directExe
             ? url.deletingLastPathComponent()
             : launcher.deletingLastPathComponent()
-        // As in `runProcess`, merge Whisky's environment with inherited values.
+        // As in `runProcess`, merge Flagon's environment with inherited values.
         let wineEnv = constructWineEnvironment(for: bottle, environment: environment)
         process.environment = ProcessInfo.processInfo.environment
             .filter { !$0.key.hasPrefix("DYLD_") }
@@ -332,7 +332,7 @@ public class Wine {
     private static func constructWineEnvironment(
         for bottle: Bottle, environment: [String: String] = [:]
     ) -> [String: String] {
-        let wineLibPath = WhiskyWineInstaller.libraryFolder
+        let wineLibPath = WineInstaller.libraryFolder
             .appending(path: "Wine").appending(path: "lib").path
         // Only what the launcher alone can know. Runtime defaults (Windows 11,
         // Retina + display DPI, NVAPI/NGX system32 fake DLLs, MULLION_ENABLE_NVEXT,
@@ -368,7 +368,7 @@ public class Wine {
 extension Wine {
     public static let logsFolder = FileManager.default.urls(
         for: .libraryDirectory, in: .userDomainMask
-    )[0].appending(path: "Logs").appending(path: Bundle.whiskyBundleIdentifier)
+    )[0].appending(path: "Logs").appending(path: Bundle.flagonBundleIdentifier)
 
     public static func makeFileHandle() throws -> FileHandle {
         if !FileManager.default.fileExists(atPath: Self.logsFolder.path) {

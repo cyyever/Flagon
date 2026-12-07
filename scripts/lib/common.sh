@@ -8,10 +8,8 @@ PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 INSTALL_DIR="$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries"
 X86_DEPS="$PROJECT_DIR/vendor/x86-deps"
 
-WHISKY_X86_64_ARCH_FLAGS="-march=x86-64-v3 -mprefer-vector-width=128"
-WHISKY_I386_ARCH_FLAGS="-march=haswell -mprefer-vector-width=128 -mfpmath=sse"
-WHISKY_MACOS_DEPLOYMENT_TARGET="27.0"
-export MACOSX_DEPLOYMENT_TARGET="$WHISKY_MACOS_DEPLOYMENT_TARGET"
+FLAGON_MACOS_DEPLOYMENT_TARGET="27.0"
+export MACOSX_DEPLOYMENT_TARGET="$FLAGON_MACOS_DEPLOYMENT_TARGET"
 
 if [ -z "${DEVELOPER_DIR:-}" ]; then
     if [ -d /Library/Developer/CommandLineTools ]; then
@@ -47,7 +45,7 @@ require_tools() {
     done
 }
 
-whisky_llvm_mingw_dir() {
+flagon_llvm_mingw_dir() {
     local prefix="$PROJECT_DIR/vendor/llvm23"
     if [ ! -f "$prefix/.mingw-built" ] || [ ! -x "$prefix/bin/x86_64-w64-mingw32-clang" ] || [ ! -x "$prefix/bin/i686-w64-mingw32-clang" ]; then
         echo "ERROR: pure LLVM 23 Windows PE toolchain not built at $prefix." >&2

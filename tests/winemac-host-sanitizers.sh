@@ -4,10 +4,10 @@
 set -euo pipefail
 export SDKROOT="${SDKROOT:-$(xcrun --show-sdk-path 2>/dev/null || echo /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk)}"
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SOURCE="${WHISKY_WINEMAC_SOURCE:-$PROJECT_DIR/vendor/proton-wine/dlls/winemac.drv}"
+SOURCE="${FLAGON_WINEMAC_SOURCE:-$PROJECT_DIR/vendor/proton-wine/dlls/winemac.drv}"
 CC="${CC:-$PROJECT_DIR/vendor/llvm23/bin/clang}"
 CXX="${CXX:-$PROJECT_DIR/vendor/llvm23/bin/clang++}"
-WORK=$(mktemp -d /private/tmp/whisky-winemac-san.XXXXXX)
+WORK=$(mktemp -d /private/tmp/flagon-winemac-san.XXXXXX)
 echo "Winemac sanitizer results: $WORK"
 python3 "$PROJECT_DIR/tests/winemac/extract.py" "$SOURCE" "$WORK"
 # The SDK's official inline OSAtomic implementation makes legacy atomic

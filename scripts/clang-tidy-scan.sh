@@ -4,14 +4,14 @@
 #
 # Runs the repo's curated clang-tidy check set (see .clang-tidy at the root)
 # against one vendored backend. For dxvk/mesa it uses the compile_commands.json
-# emitted by meson; for wine it directly scans Whisky's patched C23 Unixlib and
+# emitted by meson; for wine it directly scans Flagon's patched C23 Unixlib and
 # arm64 wineserver sources without needing bear. Writes a teed report to the
 # scratch dir. Analysis only: never builds, never applies fixes.
 #
 # Backends:
 #   dxvk        vendor/dxvk/build.w64    — D3D9/D3D11, C++, mingw cross (UPSTREAM)
 #   mesa        vendor/mesa/build-x86_64 — KosmicKrisp Vulkan driver, C (UPSTREAM)
-#   wine        vendor/proton-wine       — Whisky-patched Wine Unixlib & arm64 wineserver (C23)
+#   wine        vendor/proton-wine       — Flagon-patched Wine Unixlib & arm64 wineserver (C23)
 
 set -euo pipefail
 
@@ -27,7 +27,7 @@ backend="${1:-}"
 regex="${2:-}"
 
 # Report sink: session scratchpad if the harness provided one, else repo scratch.
-SCRATCH="${WHISKY_SCRATCH:-$PROJECT_DIR/scratchpad}"
+SCRATCH="${FLAGON_SCRATCH:-$PROJECT_DIR/scratchpad}"
 mkdir -p "$SCRATCH"
 report="$SCRATCH/clang-tidy-${backend}.txt"
 
@@ -168,7 +168,7 @@ case "$backend" in
             case "$wf" in
                 vendor/proton-wine/server/*)
                     clang-tidy --quiet "$wf" -- \
-                        -target arm64-apple-macos"$WHISKY_MACOS_DEPLOYMENT_TARGET" \
+                        -target arm64-apple-macos"$FLAGON_MACOS_DEPLOYMENT_TARGET" \
                         -isysroot "$sdk" -std=gnu23 -D__WINESRC__ -DWINE_UNIX_LIB \
                         -DBINDIR='"/usr/local/bin"' -DDATADIR='"/usr/local/share"' \
                         -I"$wine_build/server" -Ivendor/proton-wine/server \
@@ -177,7 +177,7 @@ case "$backend" in
                     ;;
                 vendor/proton-wine/dlls/ntdll/unix/*)
                     clang-tidy --quiet "$wf" -- \
-                        -target x86_64-apple-macos"$WHISKY_MACOS_DEPLOYMENT_TARGET" \
+                        -target x86_64-apple-macos"$FLAGON_MACOS_DEPLOYMENT_TARGET" \
                         -isysroot "$sdk" -std=gnu23 -D__WINESRC__ -DWINE_UNIX_LIB \
                         -D_NTSYSTEM_ -D_ACRTIMP= -DWINBASEAPI= \
                         -I"$wine_build/dlls/ntdll" -Ivendor/proton-wine/dlls/ntdll \
@@ -188,7 +188,7 @@ case "$backend" in
                     wdir="$(dirname "$wf")"
                     wrel="${wdir#vendor/proton-wine/}"
                     clang-tidy --quiet "$wf" -- \
-                        -target x86_64-apple-macos"$WHISKY_MACOS_DEPLOYMENT_TARGET" \
+                        -target x86_64-apple-macos"$FLAGON_MACOS_DEPLOYMENT_TARGET" \
                         -isysroot "$sdk" -std=gnu23 -D__WINESRC__ -DWINE_UNIX_LIB \
                         -I"$wine_build/$wrel" -I"$wdir" \
                         -I"$wine_build/include" -Ivendor/proton-wine/include \

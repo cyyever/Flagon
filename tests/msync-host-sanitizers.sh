@@ -2,7 +2,7 @@
 set -euo pipefail
 export SDKROOT="${SDKROOT:-$(xcrun --show-sdk-path 2>/dev/null || echo /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk)}"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-WORK=$(mktemp -d /private/tmp/whisky-msync-san.XXXXXX)
+WORK=$(mktemp -d /private/tmp/flagon-msync-san.XXXXXX)
 echo "MSync host results: $WORK"
 python3 - "$ROOT" "$WORK" <<'PY'
 from pathlib import Path

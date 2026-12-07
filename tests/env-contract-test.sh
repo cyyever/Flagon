@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# env-contract-test — three contracts: every variable Whisky sets is read by
+# env-contract-test — three contracts: every variable Flagon sets is read by
 # something we ship, every process it spawns gets the host environment merged in
 # rather than replaced, and the constants it stopped setting are still defaults
 # in the Wine code that reads them.
@@ -18,17 +18,17 @@
 # never happens. This is the only place it shows up.
 #
 # Run: tests/env-contract-test.sh      # exit 0 = every variable has a reader
-# Set WHISKY_WINE_SOURCE to reuse a source tree outside this checkout.
+# Set FLAGON_WINE_SOURCE to reuse a source tree outside this checkout.
 set -uo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-WINE_SRC="${WHISKY_WINE_SOURCE:-$PROJECT_DIR/vendor/proton-wine}"
+WINE_SRC="${FLAGON_WINE_SOURCE:-$PROJECT_DIR/vendor/proton-wine}"
 SWIFT="$PROJECT_DIR/Flagon/Core/Wine/Wine.swift"
 
 [ -f "$SWIFT" ]     || { echo "ERROR: $SWIFT missing" >&2; exit 1; }
-[ -d "$WINE_SRC" ]  || { echo "ERROR: proton-wine tree missing; run 'make proton' first" >&2; exit 1; }
+[ -d "$WINE_SRC" ]  || { echo "ERROR: proton-wine tree missing; run 'cmake --build build/cmake --target proton' first" >&2; exit 1; }
 
-# Variables Whisky puts in a bottle's environment, as "NAME": "VALUE" literals.
+# Variables Flagon puts in a bottle's environment, as "NAME": "VALUE" literals.
 vars=$(grep -oE '"(WINE|PROTON|ROSETTA|SDL|DXVK|VKD3D|GST|MVK|MTL)[A-Z0-9_]*"[[:space:]]*:' "$SWIFT" |
        tr -d '":' | sort -u)
 

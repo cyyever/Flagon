@@ -21,7 +21,7 @@ import Foundation
 import Synchronization
 import os.log
 
-/// A PC gaming storefront whose official installer Whisky can fetch and run into
+/// A PC gaming storefront whose official installer Flagon can fetch and run into
 /// a bottle, so the user does not have to hunt down the right `Setup.exe`.
 ///
 /// Only **Steam** is a validated path on this stack (the whole fork is built
@@ -399,7 +399,7 @@ public enum WineMonoInstaller {
     private static func cachedMSI(
         onStatus: (@Sendable (String, Double?) -> Void)? = nil
     ) async throws -> URL {
-        let cacheDir = WhiskyWineInstaller.libraryFolder.appending(path: "Cache", directoryHint: .isDirectory)
+        let cacheDir = WineInstaller.libraryFolder.appending(path: "Cache", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
         let dest = cacheDir.appending(path: filename)
 

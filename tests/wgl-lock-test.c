@@ -57,7 +57,7 @@ int main(int argc, char **argv)
     setvbuf(stdout, NULL, _IONBF, 0);
     wc.lpfnWndProc = DefWindowProcA;
     wc.hInstance = GetModuleHandleA(NULL);
-    wc.lpszClassName = "WhiskyWglLockTest";
+    wc.lpszClassName = "FlagonWglLockTest";
     if (!RegisterClassA(&wc)) return 2;
     window = CreateWindowA(wc.lpszClassName, "WGL lock test", WS_OVERLAPPEDWINDOW,
                            0, 0, 64, 64, NULL, NULL, wc.hInstance, NULL);

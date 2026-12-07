@@ -26,7 +26,7 @@ SDK="$(xcrun --show-sdk-path)"
 CC="$PROJECT_DIR/vendor/llvm23/bin/clang"
 [ -x "$CC" ] || CC="$(xcrun --find clang)"
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/whisky-kk-cache-test.XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/flagon-kk-cache-test.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
 echo "=== 1. Compile native x86_64 vk_triangle probe ==="

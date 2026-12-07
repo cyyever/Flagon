@@ -23,7 +23,7 @@ import Foundation
 /// Galaxy is single-instance, and it decides whether another instance is running
 /// from lock files under `ProgramData`, not from anything the OS tracks. Under
 /// Wine those files routinely outlive the process — a wineserver kill, a crash,
-/// or quitting Whisky leaves them behind — after which every subsequent launch
+/// or quitting Flagon leaves them behind — after which every subsequent launch
 /// takes the "already running" path, tries to raise a window that no longer
 /// exists, and quits:
 ///

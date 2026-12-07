@@ -208,8 +208,8 @@ struct PinView: View {
         .scaleEffect((!isLaunching && !isRunning && isHovered) || isDropTargeted ? 1.01 : 1.0)
         .animation(.easeOut(duration: 0.16), value: isHovered)
         .animation(.easeOut(duration: 0.16), value: isDropTargeted)
-        .animation(.whiskyDefault, value: isLaunching)
-        .animation(.whiskyDefault, value: isRunning)
+        .animation(.flagonDefault, value: isLaunching)
+        .animation(.flagonDefault, value: isRunning)
         .onHover { hovering in
             isHovered = hovering
         }

@@ -25,8 +25,8 @@
  * VirtualProtect/FlushInstructionCache happen once, outside the hot path.
  * Tests: bash tests/rosetta-x87/run-jit.sh [SSFIV.exe] [bottle]
  */
-#ifndef WHISKY_X87_JIT_H
-#define WHISKY_X87_JIT_H
+#ifndef FLAGON_X87_JIT_H
+#define FLAGON_X87_JIT_H
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>

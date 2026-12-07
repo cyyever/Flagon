@@ -25,9 +25,9 @@ extension Steam {
     /// Substrings unique to Steam's Wine-side process tree — the client `steam.exe`,
     /// its CEF host `steamwebhelper` / `cef.win64` / `cef.win32` subprocesses, and
     /// the background `steamservice` / `steamerrorreporter`. Matched against each
-    /// process's argv (see `matchingPIDs`); none appears in the Whisky launcher's own
+    /// process's argv (see `matchingPIDs`); none appears in the Flagon launcher's own
     /// argv, and a reap only runs before starting a new Steam, so it can neither kill
-    /// Whisky itself nor a launch in flight.
+    /// Flagon itself nor a launch in flight.
     private static let steamProcessPatterns =
         ["steam.exe", "steamwebhelper", "cef.win64", "cef.win32", "steamservice", "steamerrorreporter"]
 

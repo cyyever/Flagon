@@ -60,7 +60,7 @@ representative at an online or offline event.
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported to the maintainers by opening an issue on the
-[project repository](https://github.com/cyyever/Whisky/issues).
+[project repository](https://github.com/cyyever/Flagon/issues).
 
 All complaints will be reviewed and investigated promptly and fairly.
 

@@ -70,7 +70,7 @@ int main(void)
 
     wc.lpfnWndProc = wnd_proc;
     wc.hInstance = GetModuleHandleW(NULL);
-    wc.lpszClassName = L"WhiskyRawInputActiveTest";
+    wc.lpszClassName = L"FlagonRawInputActiveTest";
     CHECK(RegisterClassW(&wc) != 0, "RegisterClassW");
 
     hwnd = CreateWindowExW(0, wc.lpszClassName, L"RawInputActiveTest",

@@ -14,7 +14,7 @@ off the GameController framework fixes input end-to-end:
 SDL_JOYSTICK_MFI=0
 ```
 
-Whisky sets this in both `constructWineEnvironment` and
+Flagon sets this in both `constructWineEnvironment` and
 `constructWineServerEnvironment` (winedevice.exe, which hosts winebus.sys,
 inherits its unix env from wineserver). With it, SDL's HIDAPI driver reads
 the Bluetooth HID reports directly (name shows as "Xbox One S Controller",

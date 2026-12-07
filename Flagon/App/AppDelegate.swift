@@ -26,7 +26,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Test if automatic window tabbing is enabled
         // as it is disabled when ContentView appears
         if NSWindow.allowsAutomaticWindowTabbing, let url = urls.first {
-            // Reopen the file after Whisky has been opened
+            // Reopen the file after Flagon has been opened
             // so that the `onOpenURL` handler is actually called
             NSWorkspace.shared.open(url)
         }
@@ -44,7 +44,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_: Notification) {
         if UserDefaults.standard.bool(forKey: "killOnTerminate") {
-            WhiskyApp.killBottles()
+            FlagonApp.killBottles()
         }
     }
 

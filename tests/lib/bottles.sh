@@ -11,9 +11,8 @@
 # exited 0 (SKIP) — a machine with no bottles is not a failing machine, and an
 # audit that fails there is an audit people learn to ignore.
 #
-# The container id lives here rather than in each script: it moved once already
-# (the bundle identifier is inherited from upstream Whisky), and a stale copy
-# makes a script silently pass by finding nothing to check.
+# The container id lives here rather than in each script so a stale copy cannot
+# make a script silently pass by finding nothing to check.
 
 BOTTLES_DIR="${BOTTLES_DIR:-$HOME/Library/Containers/dev.cyyever.Flagon/Bottles}"
 

@@ -78,7 +78,7 @@ int main(int argc, char **argv)
         }
 
         CATapDescription *desc = [[CATapDescription alloc] initStereoMixdownOfProcesses:@[@(proc_obj)]];
-        desc.name = @"WhiskyAcousticTestTap";
+        desc.name = @"FlagonAcousticTestTap";
         desc.privateTap = YES;
         desc.muteBehavior = CATapMutedWhenTapped;
 
@@ -90,9 +90,9 @@ int main(int argc, char **argv)
         }
 
         NSString *tap_uid = desc.UUID.UUIDString;
-        NSString *agg_uid = [NSString stringWithFormat:@"com.whisky.test.tap.%d.%u", getpid(), arc4random()];
+        NSString *agg_uid = [NSString stringWithFormat:@"dev.cyyever.flagon.test.tap.%d.%u", getpid(), arc4random()];
         NSDictionary *agg_desc = @{
-            @kAudioAggregateDeviceNameKey: @"WhiskyAcousticTestAgg",
+            @kAudioAggregateDeviceNameKey: @"FlagonAcousticTestAgg",
             @kAudioAggregateDeviceUIDKey: agg_uid,
             @kAudioAggregateDeviceIsPrivateKey: @YES,
             @kAudioAggregateDeviceTapListKey: @[

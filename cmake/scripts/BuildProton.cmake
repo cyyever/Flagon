@@ -104,7 +104,7 @@ set(_unix_cflags      "${WINE_UNIX_OPT_FLAGS} -fno-omit-frame-pointer -ftrivial-
 set(_i386_pe_cflags   "${WINE_PE_OPT_FLAGS} -ftrivial-auto-var-init=zero ${I386_ARCH_FLAGS}")
 set(_x86_64_pe_cflags "${WINE_PE_OPT_FLAGS} -ftrivial-auto-var-init=zero ${X86_64_ARCH_FLAGS}")
 set(_flags_sig        "bt=${BUILD_TYPE}|tc=clang23+llvm-mingw23|unix=${_unix_cflags}|i386=${_i386_pe_cflags}|x86_64=${_x86_64_pe_cflags}")
-set(_flags_stamp      "${_build_dir}/.whisky-cflags")
+set(_flags_stamp      "${_build_dir}/.flagon-cflags")
 
 if(EXISTS "${_build_dir}/Makefile")
     set(_cur_sig "")
@@ -144,12 +144,10 @@ set(_clean_env_prefix /usr/bin/env -i
     "TMPDIR=${_tmpdir}"
     "PATH=${_clean_path}"
     "FLAGON_CCACHE=${_ccache_val}"
-    "WHISKY_CCACHE=${_ccache_val}"
 )
 set(_install_env_prefix /usr/bin/env
     "PATH=${_clean_path}"
     "FLAGON_CCACHE=${_ccache_val}"
-    "WHISKY_CCACHE=${_ccache_val}"
 )
 if(FLAGON_IS_MACOS)
     set(_clean_env_prefix /usr/bin/arch -x86_64 ${_clean_env_prefix}
@@ -360,7 +358,7 @@ message(STATUS "=== Installing to ${INSTALL_DIR} ===")
 file(MAKE_DIRECTORY "${INSTALL_DIR}")
 set(_tmp_install   "${BUILD_ROOT_DIR}/.proton-tmpinstall")
 set(_wine_stage    "${INSTALL_DIR}/.Wine-stage")
-set(_version_stage "${INSTALL_DIR}/.WhiskyWineVersion.plist.stage")
+set(_version_stage "${INSTALL_DIR}/.FlagonWineVersion.plist.stage")
 file(REMOVE_RECURSE "${_tmp_install}" "${_wine_stage}" "${_version_stage}")
 file(MAKE_DIRECTORY "${_tmp_install}" "${_wine_stage}")
 

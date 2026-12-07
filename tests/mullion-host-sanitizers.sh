@@ -20,7 +20,7 @@ else
 fi
 
 SDK="$(xcrun --show-sdk-path)"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/whisky-mullion-san.XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/flagon-mullion-san.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
 ASAN_OPTS="detect_leaks=${HAS_LLVM}:detect_stack_use_after_return=1:strict_string_checks=1:check_initialization_order=1:strict_init_order=1:halt_on_error=1:exitcode=77"

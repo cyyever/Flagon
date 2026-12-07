@@ -18,21 +18,21 @@
 
 import Foundation
 
-public class WhiskyWineInstaller {
-    /// The Whisky application folder
+public class WineInstaller {
+    /// The Flagon application folder
     public static let applicationFolder = FileManager.default.urls(
         for: .applicationSupportDirectory, in: .userDomainMask
-    )[0].appending(path: Bundle.whiskyBundleIdentifier)
+    )[0].appending(path: Bundle.flagonBundleIdentifier)
 
-    /// The folder of all the libfrary files
+    /// The folder of all the library files
     public static let libraryFolder = applicationFolder.appending(path: "Libraries")
 
     /// URL to the installed `wine` `bin` directory
     public static let binFolder: URL = libraryFolder.appending(path: "Wine").appending(path: "bin")
 
-    public static func isWhiskyWineInstalled() -> Bool {
+    public static func isWineInstalled() -> Bool {
         migrateLegacyLibrariesIfNeeded()
-        return whiskyWineVersion() != nil
+        return wineVersion() != nil
     }
 
     public static func migrateLegacyLibrariesIfNeeded() {
@@ -48,19 +48,14 @@ public class WhiskyWineInstaller {
         try? fm.moveItem(at: legacyLibraries, to: libraryFolder)
     }
 
-    public static func whiskyWineVersion() -> SemanticVersion? {
+    public static func wineVersion() -> SemanticVersion? {
         return installedInfo()?.version
     }
 
-    /// Digests of `patches/proton-wine/*.patch`, stamped into the Wine install by
-    /// build-proton-x86.sh and into the app by `make install-app`. A version
-    /// number cannot do this: the whole series can change while Wine stays
-    /// 11.0.0, and the app now depends on defaults those patches carry. Computed
-    /// on both sides, so neither can go stale.
+    /// Commit digest of `vendor/proton-wine`, stamped into the Wine install by
+    /// `StageProton.cmake` and into the app by `install-app`.
     public static func patchSeriesMismatch() -> PatchSeriesSkew? {
-        let expected =
-            (Bundle.main.object(forInfoDictionaryKey: "FlagonWinePatchDigest") as? String)
-            ?? (Bundle.main.object(forInfoDictionaryKey: "WhiskyWinePatchDigest") as? String)
+        let expected = Bundle.main.object(forInfoDictionaryKey: "FlagonWinePatchDigest") as? String
         guard let expected, !expected.isEmpty else { return nil }
         let installed = installedInfo()?.patchSeriesDigest ?? ""
         return installed == expected ? nil : PatchSeriesSkew(installed: installed, expected: expected)
@@ -70,20 +65,19 @@ public class WhiskyWineInstaller {
     /// flow's job, so it is not reported here: otherwise every pre-install
     /// launch would raise a warning about a Wine that was never built.
     public static func installedPatchSeriesSkew() -> PatchSeriesSkew? {
-        guard isWhiskyWineInstalled() else { return nil }
+        guard isWineInstalled() else { return nil }
         return patchSeriesMismatch()
     }
 
-    private static func installedInfo() -> WhiskyWineVersion? {
+    private static func installedInfo() -> WineVersion? {
         do {
-            let versionPlist =
-                libraryFolder
-                .appending(path: "WhiskyWineVersion")
-                .appendingPathExtension("plist")
+            let primary = libraryFolder.appending(path: "FlagonWineVersion.plist")
+            let legacy = libraryFolder.appending(path: "WhiskyWineVersion.plist")
+            let versionPlist = FileManager.default.fileExists(atPath: primary.path) ? primary : legacy
 
             let decoder = PropertyListDecoder()
             let data = try Data(contentsOf: versionPlist)
-            return try decoder.decode(WhiskyWineVersion.self, from: data)
+            return try decoder.decode(WineVersion.self, from: data)
         } catch {
             print(error)
             return nil
@@ -91,7 +85,7 @@ public class WhiskyWineInstaller {
     }
 }
 
-public struct WhiskyWineVersion: Codable {
+public struct WineVersion: Codable {
     public var version = SemanticVersion(1, 0, 0)
     /// "" for a Wine installed before the stamp existed — itself a mismatch.
     public var patchSeriesDigest: String = ""

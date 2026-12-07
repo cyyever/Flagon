@@ -444,7 +444,7 @@ int main(int argc, char **argv)
     WNDCLASSW wc = {};
     wc.lpfnWndProc   = wnd_proc;
     wc.hInstance     = hinst;
-    wc.lpszClassName = L"WhiskyVkDpiSwapchainTest";
+    wc.lpszClassName = L"FlagonVkDpiSwapchainTest";
     if (!RegisterClassW(&wc)) {
         fprintf(stderr, "FAIL: RegisterClassW failed (err=%lu)\n", GetLastError());
         return 1;

@@ -22,7 +22,7 @@ import os.log
 /// Removing the on-disk state a killed client left behind.
 ///
 /// Several game clients decide "am I already running?" from files rather than
-/// from anything the OS tracks, so a run that ended in a SIGKILL — Whisky's own
+/// from anything the OS tracks, so a run that ended in a SIGKILL — Flagon's own
 /// reaping, a crash, a wineserver death — leaves them convinced an instance is
 /// still live. The failure is quiet and intermittent: the client either exits 0
 /// with nothing on screen (GOG Galaxy) or comes up with no UI at all (Steam's

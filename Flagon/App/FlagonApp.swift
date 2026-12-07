@@ -19,7 +19,7 @@
 import SwiftUI
 
 @main
-struct WhiskyApp: App {
+struct FlagonApp: App {
     @State private var showSetup: Bool = false
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @Environment(\.openURL) var openURL

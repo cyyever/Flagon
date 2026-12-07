@@ -86,8 +86,8 @@ struct ProgramView: View {
         .toolbarBackground(.hidden, for: .windowToolbar)
         .navigationTitle(program.name)
         .formStyle(.grouped)
-        .animation(.whiskyDefault, value: configSectionExpanded)
-        .animation(.whiskyDefault, value: envArgsSectionExpanded)
+        .animation(.flagonDefault, value: configSectionExpanded)
+        .animation(.flagonDefault, value: envArgsSectionExpanded)
         .task {
             if let fetchedImage = program.peFile?.bestIcon() { self.cachedIconImage = Image(nsImage: fetchedImage) }
         }

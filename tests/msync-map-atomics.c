@@ -6,7 +6,7 @@
 
 int main(void)
 {
-    char name[] = "/private/tmp/whisky-msync-map.XXXXXX";
+    char name[] = "/private/tmp/flagon-msync-map.XXXXXX";
     int fd = mkstemp(name);
     assert(fd >= 0);
     unlink(name);

@@ -118,7 +118,7 @@ function(_write_pe_wrapper name bin triple mode)
     endif()
     set(_script "#!/bin/sh
 CCACHE_BIN=\"\"
-if [ \"\${FLAGON_CCACHE:-\${WHISKY_CCACHE:-1}}\" != \"0\" ] && [ -z \"\${CCACHE_DISABLE:-}\" ]; then
+if [ \"\${FLAGON_CCACHE:-1}\" != \"0\" ] && [ -z \"\${CCACHE_DISABLE:-}\" ]; then
     CCACHE_BIN=\"\$(command -v ccache 2>/dev/null || true)\"
 fi
 set -- \\

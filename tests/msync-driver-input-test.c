@@ -81,7 +81,7 @@ static void test_qs_driver_after_msgwait(void)
 
     wc.lpfnWndProc = driver_wnd_proc;
     wc.hInstance = GetModuleHandleW(NULL);
-    wc.lpszClassName = L"WhiskyMsyncDriverTest";
+    wc.lpszClassName = L"FlagonMsyncDriverTest";
     CHECK(RegisterClassW(&wc) != 0, "RegisterClassW");
 
     hwnd = CreateWindowExW(0, wc.lpszClassName, L"MsyncDriverTest",

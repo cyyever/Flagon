@@ -55,16 +55,12 @@ extension FileHandle {
         // bottles, it just carries different code. Stamped by `make install-app`;
         // absent for a bundle installed some other way, which is itself the answer
         // to "where did this app come from?".
-        let buildSHA =
-            (Bundle.main.infoDictionary?["FlagonBuildSHA"] as? String)
-            ?? (Bundle.main.infoDictionary?["WhiskyBuildSHA"] as? String)
-        let buildDate =
-            (Bundle.main.infoDictionary?["FlagonBuildDate"] as? String)
-            ?? (Bundle.main.infoDictionary?["WhiskyBuildDate"] as? String)
+        let buildSHA = Bundle.main.infoDictionary?["FlagonBuildSHA"] as? String
+        let buildDate = Bundle.main.infoDictionary?["FlagonBuildDate"] as? String
         if let sha = buildSHA {
             header += "Flagon Build: \(sha) built \(buildDate ?? "?")\n"
         } else {
-            header += "Flagon Build: unstamped (not installed by `make install-app`)\n"
+            header += "Flagon Build: unstamped (not installed by `install-app`)\n"
         }
         header += "Date: \(ISO8601DateFormatter().string(from: Date.now))\n"
         header +=
@@ -91,10 +87,10 @@ extension FileHandle {
         header += "Bottle Name: \(bottle.settings.name)\n"
         header += "Bottle URL: \(bottle.url.path)\n\n"
 
-        if let version = WhiskyWineInstaller.whiskyWineVersion() {
-            header += "WhiskyWine Version: \(version.major).\(version.minor).\(version.patch)\n"
+        if let version = WineInstaller.wineVersion() {
+            header += "Flagon Wine Version: \(version.major).\(version.minor).\(version.patch)\n"
         }
-        if let skew = WhiskyWineInstaller.patchSeriesMismatch() {
+        if let skew = WineInstaller.patchSeriesMismatch() {
             let installed = skew.installedDescription
             header += "*** PATCH SERIES MISMATCH: Wine \(installed), app expects \(skew.expected)\n"
             header += "*** Run 'make proton'. Defaults that moved into Wine may be absent.\n"

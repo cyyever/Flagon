@@ -81,7 +81,7 @@ struct ContentView: View {
                             }
                             addProgramCard
                         }
-                        .animation(.whiskyDefault, value: pendingInstall?.title)
+                        .animation(.flagonDefault, value: pendingInstall?.title)
 
                         ForEach(groupedBottles) { bottle in
                             SharedAppGroupView(bottle: bottle, gridLayout: gridLayout, path: $path)
@@ -147,7 +147,7 @@ struct ContentView: View {
         }
         .task {
             bottleVM.loadBottles()
-            if !WhiskyWineInstaller.isWhiskyWineInstalled() {
+            if !WineInstaller.isWineInstalled() {
                 showSetup = true
             } else {
                 let bottles = bottleVM.bottles
@@ -155,7 +155,7 @@ struct ContentView: View {
                     Wine.prewarmBottles(bottles)
                 }
             }
-            patchSkew = WhiskyWineInstaller.installedPatchSeriesSkew()
+            patchSkew = WineInstaller.installedPatchSeriesSkew()
             while !Task.isCancelled {
                 let bottles = bottleVM.bottles
                 let snapshot = await Task.detached(priority: .utility) {
@@ -168,7 +168,7 @@ struct ContentView: View {
             }
         }
         .onChange(of: showSetup) {
-            patchSkew = WhiskyWineInstaller.installedPatchSeriesSkew()
+            patchSkew = WineInstaller.installedPatchSeriesSkew()
         }
     }
 

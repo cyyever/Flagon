@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# tests/run-all.sh — Run Whisky's non-interactive automated regression suite.
+# tests/run-all.sh — Run Flagon's non-interactive automated regression suite.
 #
 # Exercises host unit tests, environment/loadorder contracts, GStreamer
 # VideoToolbox hardware decode, Vulkan/D3D12, CoreAudio WASAPI, MSync mixed
@@ -13,7 +13,7 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-WINE_PREFIX_BIN="${WHISKY_WINE_BIN:-$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries/Wine/bin}"
+WINE_PREFIX_BIN="${FLAGON_WINE_BIN:-$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries/Wine/bin}"
 WINE_ROOT="$(cd "$WINE_PREFIX_BIN/.." 2>/dev/null && pwd || echo "")"
 WINE="$WINE_PREFIX_BIN/wine64"
 WS="${WINESERVER:-$WINE_PREFIX_BIN/wineserver}"
@@ -52,7 +52,7 @@ elif command -v i686-w64-mingw32-gcc >/dev/null 2>&1; then
     PE_CC32="$(command -v i686-w64-mingw32-gcc)"
 fi
 if [ -d "$PROJECT_DIR/vendor/proton-wine/build/include" ] && [ -x "$WINE" ]; then
-    TMPDIR_SAN="$(mktemp -d /tmp/whisky-reg-san.XXXXXX)"
+    TMPDIR_SAN="$(mktemp -d /tmp/flagon-reg-san.XXXXXX)"
     SDK="$(xcrun --show-sdk-path)"
     LSAN_FLAG=0
     if [ -x "$PROJECT_DIR/vendor/llvm23/bin/clang" ]; then
@@ -127,10 +127,10 @@ run_case "msync-host-sanitizers" bash "$PROJECT_DIR/tests/msync-host-sanitizers.
 run_case "dxvk-bug-repro" bash "$PROJECT_DIR/tests/dxvk-bug-repro.sh"
 run_case "dxvk-audit" ruby "$PROJECT_DIR/tests/dxvk/audit/run.rb"
 run_case "kosmickrisp-shader-cache" bash "$PROJECT_DIR/tests/vulkan/shader-cache-test.sh"
-if [ "${WHISKY_SLOW_TESTS:-0}" = "1" ]; then
+if [ "${FLAGON_SLOW_TESTS:-0}" = "1" ]; then
     run_case "vulkan-strip-cull"  bash "$PROJECT_DIR/tests/vulkan/strip-cull-test.sh"
 else
-    echo "SKIP: vulkan-strip-cull (multi-minute GPU stress; set WHISKY_SLOW_TESTS=1 to include)"
+    echo "SKIP: vulkan-strip-cull (multi-minute GPU stress; set FLAGON_SLOW_TESTS=1 to include)"
     SKIP=$((SKIP + 1))
 fi
 
@@ -146,7 +146,7 @@ if [ -x "$WINE" ]; then
 
     # 2. Standalone Win64 PE regression tests in a fresh disposable prefix
     if [ -n "$PE_CC64" ]; then
-        TMPDIR_PE="$(mktemp -d /tmp/whisky-reg-pe.XXXXXX)"
+        TMPDIR_PE="$(mktemp -d /tmp/flagon-reg-pe.XXXXXX)"
         mkdir -p "$TMPDIR_PE/prefix"
 
         run_pe() {
@@ -522,7 +522,7 @@ fi
 
 echo ""
 echo "================================================================"
-echo "Whisky Regression Summary: PASS=$PASS FAIL=$FAIL SKIP=$SKIP"
+echo "Flagon Regression Summary: PASS=$PASS FAIL=$FAIL SKIP=$SKIP"
 if [ "$FAIL" -gt 0 ]; then
     echo "Failed: ${FAILED_NAMES[*]}"
     exit 1

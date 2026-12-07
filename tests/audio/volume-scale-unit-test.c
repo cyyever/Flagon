@@ -149,12 +149,12 @@ static void test_uniform_and_fade(void)
 }
 
 #if defined(__has_attribute) && __has_attribute(nonblocking)
-#define WHISKY_NONBLOCKING __attribute__((nonblocking))
+#define FLAGON_NONBLOCKING __attribute__((nonblocking))
 #else
-#define WHISKY_NONBLOCKING
+#define FLAGON_NONBLOCKING
 #endif
 
-static void rtsan_verify_all_formats(void) WHISKY_NONBLOCKING
+static void rtsan_verify_all_formats(void) FLAGON_NONBLOCKING
 {
     float gains[2] = { 0.5f, 0.25f };
     float stream_vols[2] = { 1.0f, 0.5f };

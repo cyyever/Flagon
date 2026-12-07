@@ -10,8 +10,8 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-WINE_PREFIX_BIN="${FLAGON_WINE_BIN:-${WHISKY_WINE_BIN:-$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries/Wine/bin}}"
-WINE="${WHISKY_WINE:-$WINE_PREFIX_BIN/wine64}"
+WINE_PREFIX_BIN="${FLAGON_WINE_BIN:-$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries/Wine/bin}"
+WINE="${FLAGON_WINE:-$WINE_PREFIX_BIN/wine64}"
 WS="${WINESERVER:-$WINE_PREFIX_BIN/wineserver}"
 SYNC_SRC="$PROJECT_DIR/vendor/proton-wine/dlls/ntdll/tests/sync.c"
 
@@ -28,7 +28,7 @@ else
     exit 0
 fi
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/whisky-proton-sync.XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/flagon-proton-sync.XXXXXX")"
 cleanup() {
     WINEPREFIX="$WORK/pfx-msync1" "$WS" -k >/dev/null 2>&1 || true
     WINEPREFIX="$WORK/pfx-msync0" "$WS" -k >/dev/null 2>&1 || true

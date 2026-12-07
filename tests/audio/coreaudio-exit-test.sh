@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Run silent audio exit regressions in a disposable bottle. WINEMSYNC=0 tests server waits.
-# WHISKY_WINE=/absolute/path/to/build/wine selects an uninstalled Wine build.
+# FLAGON_WINE=/absolute/path/to/build/wine selects an uninstalled Wine build.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib/common.sh"
 
-WORK=$(mktemp -d /private/tmp/whisky-audio-exit.XXXXXX)
+WORK=$(mktemp -d /private/tmp/flagon-audio-exit.XXXXXX)
 mkdir "$WORK/prefix"
 eval "$(bottle_shellenv "$WORK/prefix")"
 export WINEDEBUG=-all
 export WINEDLLOVERRIDES="winemenubuilder.exe=d"
-COMPILER_DIR=$(whisky_llvm_mingw_dir)
+COMPILER_DIR=$(flagon_llvm_mingw_dir)
 echo "Audio exit results: $WORK (WINEMSYNC=$WINEMSYNC)"
 
 for arch in i686 x86_64; do
@@ -27,7 +27,7 @@ import sys
 import time
 
 work = Path(sys.argv[1])
-wine = os.environ.get("WHISKY_WINE", "wine")
+wine = os.environ.get("FLAGON_WINE", "wine")
 modes = ["normal", "process-exit", "terminate-thread", "terminate-timer"]
 if sys.argv[2] != "all":
     if sys.argv[2] not in modes:

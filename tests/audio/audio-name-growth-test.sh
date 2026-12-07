@@ -30,7 +30,7 @@ PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$PROJECT_DIR/tests/lib/bottles.sh"
 . "$PROJECT_DIR/scripts/lib/common.sh"
 
-WHISKY_LIB="$INSTALL_DIR/Wine"
+FLAGON_WINE_LIB="$INSTALL_DIR/Wine"
 PROBE="$PROJECT_DIR/tests/audio/audio-device-name-test32.exe"
 SRC="$PROJECT_DIR/tests/audio/audio-device-name-test.c"
 if [ -x "$PROJECT_DIR/vendor/llvm23/bin/i686-w64-mingw32-clang" ]; then
@@ -45,7 +45,7 @@ if [ $# -gt 0 ] && [ "$1" -eq "$1" ] 2>/dev/null; then ROUNDS="$1"; shift; fi
 
 command -v "$CC" >/dev/null || { echo "SKIP: $CC not found (brew install mingw-w64)"; exit 0; }
 command -v timeout >/dev/null || { echo "SKIP: timeout not found (brew install coreutils)"; exit 0; }
-[ -x "$WHISKY_LIB/bin/wine" ] || { echo "SKIP: no Wine at $WHISKY_LIB (run 'make proton')"; exit 0; }
+[ -x "$FLAGON_WINE_LIB/bin/wine" ] || { echo "SKIP: no Wine at $FLAGON_WINE_LIB (run 'cmake --build build/cmake --target proton')"; exit 0; }
 
 select_bottles "$@"
 BOTTLE="${bottles[0]}"

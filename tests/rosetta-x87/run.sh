@@ -13,7 +13,7 @@ executable="$1"
 shift
 select_bottles "$@"
 src="$PROJECT_DIR/tests/rosetta-x87"
-out=$(mktemp -d "${TMPDIR:-/private/tmp}/whisky-x87.XXXXXX")
+out=$(mktemp -d "${TMPDIR:-/private/tmp}/flagon-x87.XXXXXX")
 echo "Artifacts: $out"
 python3 -B "$src/test_extract.py"
 python3 -B "$src/extract.py" "$executable" "$out"

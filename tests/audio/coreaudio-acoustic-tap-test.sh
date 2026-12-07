@@ -18,7 +18,7 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-WINE_PREFIX_BIN="${FLAGON_WINE_BIN:-${WHISKY_WINE_BIN:-$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries/Wine/bin}}"
+WINE_PREFIX_BIN="${FLAGON_WINE_BIN:-$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries/Wine/bin}"
 WINE64="$WINE_PREFIX_BIN/wine64"
 WINE32="$WINE_PREFIX_BIN/wine"
 WS="${WINESERVER:-$WINE_PREFIX_BIN/wineserver}"
@@ -44,7 +44,7 @@ elif command -v i686-w64-mingw32-gcc >/dev/null 2>&1; then
     PE_CC32="$(command -v i686-w64-mingw32-gcc)"
 fi
 
-WORK="$(mktemp -d /tmp/whisky-audio-tap.XXXXXX)"
+WORK="$(mktemp -d /tmp/flagon-audio-tap.XXXXXX)"
 PREFIX="${1:-$WORK/prefix}"
 OWN_PREFIX=0
 if [ -z "${1:-}" ]; then

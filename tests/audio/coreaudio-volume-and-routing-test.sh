@@ -16,7 +16,7 @@ WINE="$INSTALL_DIR/Wine/bin/wine64"
 SERVER="${WINESERVER:-$INSTALL_DIR/Wine/bin/wineserver}"
 [ -x "$WINE" ] || { echo "ERROR: Wine not found at $WINE (run make proton)" >&2; exit 1; }
 
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/whisky-audio-test.XXXXXX")
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/flagon-audio-test.XXXXXX")
 OWN_PREFIX=0
 if [ -n "${1:-}" ]; then
     PREFIX="$1"
