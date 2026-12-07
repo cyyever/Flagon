@@ -504,9 +504,10 @@ static int test_wmv_mft(const char *path)
 
     while (offset + sizeof(DWORD) <= file_len)
     {
-        DWORD pkt_len = *(const DWORD *)(file_data + offset);
+        DWORD pkt_len;
         IMFSample *in_sample;
 
+        memcpy(&pkt_len, file_data + offset, sizeof(pkt_len));
         offset += sizeof(DWORD);
         if (offset + pkt_len > file_len) break;
 
@@ -668,9 +669,10 @@ static int test_wmv_dmo(const char *path)
 
     while (offset + sizeof(DWORD) <= file_len)
     {
-        DWORD pkt_len = *(const DWORD *)(file_data + offset);
+        DWORD pkt_len;
         IMediaBuffer *in_buf;
 
+        memcpy(&pkt_len, file_data + offset, sizeof(pkt_len));
         offset += sizeof(DWORD);
         if (offset + pkt_len > file_len) break;
 

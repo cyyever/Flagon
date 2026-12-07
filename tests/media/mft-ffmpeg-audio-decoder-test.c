@@ -270,8 +270,9 @@ static int test_aac_mft(const BYTE *aac_data, DWORD aac_len, BOOL raw_aac, BOOL 
     /* Feed first 16 length-prefixed AAC frames */
     while (offset + 4 <= aac_len && frames_fed < 16)
     {
-        DWORD pkt_len = *(const DWORD *)(aac_data + offset);
+        DWORD pkt_len;
         IMFSample *in_sample;
+        memcpy(&pkt_len, aac_data + offset, sizeof(pkt_len));
         offset += 4;
         if (offset + pkt_len > aac_len) break;
 

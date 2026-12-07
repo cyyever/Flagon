@@ -15,6 +15,7 @@
  */
 
 #define COBJMACROS
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -158,7 +159,7 @@ typedef struct test_pin
 
 static test_pin *pin_from_mem(IMemInputPin *iface)
 {
-    return CONTAINING_RECORD(iface, test_pin, IMemInputPin_iface);
+    return (test_pin *)((BYTE *)iface - offsetof(test_pin, IMemInputPin_iface));
 }
 static HRESULT WINAPI pin_QI(IPin *iface, REFIID riid, void **out)
 {
@@ -168,7 +169,7 @@ static HRESULT WINAPI pin_QI(IPin *iface, REFIID riid, void **out)
     else if (p->dir == PINDIR_INPUT && IsEqualGUID(riid, &IID_IMemInputPin))
         *out = &p->IMemInputPin_iface;
     else { *out = NULL; return E_NOINTERFACE; }
-    IUnknown_AddRef((IUnknown *)*out);
+    InterlockedIncrement(&p->ref);
     return S_OK;
 }
 static ULONG WINAPI pin_AddRef(IPin *iface) { return InterlockedIncrement(&((test_pin *)iface)->ref); }
