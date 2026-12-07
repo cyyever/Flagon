@@ -2,14 +2,23 @@
 
 include("${CMAKE_CURRENT_LIST_DIR}/Common.cmake")
 
-if(FLAGON_IS_MACOS)
-    set(ENV{PATH} "${BREW_PREFIX}/bin:$ENV{PATH}")
-    flagon_require_clang23_wrappers()
-endif()
+set(ENV{PATH} "${BREW_PREFIX}/bin:$ENV{PATH}")
+flagon_require_clang23_wrappers()
 flagon_require_llvm_mingw()
 
 set(_wine_src  "${VENDOR_DIR}/proton-wine")
 set(_build_dir "${_wine_src}/build")
+
+# Wine's build tree and installation are shared across presets. Select this
+# invocation's archives only while holding the build lock, never at configure time.
+file(MAKE_DIRECTORY "${BUILD_ROOT_DIR}")
+file(LOCK "${BUILD_ROOT_DIR}/proton-build.lock" GUARD PROCESS TIMEOUT 600)
+foreach(_runtime media x87-jit)
+    string(REPLACE "-" "" _link_name "${_runtime}")
+    set(_link "${BUILD_ROOT_DIR}/runtime-${_link_name}")
+    file(REMOVE "${_link}")
+    file(CREATE_LINK "${FLAGON_CMAKE_BINARY_DIR}/runtime/${_runtime}" "${_link}" SYMBOLIC)
+endforeach()
 
 message(STATUS "=== Building Proton (proton-wine) x86_64 from ${_wine_src} ===")
 
@@ -24,7 +33,7 @@ set(_steam_wine_po
     ro.po ru.po sv.po th.po tr.po uk.po zh_CN.po zh_TW.po
 )
 list(JOIN _steam_wine_po " \\\n\t" _po_joined)
-file(WRITE "${_wine_src}/po/Makefile.in" "SOURCES = \\\n\t${_po_joined}\n")
+flagon_write_if_changed("${_wine_src}/po/Makefile.in" "SOURCES = \\\n\t${_po_joined}\n")
 
 flagon_require_tools(autoreconf)
 if(NOT PYTHON3_EXECUTABLE)
@@ -65,22 +74,10 @@ file(MAKE_DIRECTORY "${_build_dir}")
 flagon_wine_clean_path(_clean_path)
 
 set(_pkg_config "${PKG_CONFIG_EXECUTABLE}")
-if(FLAGON_IS_MACOS)
-    set(_cc_base    "${CLANG23_BIN}/clang23-macos-x86_64")
-    set(_cxx_base   "${CLANG23_BIN}/clangxx23-macos-x86_64")
-    set(_make_name  "make")
-    set(_default_tmpdir "/private/tmp")
-else()
-    find_program(_cc_base    NAMES clang23 clang cc REQUIRED)
-    find_program(_cxx_base   NAMES clang++23 clang++ c++ REQUIRED)
-    find_program(_gmake_exe  NAMES gmake)
-    if(_gmake_exe)
-        set(_make_name "gmake")
-    else()
-        set(_make_name "make")
-    endif()
-    set(_default_tmpdir "/tmp")
-endif()
+set(_cc_base    "${CLANG23_BIN}/clang23-macos-x86_64")
+set(_cxx_base   "${CLANG23_BIN}/clangxx23-macos-x86_64")
+set(_make_name  "make")
+set(_default_tmpdir "/private/tmp")
 
 if(DEFINED ENV{TMPDIR} AND NOT "$ENV{TMPDIR}" STREQUAL "")
     set(_tmpdir "$ENV{TMPDIR}")
@@ -88,13 +85,13 @@ else()
     set(_tmpdir "${_default_tmpdir}")
 endif()
 
+set(_ccache_env_args "")
 if(USE_CCACHE)
-    set(_ccache_val "1")
     set(_cc_cmd  "ccache ${_cc_base} -std=gnu23")
     set(_cxx_cmd "ccache ${_cxx_base} -std=gnu++26")
-    message(STATUS "=== Using ccache (FLAGON_CCACHE=0 to disable) ===")
+    message(STATUS "=== Using ccache (CCACHE_DISABLE=1 to disable) ===")
 else()
-    set(_ccache_val "0")
+    set(_ccache_env_args "CCACHE_DISABLE=1")
     set(_cc_cmd  "${_cc_base} -std=gnu23")
     set(_cxx_cmd "${_cxx_base} -std=gnu++26")
 endif()
@@ -119,46 +116,32 @@ if(EXISTS "${_build_dir}/Makefile")
     endif()
 endif()
 
-set(_unix_ldflags "-L${X86_DEPS}/lib")
-set(_darwin_without_flags "")
-if(FLAGON_IS_MACOS)
-    # macOS uses CoreAudio, winemac.drv, CoreText, IOKit, and libSystem unwind.
-    # Kept enabled on FreeBSD (which needs OSS, Wayland/X11, Fontconfig, devd/udev, libunwind).
-    set(_darwin_without_flags
-        --without-x
-        --without-wayland
-        --without-oss
-        --without-fontconfig
-        --without-dbus
-        --without-udev
-        --without-unwind
-    )
-    set(_unix_ldflags "${_unix_ldflags} -Wl,-dead_strip -Wl,-dead_strip_dylibs")
-else()
-    set(_unix_cflags  "${_unix_cflags} -ffunction-sections -fdata-sections")
-    set(_unix_ldflags "${_unix_ldflags} -Wl,--gc-sections")
-endif()
+set(_unix_ldflags "-L${X86_DEPS}/lib -Wl,-dead_strip -Wl,-dead_strip_dylibs")
+# macOS uses CoreAudio, winemac.drv, CoreText, IOKit, and libSystem unwind.
+set(_darwin_without_flags
+    --without-x
+    --without-wayland
+    --without-oss
+    --without-fontconfig
+    --without-dbus
+    --without-udev
+    --without-unwind
+)
 
-set(_clean_env_prefix /usr/bin/env -i
+set(_clean_env_prefix /usr/bin/arch -x86_64 /usr/bin/env -i
     "HOME=$ENV{HOME}"
     "TMPDIR=${_tmpdir}"
     "PATH=${_clean_path}"
-    "FLAGON_CCACHE=${_ccache_val}"
+    "DEVELOPER_DIR=$ENV{DEVELOPER_DIR}"
+    "MACOSX_DEPLOYMENT_TARGET=${MACOS_DEPLOYMENT_TARGET}"
+    ${_ccache_env_args}
 )
-set(_install_env_prefix /usr/bin/env
+set(_install_env_prefix /usr/bin/arch -x86_64 /usr/bin/env
     "PATH=${_clean_path}"
-    "FLAGON_CCACHE=${_ccache_val}"
+    "DEVELOPER_DIR=$ENV{DEVELOPER_DIR}"
+    "MACOSX_DEPLOYMENT_TARGET=${MACOS_DEPLOYMENT_TARGET}"
+    ${_ccache_env_args}
 )
-if(FLAGON_IS_MACOS)
-    set(_clean_env_prefix /usr/bin/arch -x86_64 ${_clean_env_prefix}
-        "DEVELOPER_DIR=$ENV{DEVELOPER_DIR}"
-        "MACOSX_DEPLOYMENT_TARGET=${MACOS_DEPLOYMENT_TARGET}"
-    )
-    set(_install_env_prefix /usr/bin/arch -x86_64 ${_install_env_prefix}
-        "DEVELOPER_DIR=$ENV{DEVELOPER_DIR}"
-        "MACOSX_DEPLOYMENT_TARGET=${MACOS_DEPLOYMENT_TARGET}"
-    )
-endif()
 
 set(_pkg_cfg_dirs "${X86_DEPS}/lib/pkgconfig:${X86_DEPS}/share/pkgconfig:${FFMPEG_DIR}/lib/pkgconfig")
 
@@ -307,20 +290,23 @@ flagon_run(
             --without-vosk
     WORKING_DIRECTORY "${_build_dir}"
 )
-if(FLAGON_IS_MACOS)
-    file(READ "${_build_dir}/include/config.h" _wine_config_h)
-    if(NOT _wine_config_h MATCHES "#define HAVE_MTLDEVICE_REGISTRYID 1")
-        message(FATAL_ERROR
-            "Proton configure failed to detect HAVE_MTLDEVICE_REGISTRYID! "
-            "Check OBJC compiler wrapper in ${_build_dir}/config.log — without Metal GPU "
-            "registry IDs winemac.drv returns 0 adapters and breaks display/DPI queries.")
-    endif()
+file(READ "${_build_dir}/include/config.h" _wine_config_h)
+if(NOT _wine_config_h MATCHES "#define HAVE_MTLDEVICE_REGISTRYID 1")
+    message(FATAL_ERROR
+        "Proton configure failed to detect HAVE_MTLDEVICE_REGISTRYID! "
+        "Check OBJC compiler wrapper in ${_build_dir}/config.log — without Metal GPU "
+        "registry IDs winemac.drv returns 0 adapters and breaks display/DPI queries.")
+endif()
+if(NOT _wine_config_h MATCHES "#define HAVE_STATIC_VULKAN 1")
+    message(FATAL_ERROR
+        "Proton configure failed to detect HAVE_STATIC_VULKAN! "
+        "Rebuild 'x86-deps' so ${X86_DEPS}/lib/libvulkan.a exists.")
 endif()
 file(WRITE "${_flags_stamp}" "${_flags_sig}\n")
 
 # Ensure C++26 runtime/media and x87-jit archives exist (when BuildProton.cmake is invoked standalone).
 if(NOT EXISTS "${FLAGON_MEDIA_LIB}" OR NOT EXISTS "${FLAGON_WMQUEUE_I386_LIB}" OR
-   NOT EXISTS "${FLAGON_WMQUEUE_X86_64_LIB}" OR NOT EXISTS "${FLAGON_X87JIT_DLL}")
+   NOT EXISTS "${FLAGON_WMQUEUE_X86_64_LIB}" OR NOT EXISTS "${FLAGON_X87JIT_NTDLL_LIB}")
     message(STATUS "=== Building C++26 runtime/media engine & x87-jit via CMake ===")
     flagon_run(
         COMMAND "${CMAKE_COMMAND}" --build "${FLAGON_CMAKE_BINARY_DIR}"
@@ -329,23 +315,32 @@ if(NOT EXISTS "${FLAGON_MEDIA_LIB}" OR NOT EXISTS "${FLAGON_WMQUEUE_I386_LIB}" O
 endif()
 
 # Wine's makedep does not track UNIX_LIBS or EXTRADLLFLAGS static archives as
-# prerequisites; invalidate winedmo.so / wmvcore.dll whenever our C++26 .a
-# libraries are newer so incremental Wine builds never silently ship stale code.
+# prerequisites; invalidate modules whenever our static .a libraries are newer
+# so incremental Wine builds never silently ship stale code.
 set(_ffmpeg_lib "${FFMPEG_DIR}/lib/libavcodec.a")
+set(_vulkan_lib "${X86_DEPS}/lib/libvulkan.a")
 set(_winedmo_so "${_build_dir}/dlls/winedmo/winedmo.so")
+set(_win32u_so  "${_build_dir}/dlls/win32u/win32u.so")
 set(_wmvcore_32 "${_build_dir}/dlls/wmvcore/i386-windows/wmvcore.dll")
 set(_wmvcore_64 "${_build_dir}/dlls/wmvcore/x86_64-windows/wmvcore.dll")
+set(_ntdll_32   "${_build_dir}/dlls/ntdll/i386-windows/ntdll.dll")
 
 if(EXISTS "${_winedmo_so}")
     if("${FLAGON_MEDIA_LIB}" IS_NEWER_THAN "${_winedmo_so}" OR "${_ffmpeg_lib}" IS_NEWER_THAN "${_winedmo_so}")
         file(REMOVE "${_winedmo_so}")
     endif()
 endif()
+if(EXISTS "${_win32u_so}" AND EXISTS "${_vulkan_lib}" AND "${_vulkan_lib}" IS_NEWER_THAN "${_win32u_so}")
+    file(REMOVE "${_win32u_so}")
+endif()
 if(EXISTS "${_wmvcore_32}" AND "${FLAGON_WMQUEUE_I386_LIB}" IS_NEWER_THAN "${_wmvcore_32}")
     file(REMOVE "${_wmvcore_32}")
 endif()
 if(EXISTS "${_wmvcore_64}" AND "${FLAGON_WMQUEUE_X86_64_LIB}" IS_NEWER_THAN "${_wmvcore_64}")
     file(REMOVE "${_wmvcore_64}")
+endif()
+if(EXISTS "${_ntdll_32}" AND "${FLAGON_X87JIT_NTDLL_LIB}" IS_NEWER_THAN "${_ntdll_32}")
+    file(REMOVE "${_ntdll_32}")
 endif()
 
 message(STATUS "=== Building Wine (x86_64) with ${BUILD_JOBS} core(s) ===")
@@ -368,3 +363,8 @@ flagon_run(
 )
 
 include("${CMAKE_CURRENT_LIST_DIR}/StageProton.cmake")
+
+# Only record the configuration after successful installation, never on a failed
+# build. The shared stamp lets another preset detect and replace this runtime.
+file(SHA256 "${FLAGON_BUILD_ENV_FILE}" _installed_configuration)
+file(WRITE "${VENDOR_DIR}/.proton-installed" "${_installed_configuration}\n")

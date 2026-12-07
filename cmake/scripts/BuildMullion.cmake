@@ -2,6 +2,7 @@
 # Replaces scripts/build-mullion.sh and scripts/lib/mullion.sh.
 
 include("${CMAKE_CURRENT_LIST_DIR}/Common.cmake")
+file(LOCK "${BUILD_ROOT_DIR}/proton-build.lock" GUARD PROCESS TIMEOUT 600)
 flagon_require_clang23_wrappers()
 flagon_require_llvm_mingw()
 
@@ -18,11 +19,7 @@ if(NOT EXISTS "${_src}/include/native/directx/d3d11.h")
 endif()
 
 # Verify x86_64 LLVM 23 static libraries
-if(DEFINED ENV{FLAGON_MULLION_LLVM} AND NOT "$ENV{FLAGON_MULLION_LLVM}" STREQUAL "")
-    set(_llvm_prefix "$ENV{FLAGON_MULLION_LLVM}")
-else()
-    set(_llvm_prefix "${LLVM_HOST_DIR}/x86_64-apple-darwin")
-endif()
+set(_llvm_prefix "${LLVM_HOST_DIR}/x86_64-apple-darwin")
 if(NOT EXISTS "${_llvm_prefix}/bin/llvm-config")
     message(FATAL_ERROR "Mullion needs x86_64 LLVM 23 at ${_llvm_prefix}; run 'cmake --build build/cmake --target llvm-x86'.")
 endif()
@@ -60,9 +57,6 @@ endforeach()
 set(ENV{PATH} "${_metal_prefix}${LLVM_HOST_BIN}:${BREW_PREFIX}/bin:/usr/bin:/bin")
 
 set(_tests_opt "false")
-if(DEFINED ENV{FLAGON_MULLION_TESTS} AND NOT "$ENV{FLAGON_MULLION_TESTS}" STREQUAL "")
-    set(_tests_opt "$ENV{FLAGON_MULLION_TESTS}")
-endif()
 
 set(_meson_opts
     --cross-file "${_cross64}"

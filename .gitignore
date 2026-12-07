@@ -105,8 +105,6 @@ vendor/llvm23-build-x86_64/
 tests/d3d12/.build/
 tests/loadorder/.build/
 
-# built PE from scripts/run-msync-close-test.sh (regenerated on each run)
-scripts/msync-close-during-wait-test.exe
 vendor/.proton-installed
 vendor/proxychains-ng/
 

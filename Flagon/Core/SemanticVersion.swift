@@ -20,7 +20,7 @@ import Foundation
 
 /// Lightweight semantic version matching the on-disk plist schema (`major`, `minor`, `patch`,
 /// `preRelease`, `build`) used by `Metadata.plist`, `BottleVM.plist`, and `FlagonWineVersion.plist`.
-public struct SemanticVersion: Codable, Comparable, Hashable, Sendable, CustomStringConvertible {
+public struct SemanticVersion: Codable, Hashable, Sendable, CustomStringConvertible {
     public var major: Int
     public var minor: Int
     public var patch: Int
@@ -46,15 +46,5 @@ public struct SemanticVersion: Codable, Comparable, Hashable, Sendable, CustomSt
         if !preRelease.isEmpty { result += "-\(preRelease)" }
         if !build.isEmpty { result += "+\(build)" }
         return result
-    }
-
-    public static func < (lhs: SemanticVersion, rhs: SemanticVersion) -> Bool {
-        if lhs.major != rhs.major { return lhs.major < rhs.major }
-        if lhs.minor != rhs.minor { return lhs.minor < rhs.minor }
-        if lhs.patch != rhs.patch { return lhs.patch < rhs.patch }
-        if lhs.preRelease.isEmpty != rhs.preRelease.isEmpty {
-            return !lhs.preRelease.isEmpty
-        }
-        return lhs.preRelease < rhs.preRelease
     }
 }

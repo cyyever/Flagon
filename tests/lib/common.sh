@@ -6,7 +6,6 @@
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 INSTALL_DIR="$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries"
-X86_DEPS="$PROJECT_DIR/vendor/x86-deps"
 
 FLAGON_MACOS_DEPLOYMENT_TARGET="27.0"
 export MACOSX_DEPLOYMENT_TARGET="$FLAGON_MACOS_DEPLOYMENT_TARGET"
@@ -31,7 +30,6 @@ bottle_shellenv() {
     local wine_dir="$INSTALL_DIR/Wine"
     printf 'export PATH=%q\n' "$wine_dir/bin:$PATH"
     printf 'export WINEPREFIX=%q\n' "$bottle_dir"
-    printf 'export DYLD_FALLBACK_LIBRARY_PATH=%q\n' "$wine_dir/lib"
     printf 'export WINEMSYNC=${WINEMSYNC:-1}\n'
 }
 

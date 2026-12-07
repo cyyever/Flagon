@@ -16,7 +16,6 @@
 //  If not, see https://www.gnu.org/licenses/.
 //
 
-import AppKit
 import CoreText
 import Foundation
 import SwiftUI
@@ -30,34 +29,92 @@ enum FlagonTheme {
     /// Primary antique gilded-bronze accent.
     static let goldAccent = Color(red: 0.79, green: 0.63, blue: 0.34)
 
-    /// Cached CoreText descriptor for the bundled Zhongshan Seal Script subset (JFZSKSealScript, SIL OFL 1.1).
+    /// Match the language selected by the app bundle, including macOS per-app language overrides.
+    static var language: String {
+        Bundle.main.preferredLocalizations.first ?? "en"
+    }
+
     @MainActor
-    private static let sealFontDescriptor: CTFontDescriptor? = {
-        let data: Data? =
-            Bundle.main.url(forResource: "FlagonSeal", withExtension: "ttf")
-            .flatMap { try? Data(contentsOf: $0) }
-            ?? NSDataAsset(name: "FlagonSeal")?.data
-        guard let data else { return nil }
-        return CTFontManagerCreateFontDescriptorFromData(data as CFData)
+    private static let fontDescriptors: [String: CTFontDescriptor] = {
+        let names = [
+            "FlagonSeal", "FlagonLatinTitle", "FlagonLatinCaption", "FlagonChineseSC",
+            "FlagonChineseTC", "FlagonJapanese", "FlagonKorean", "FlagonThai",
+        ]
+        return names.reduce(into: [:]) { descriptors, name in
+            guard let url = Bundle.main.url(forResource: name, withExtension: "ttf", subdirectory: "Fonts"),
+                let data = try? Data(contentsOf: url),
+                let descriptor = CTFontManagerCreateFontDescriptorFromData(data as CFData)
+            else { return }
+            // SwiftUI resolves weight and digit variants by name; register only for this process.
+            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+            descriptors[name] = descriptor
+        }
     }()
+
+    private static var localizedFontName: String? {
+        let locale = Locale(identifier: language)
+        switch locale.language.languageCode?.identifier {
+        case "zh": return locale.language.script?.identifier == "Hant" ? "FlagonChineseTC" : "FlagonChineseSC"
+        case "ja": return "FlagonJapanese"
+        case "ko": return "FlagonKorean"
+        case "th": return "FlagonThai"
+        default: return nil
+        }
+    }
+
+    @MainActor
+    private static let titleDescriptor = textDescriptor(latinFont: "FlagonLatinTitle")
+
+    @MainActor
+    private static let captionDescriptor = textDescriptor(latinFont: "FlagonLatinCaption")
+
+    /// Keep the language's own CJK glyph forms, then fall back for user-entered names outside the UI subset.
+    @MainActor
+    private static func textDescriptor(latinFont: String) -> CTFontDescriptor {
+        let system = NSFont.systemFont(ofSize: 13)
+        let serif =
+            system.fontDescriptor.withDesign(.serif)
+            .flatMap { NSFont(descriptor: $0, size: 13) } ?? system
+        var cascade = [CTFontDescriptor]()
+        if let name = localizedFontName, let descriptor = fontDescriptors[name] {
+            cascade.append(descriptor)
+        }
+        if let descriptor = fontDescriptors[latinFont] {
+            cascade.append(descriptor)
+        }
+        cascade.append(CTFontCopyFontDescriptor(serif as CTFont))
+        let defaultCascade = CTFontCopyDefaultCascadeListForLanguages(serif as CTFont, [language] as CFArray)
+        if let defaults = defaultCascade as? [CTFontDescriptor] {
+            cascade.append(contentsOf: defaults)
+        }
+        let primary = cascade.removeFirst()
+        return CTFontDescriptorCreateCopyWithAttributes(
+            primary,
+            [kCTFontCascadeListAttribute: cascade, kCTFontLanguagesAttribute: [language]] as CFDictionary
+        )
+    }
 
     @MainActor
     static func sealFont(size: CGFloat) -> Font {
-        if let desc = sealFontDescriptor {
-            return Font(CTFontCreateWithFontDescriptor(desc, size, nil))
+        if let descriptor = fontDescriptors["FlagonSeal"] {
+            return Font(CTFontCreateWithFontDescriptor(descriptor, size, nil))
         }
         return .system(size: size, weight: .regular, design: .serif)
     }
 
-    /// Classical Roman lapidary font (Copperplate) for English titles & labels,
-    /// echoing ancient bronze/stone inscriptions alongside the Zhongshan seal script.
+    @MainActor
     static func titleFont(size: CGFloat = 15, weight: Font.Weight = .semibold) -> Font {
-        let name = weight == .semibold || weight == .bold ? "Copperplate" : "Copperplate-Light"
-        return .custom(name, size: size)
+        Font(CTFontCreateWithFontDescriptor(titleDescriptor, size, nil)).weight(weight)
     }
 
+    @MainActor
     static func captionFont(size: CGFloat = 12.5) -> Font {
-        .custom("HoeflerText-Italic", size: size)
+        Font(captionNSFont(size: size))
+    }
+
+    @MainActor
+    static func captionNSFont(size: CGFloat) -> NSFont {
+        CTFontCreateWithFontDescriptor(captionDescriptor, size, nil) as NSFont
     }
 
     static func gold(for scheme: ColorScheme) -> Color {

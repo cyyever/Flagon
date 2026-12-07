@@ -20,7 +20,7 @@ KK_ICD="$PROJECT_DIR/vendor/kosmickrisp/kosmickrisp_icd.x86_64.json"
 
 [ -f "$KK_ICD" ] || { echo "SKIP: KosmicKrisp ICD not built at $KK_ICD"; exit 0; }
 [ -f "$VK_HEADERS/vulkan/vulkan.h" ] || { echo "SKIP: Vulkan headers not found at $VK_HEADERS"; exit 0; }
-[ -f "$VK_LIB_DIR/libvulkan.1.dylib" ] || { echo "SKIP: Vulkan loader not found at $VK_LIB_DIR"; exit 0; }
+[ -f "$VK_LIB_DIR/libvulkan.a" ] || { echo "SKIP: static Vulkan loader not found at $VK_LIB_DIR"; exit 0; }
 
 SDK="$(xcrun --show-sdk-path)"
 CC="$PROJECT_DIR/vendor/llvm23/bin/clang"
@@ -33,7 +33,7 @@ echo "=== 1. Compile native x86_64 vk_triangle probe ==="
 "$CC" -arch x86_64 -isysroot "$SDK" -std=gnu23 -O2 -Wall -Wextra -Werror -ftrivial-auto-var-init=zero \
     -I"$VK_HEADERS" -I"$PROJECT_DIR/tests/vulkan" \
     "$PROJECT_DIR/tests/vulkan/vk_triangle.c" \
-    -L"$VK_LIB_DIR" -lvulkan.1 -Wl,-rpath,"$VK_LIB_DIR" \
+    "$VK_LIB_DIR/libvulkan.a" -framework CoreFoundation \
     -o "$WORK/vk_triangle"
 
 EMPTY_CACHE="$WORK/cache-empty"

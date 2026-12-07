@@ -23,12 +23,6 @@ import Foundation
 ///
 /// https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#resource-directory-table
 public struct ResourceDirectoryTable: Hashable, Equatable {
-    public let characteristics: UInt32
-    public let timeDateStamp: Date
-    public let version: SemanticVersion
-    public let numberOfNameEntries: UInt16
-    public let numberOfIdEntries: UInt16
-
     public let subtables: [Self]
     public let entries: [ResourceDataEntry]
 
@@ -56,22 +50,10 @@ public struct ResourceDirectoryTable: Hashable, Equatable {
         offset initialOffset: UInt64,
         types: [ResourceType]? = nil
     ) {
-        var offset = pointerToRawData + initialOffset
-        self.characteristics = handle.extract(UInt32.self, offset: offset) ?? 0
-        offset += 4
-        let timeDateStamp = handle.extract(UInt32.self, offset: offset) ?? 0
-        self.timeDateStamp = Date(timeIntervalSince1970: TimeInterval(timeDateStamp))
-        offset += 4
-        let majorVersion = handle.extract(UInt16.self, offset: offset) ?? 0
-        offset += 2
-        let minorVersion = handle.extract(UInt16.self, offset: offset) ?? 0
-        offset += 2
-        self.version = SemanticVersion(Int(majorVersion), Int(minorVersion), 0)
+        var offset = pointerToRawData + initialOffset + 12  // Skip characteristics, timestamp, version
         let numberOfNameEntries = handle.extract(UInt16.self, offset: offset) ?? 0
-        self.numberOfNameEntries = numberOfNameEntries
         offset += 2
         let numberOfIdEntries = handle.extract(UInt16.self, offset: offset) ?? 0
-        self.numberOfIdEntries = numberOfIdEntries
         offset += 2
 
         var subtables: [Self] = []

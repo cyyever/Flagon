@@ -2,14 +2,28 @@
 //  WinePourOverlay.swift
 //  Flagon
 //
+//  This file is part of Flagon (derived from Whisky).
+//
+//  Flagon is free software: you can redistribute it and/or modify it under the terms
+//  of the GNU General Public License as published by the Free Software Foundation,
+//  either version 3 of the License, or (at your option) any later version.
+//
+//  Flagon is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+//  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+//  See the GNU General Public License for more details.
+//
+//  You should have received a copy of the GNU General Public License along with Flagon.
+//  If not, see https://www.gnu.org/licenses/.
+//
+
 //  Hardware-accelerated Metal fluid & wine-droplet ("斟酒") overlays and vector droplet
 //  activity badge shared across launch cards, download banners, and toolbars.
 //
 
 import Metal
 import MetalKit
+import OSLog
 import SwiftUI
-import os.log
 
 enum WinePourMode: Float {
     /// Subtle rising amber-gold ambient wine wave behind bottle card content.
@@ -59,9 +73,9 @@ struct WinePourOverlay: View {
         .onChange(of: progress) { _, newValue in
             guard let newValue else { return }
             let now = Date.now
-            let t = min(1.0, max(0.0, now.timeIntervalSince(progressChangedAt) / 0.45))
-            let eased = 1.0 - pow(1.0 - t, 3.0)
-            fromProgress = fromProgress + (toProgress - fromProgress) * eased
+            let fraction = min(1.0, max(0.0, now.timeIntervalSince(progressChangedAt) / 0.45))
+            let eased = 1.0 - pow(1.0 - fraction, 3.0)
+            fromProgress += (toProgress - fromProgress) * eased
             toProgress = newValue
             progressChangedAt = now
         }
@@ -77,13 +91,13 @@ struct WineDropletIndicator: View {
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            let phase = (t * 1.15).truncatingRemainder(dividingBy: 1.0)
+            let timestamp = context.date.timeIntervalSinceReferenceDate
+            let phase = (timestamp * 1.15).truncatingRemainder(dividingBy: 1.0)
             Canvas { ctx, canvasSize in
-                let w = canvasSize.width
-                let h = canvasSize.height
-                let cx = w * 0.5
-                let poolY = h * 0.80
+                let width = canvasSize.width
+                let height = canvasSize.height
+                let centerX = width * 0.5
+                let poolY = height * 0.80
 
                 let isDark = colorScheme == .dark
                 let rimColor =
@@ -100,20 +114,20 @@ struct WineDropletIndicator: View {
                 // Expanding ripple ring on impact (phase in [0.62, 1.0])
                 let rippleAge = phase >= 0.62 ? (phase - 0.62) / 0.38 : -1.0
                 if rippleAge >= 0 {
-                    let rx = w * (0.14 + 0.32 * CGFloat(rippleAge))
-                    let ry = h * (0.045 + 0.08 * CGFloat(rippleAge))
+                    let radiusX = width * (0.14 + 0.32 * CGFloat(rippleAge))
+                    let radiusY = height * (0.045 + 0.08 * CGFloat(rippleAge))
                     let rippleAlpha = (1.0 - rippleAge) * (isDark ? 0.92 : 0.82)
-                    let rect = CGRect(x: cx - rx, y: poolY - ry, width: rx * 2, height: ry * 2)
+                    let rect = CGRect(x: centerX - radiusX, y: poolY - radiusY, width: radiusX * 2, height: radiusY * 2)
                     ctx.stroke(
                         Path(ellipseIn: rect),
                         with: .color(brightGold.opacity(rippleAlpha)),
-                        lineWidth: max(1.1, w * 0.065)
+                        lineWidth: max(1.1, width * 0.065)
                     )
                 }
 
                 // Subtle resting golden wine pool meniscus
                 let baseRect = CGRect(
-                    x: cx - w * 0.30, y: poolY - h * 0.06, width: w * 0.60, height: h * 0.12
+                    x: centerX - width * 0.30, y: poolY - height * 0.06, width: width * 0.60, height: height * 0.12
                 )
                 ctx.fill(
                     Path(ellipseIn: baseRect),
@@ -122,56 +136,57 @@ struct WineDropletIndicator: View {
 
                 // Falling sculpted wine teardrop (phase in [0.0, 0.68])
                 if phase < 0.68 {
-                    let u = CGFloat(phase / 0.68)
-                    let grow = min(1.0, u / 0.24)
-                    let fallU = max(0.0, (u - 0.16) / 0.84)
-                    let bulbY = h * (0.20 + (0.78 - 0.20) * fallU * fallU)
-                    let r = w * (0.13 + 0.08 * grow) * (1.0 - 0.15 * max(0, (u - 0.85) / 0.15))
-                    let tipY = bulbY - r * (1.7 + 0.65 * fallU)
+                    let fallProgress = CGFloat(phase / 0.68)
+                    let grow = min(1.0, fallProgress / 0.24)
+                    let fallU = max(0.0, (fallProgress - 0.16) / 0.84)
+                    let bulbY = height * (0.20 + (0.78 - 0.20) * fallU * fallU)
+                    let radius = width * (0.13 + 0.08 * grow) * (1.0 - 0.15 * max(0, (fallProgress - 0.85) / 0.15))
+                    let tipY = bulbY - radius * (1.7 + 0.65 * fallU)
 
                     var drop = Path()
-                    drop.move(to: CGPoint(x: cx, y: tipY))
+                    drop.move(to: CGPoint(x: centerX, y: tipY))
                     drop.addCurve(
-                        to: CGPoint(x: cx + r, y: bulbY),
-                        control1: CGPoint(x: cx + r * 0.18, y: tipY + (bulbY - tipY) * 0.42),
-                        control2: CGPoint(x: cx + r, y: bulbY - r * 0.55)
+                        to: CGPoint(x: centerX + radius, y: bulbY),
+                        control1: CGPoint(x: centerX + radius * 0.18, y: tipY + (bulbY - tipY) * 0.42),
+                        control2: CGPoint(x: centerX + radius, y: bulbY - radius * 0.55)
                     )
                     drop.addArc(
-                        center: CGPoint(x: cx, y: bulbY),
-                        radius: r,
+                        center: CGPoint(x: centerX, y: bulbY),
+                        radius: radius,
                         startAngle: .degrees(0),
                         endAngle: .degrees(180),
                         clockwise: false
                     )
                     drop.addCurve(
-                        to: CGPoint(x: cx, y: tipY),
-                        control1: CGPoint(x: cx - r, y: bulbY - r * 0.55),
-                        control2: CGPoint(x: cx - r * 0.18, y: tipY + (bulbY - tipY) * 0.42)
+                        to: CGPoint(x: centerX, y: tipY),
+                        control1: CGPoint(x: centerX - radius, y: bulbY - radius * 0.55),
+                        control2: CGPoint(x: centerX - radius * 0.18, y: tipY + (bulbY - tipY) * 0.42)
                     )
                     drop.closeSubpath()
 
-                    let alpha = min(1.0, Double(u / 0.12)) * (1.0 - max(0.0, Double((u - 0.88) / 0.12)))
+                    let alpha =
+                        min(1.0, Double(fallProgress / 0.12)) * (1.0 - max(0.0, Double((fallProgress - 0.88) / 0.12)))
                     let fillGradient = Gradient(colors: [midAmber, brightGold])
                     ctx.fill(
                         drop,
                         with: .linearGradient(
                             fillGradient,
-                            startPoint: CGPoint(x: cx, y: tipY),
-                            endPoint: CGPoint(x: cx, y: bulbY + r)
+                            startPoint: CGPoint(x: centerX, y: tipY),
+                            endPoint: CGPoint(x: centerX, y: bulbY + radius)
                         )
                     )
                     ctx.stroke(
                         drop,
                         with: .color(rimColor.opacity(0.92 * alpha)),
-                        lineWidth: max(0.9, w * 0.048)
+                        lineWidth: max(0.9, width * 0.048)
                     )
 
                     // Crisp specular highlight crescent
                     let specRect = CGRect(
-                        x: cx - r * 0.50,
-                        y: bulbY - r * 0.42,
-                        width: r * 0.34,
-                        height: r * 0.56
+                        x: centerX - radius * 0.50,
+                        y: bulbY - radius * 0.42,
+                        width: radius * 0.34,
+                        height: radius * 0.56
                     )
                     ctx.fill(
                         Path(ellipseIn: specRect),
@@ -254,7 +269,7 @@ private struct WinePourMetalView: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ nsView: MTKView, context: Context) {
+    func updateNSView(_: MTKView, context: Context) {
         updateCoordinator(context.coordinator)
     }
 
@@ -277,7 +292,7 @@ private struct WinePourMetalView: NSViewRepresentable {
         var darkMode: Bool = false
         var mode: WinePourMode = .cardBackground
 
-        func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+        func mtkView(_: MTKView, drawableSizeWillChange _: CGSize) {}
 
         func draw(in view: MTKView) {
             guard
@@ -297,8 +312,8 @@ private struct WinePourMetalView: NSViewRepresentable {
             if isIndeterminate {
                 currentProgress = -1.0
             } else {
-                let t = min(1.0, max(0.0, now.timeIntervalSince(progressChangedAt) / 0.45))
-                let eased = 1.0 - pow(1.0 - t, 3.0)
+                let fraction = min(1.0, max(0.0, now.timeIntervalSince(progressChangedAt) / 0.45))
+                let eased = 1.0 - pow(1.0 - fraction, 3.0)
                 currentProgress = Float(fromProgress + (toProgress - fromProgress) * eased)
             }
             let size = view.drawableSize

@@ -28,9 +28,9 @@ struct RosettaView: View {
         VStack(spacing: 16) {
             VStack(spacing: 6) {
                 Text("setup.rosetta")
-                    .font(.system(.title2, design: .serif).weight(.semibold))
+                    .font(FlagonTheme.titleFont(size: 22))
                 Text("setup.rosetta.subtitle")
-                    .font(.subheadline)
+                    .font(FlagonTheme.captionFont(size: 12))
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -51,7 +51,7 @@ struct RosettaView: View {
                                 .foregroundStyle(.red.opacity(0.85))
                                 .frame(width: 64, height: 64)
                             Text("setup.rosetta.fail")
-                                .font(.subheadline)
+                                .font(FlagonTheme.captionFont(size: 12))
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -88,20 +88,18 @@ struct RosettaView: View {
     }
 
     func checkOrInstall() async {
-        if Rosetta2.isRosettaInstalled {
+        do {
+            successful = try await Rosetta2.installRosetta()
             installing = false
-            sleep(2)
-            proceed()
-        } else {
-            do {
-                successful = try await Rosetta2.installRosetta()
-                installing = false
-                try await Task.sleep(for: .seconds(2))
-                proceed()
-            } catch {
+            guard successful, Rosetta2.isRosettaInstalled else {
                 successful = false
-                installing = false
+                return
             }
+            try await Task.sleep(for: .seconds(2))
+            proceed()
+        } catch {
+            successful = false
+            installing = false
         }
     }
 

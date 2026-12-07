@@ -63,13 +63,13 @@ struct ProgramView: View {
                     HStack(spacing: 5) {
                         WineDropletIndicator(size: 18)
                         Text("\(Int((bottle.launchingProgress * 100).rounded()))%")
-                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .font(FlagonTheme.titleFont(size: 11).monospacedDigit())
                             .foregroundStyle(FlagonTheme.gold(for: colorScheme))
                     }
                     .padding(.horizontal, 6)
                 } else if isRunning {
                     Button(role: .destructive) {
-                        try? Wine.killBottle(bottle: bottle)
+                        Wine.killBottle(bottle: bottle)
                         bottle.updateRunningPrograms([])
                     } label: {
                         Label("Stop", systemImage: "stop.fill")

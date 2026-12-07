@@ -36,7 +36,7 @@ if(FLAGON_USE_CCACHE)
     set(_ep_ccache_prefix "${FLAGON_CCACHE_PROGRAM} ")
 endif()
 
-# Pinned dependency versions & SHA-256 digests (shared across host-curl, x86-deps, vulkan-validation)
+# Pinned dependency versions & SHA-256 digests (shared across host-curl, x86-deps, and test-only VVL)
 set(_GMP_VER            "6.3.0")
 set(_GMP_SHA            "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898")
 set(_NETTLE_VER         "3.10.2")
@@ -69,33 +69,26 @@ endfunction()
 
 # ==============================================================================
 # 0. llvm-host: Host Clang/Clang++/LLD/LLVM 23 toolchain from cyyever/llvm-project
-#    Zero Homebrew LLVM dependency; bootstrapped with macOS CLT (or FreeBSD base) clang.
+#    Zero Homebrew LLVM dependency; bootstrapped with macOS CLT clang.
 # ==============================================================================
-set(_llvm_host_osx_args "")
-if(FLAGON_IS_MACOS)
-    set(_llvm_host_osx_args
-        -DCMAKE_OSX_ARCHITECTURES=arm64
-        "-DCMAKE_OSX_DEPLOYMENT_TARGET=${FLAGON_MACOS_DEPLOYMENT_TARGET}"
-        "-DCMAKE_OSX_SYSROOT=${FLAGON_MACOS_SDK}"
-        -DCMAKE_MACOSX_RPATH=ON
-        -DCMAKE_INSTALL_RPATH=@loader_path/../lib
-        -DCOMPILER_RT_ENABLE_IOS=OFF
-        -DCOMPILER_RT_ENABLE_WATCHOS=OFF
-        -DCOMPILER_RT_ENABLE_TVOS=OFF
-        -DCOMPILER_RT_ENABLE_XROS=OFF
-        -DCOMPILER_RT_ENABLE_MACCATALYST=OFF
-        -DDARWIN_osx_ARCHS=arm64|x86_64
-        -DLIBCXX_ENABLE_VENDOR_AVAILABILITY_ANNOTATIONS=ON
-        -DLIBCXX_PSTL_BACKEND=libdispatch
-        -DLIBCXX_INSTALL_LIBRARY_DIR=lib/c++
-        -DLIBCXXABI_INSTALL_LIBRARY_DIR=lib/c++
-        -DLIBUNWIND_INSTALL_LIBRARY_DIR=lib/unwind
-    )
-else()
-    set(_llvm_host_osx_args
-        "-DCMAKE_INSTALL_RPATH=\$ORIGIN/../lib"
-    )
-endif()
+set(_llvm_host_osx_args
+    -DCMAKE_OSX_ARCHITECTURES=arm64
+    "-DCMAKE_OSX_DEPLOYMENT_TARGET=${FLAGON_MACOS_DEPLOYMENT_TARGET}"
+    "-DCMAKE_OSX_SYSROOT=${FLAGON_MACOS_SDK}"
+    -DCMAKE_MACOSX_RPATH=ON
+    -DCMAKE_INSTALL_RPATH=@loader_path/../lib
+    -DCOMPILER_RT_ENABLE_IOS=OFF
+    -DCOMPILER_RT_ENABLE_WATCHOS=OFF
+    -DCOMPILER_RT_ENABLE_TVOS=OFF
+    -DCOMPILER_RT_ENABLE_XROS=OFF
+    -DCOMPILER_RT_ENABLE_MACCATALYST=OFF
+    -DDARWIN_osx_ARCHS=arm64|x86_64
+    -DLIBCXX_ENABLE_VENDOR_AVAILABILITY_ANNOTATIONS=ON
+    -DLIBCXX_PSTL_BACKEND=libdispatch
+    -DLIBCXX_INSTALL_LIBRARY_DIR=lib/c++
+    -DLIBCXXABI_INSTALL_LIBRARY_DIR=lib/c++
+    -DLIBUNWIND_INSTALL_LIBRARY_DIR=lib/unwind
+)
 
 ExternalProject_Add(ep_llvm_host
     PREFIX "${_ep_root}/llvm-host"
@@ -273,24 +266,16 @@ endfunction()
 # ==============================================================================
 # 1. host-curl: static host libcurl (vendor/curl) + static GnuTLS stack
 # ==============================================================================
-if(FLAGON_IS_MACOS)
-    set(_hc_cc        "${FLAGON_ARM64_CC}")
-    set(_hc_triple    "aarch64-apple-darwin")
-    set(_hc_cflags    "-mmacosx-version-min=${FLAGON_SWIFT_DEPLOYMENT_TARGET} -isysroot ${FLAGON_SWIFT_SDK}")
-    set(_hc_ldflags   "-L${FLAGON_HOST_CURL_DIR}/lib ${_hc_cflags} -Wl,-dead_strip -Wl,-dead_strip_dylibs")
-    set(_hc_cmake_plat
-        -DCMAKE_OSX_ARCHITECTURES=arm64
-        "-DCMAKE_OSX_DEPLOYMENT_TARGET=${FLAGON_SWIFT_DEPLOYMENT_TARGET}"
-        "-DCMAKE_OSX_SYSROOT=${FLAGON_SWIFT_SDK}"
-        -DCURL_CA_NATIVE=ON -DCURL_CA_BUNDLE=none -DCURL_CA_PATH=none
-    )
-else()
-    set(_hc_cc        "${FLAGON_X86_CC}")
-    set(_hc_triple    "x86_64-unknown-freebsd")
-    set(_hc_cflags    "-ffunction-sections -fdata-sections")
-    set(_hc_ldflags   "-L${FLAGON_HOST_CURL_DIR}/lib -Wl,--gc-sections")
-    set(_hc_cmake_plat -DCURL_CA_BUNDLE=/usr/local/share/certs/ca-root-nss.crt)
-endif()
+set(_hc_cc        "${FLAGON_ARM64_CC}")
+set(_hc_triple    "aarch64-apple-darwin")
+set(_hc_cflags    "-mmacosx-version-min=${FLAGON_SWIFT_DEPLOYMENT_TARGET} -isysroot ${FLAGON_SWIFT_SDK}")
+set(_hc_ldflags   "-L${FLAGON_HOST_CURL_DIR}/lib ${_hc_cflags} -Wl,-dead_strip -Wl,-dead_strip_dylibs")
+set(_hc_cmake_plat
+    -DCMAKE_OSX_ARCHITECTURES=arm64
+    "-DCMAKE_OSX_DEPLOYMENT_TARGET=${FLAGON_SWIFT_DEPLOYMENT_TARGET}"
+    "-DCMAKE_OSX_SYSROOT=${FLAGON_SWIFT_SDK}"
+    -DCURL_CA_NATIVE=ON -DCURL_CA_BUNDLE=none -DCURL_CA_PATH=none
+)
 
 _flagon_add_gnutls_ep(ep_host
     PREFIX       "${FLAGON_HOST_CURL_DIR}"
@@ -347,32 +332,22 @@ add_custom_target(host-curl DEPENDS ep_host_curl)
 _flagon_ensure_target(host-curl "${FLAGON_HOST_CURL_STAMP}")
 
 # ==============================================================================
-# 2. x86-deps: x86_64 Wine runtime deps (GnuTLS stack, FreeType, SDL2, Vulkan)
+# 2. x86-deps: x86_64 Wine runtime deps (GnuTLS stack, FreeType, SDL2, static Vulkan-Loader)
 # ==============================================================================
-if(FLAGON_IS_MACOS)
-    set(_x86_host_triple  "x86_64-apple-darwin")
-    set(_x86_build_triple "aarch64-apple-darwin")
-    set(_x86_ldflags      "-L${FLAGON_X86_DEPS}/lib -Wl,-headerpad_max_install_names -Wl,-dead_strip -Wl,-dead_strip_dylibs")
-    set(_x86_shared_ld    "-Wl,-headerpad_max_install_names -Wl,-dead_strip -Wl,-dead_strip_dylibs")
-    set(_x86_cmake_plat
-        -DCMAKE_OSX_ARCHITECTURES=x86_64
-        "-DCMAKE_OSX_DEPLOYMENT_TARGET=${FLAGON_MACOS_DEPLOYMENT_TARGET}"
-        "-DCMAKE_INSTALL_NAME_DIR=${FLAGON_X86_DEPS}/lib"
-    )
-    set(_sdl_plat_args -DSDL_LIBUDEV=OFF -DSDL_HIDAPI_LIBUSB=OFF)
-    set(_vk_wsi_args
-        -DBUILD_WSI_DIRECTFB_SUPPORT=OFF -DBUILD_WSI_XCB_SUPPORT=OFF
-        -DBUILD_WSI_XLIB_SUPPORT=OFF -DBUILD_WSI_WAYLAND_SUPPORT=OFF
-    )
-else()
-    set(_x86_host_triple  "x86_64-unknown-freebsd")
-    set(_x86_build_triple "x86_64-unknown-freebsd")
-    set(_x86_ldflags      "-L${FLAGON_X86_DEPS}/lib -Wl,--gc-sections")
-    set(_x86_shared_ld    "-Wl,--gc-sections")
-    set(_x86_cmake_plat   "")
-    set(_sdl_plat_args    "")
-    set(_vk_wsi_args      -DBUILD_WSI_DIRECTFB_SUPPORT=OFF)
-endif()
+set(_x86_host_triple  "x86_64-apple-darwin")
+set(_x86_build_triple "aarch64-apple-darwin")
+set(_x86_ldflags      "-L${FLAGON_X86_DEPS}/lib -Wl,-headerpad_max_install_names -Wl,-dead_strip -Wl,-dead_strip_dylibs")
+set(_x86_shared_ld    "-Wl,-headerpad_max_install_names -Wl,-dead_strip -Wl,-dead_strip_dylibs")
+set(_x86_cmake_plat
+    -DCMAKE_OSX_ARCHITECTURES=x86_64
+    "-DCMAKE_OSX_DEPLOYMENT_TARGET=${FLAGON_MACOS_DEPLOYMENT_TARGET}"
+    "-DCMAKE_INSTALL_NAME_DIR=${FLAGON_X86_DEPS}/lib"
+)
+set(_sdl_plat_args -DSDL_LIBUDEV=OFF -DSDL_HIDAPI_LIBUSB=OFF)
+set(_vk_wsi_args
+    -DBUILD_WSI_DIRECTFB_SUPPORT=OFF -DBUILD_WSI_XCB_SUPPORT=OFF
+    -DBUILD_WSI_XLIB_SUPPORT=OFF -DBUILD_WSI_WAYLAND_SUPPORT=OFF
+)
 
 set(_x86_cmake_common
     "-DCMAKE_BUILD_TYPE=${FLAGON_CMAKE_SUB_BUILD_TYPE}"
@@ -489,18 +464,21 @@ ExternalProject_Add(ep_x86_vulkan_loader
     CMAKE_ARGS
         ${_x86_cmake_common}
         "-DVULKAN_HEADERS_INSTALL_DIR=${FLAGON_X86_DEPS}"
+        -DCMAKE_SYSTEM_PROCESSOR=x86_64
+        -DAPPLE_STATIC_LOADER=ON -DCMAKE_POSITION_INDEPENDENT_CODE=ON
         -DBUILD_TESTS=OFF -DENABLE_WERROR=OFF
         ${_vk_wsi_args}
-    BUILD_COMMAND   "${CMAKE_COMMAND}" --build <BINARY_DIR> --parallel "${FLAGON_BUILD_JOBS}"
-    INSTALL_COMMAND "${CMAKE_COMMAND}" --install <BINARY_DIR>
+    BUILD_COMMAND   "${CMAKE_COMMAND}" --build <BINARY_DIR> --parallel "${FLAGON_BUILD_JOBS}" --target vulkan
+    INSTALL_COMMAND "${CMAKE_COMMAND}" -E make_directory "${FLAGON_X86_DEPS}/lib"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different <BINARY_DIR>/loader/libvulkan.a "${FLAGON_X86_DEPS}/lib/libvulkan.a"
     EXCLUDE_FROM_ALL TRUE
 )
 
 add_custom_target(x86-deps
     COMMAND "${CMAKE_COMMAND}"
         -DMODE=cleanup_prefix "-DPREFIX=${FLAGON_X86_DEPS}"
-        "-DREMOVE_DIRS=bin;loader;share/info;share/doc;share/man;share/vulkan;share/aclocal;share/licenses"
-        "-DREMOVE_GLOBS=lib/libSPIRV-Tools*;lib/pkgconfig/SPIRV-Tools*;lib/libSDL2_test.a;lib/libSDL2main.a;lib/*.la"
+        "-DREMOVE_DIRS=bin;loader;include/spirv;include/spirv-tools;share/info;share/doc;share/man;share/vulkan;share/aclocal;share/licenses"
+        "-DREMOVE_GLOBS=include/vulkan/*.hpp;include/vulkan/*.cppm;lib/libvulkan*.dylib;lib/libSPIRV-Tools*;lib/pkgconfig/SPIRV-Tools*;lib/libSDL2_test.a;lib/libSDL2main.a;lib/*.la"
         "-DSTAMP=${FLAGON_X86_DEPS_STAMP}"
         -P "${_post_step_script}"
     DEPENDS ep_x86_gnutls ep_x86_freetype ep_x86_sdl2 ep_x86_vulkan_loader
@@ -530,10 +508,7 @@ string(JOIN "," _ff_dmx_csv ${_ff_demuxers})
 string(JOIN "," _ff_prs_csv ${_ff_parsers})
 string(JOIN "," _ff_bsf_csv ${_ff_bsfs})
 separate_arguments(_ff_dbg_list UNIX_COMMAND "${FLAGON_FFMPEG_DEBUG_FLAGS}")
-set(_ff_simd "")
-if(FLAGON_IS_MACOS)
-    set(_ff_simd --disable-avx512 --disable-avx512icl --disable-xop --disable-fma4)
-endif()
+set(_ff_simd --disable-avx512 --disable-avx512icl --disable-xop --disable-fma4)
 
 ExternalProject_Add(ep_ffmpeg
     PREFIX "${_ep_root}/ffmpeg"
@@ -579,238 +554,139 @@ add_custom_target(llvm-mingw
 _flagon_ensure_target(llvm-mingw "${FLAGON_LLVM_MINGW_STAMP}")
 
 # ==============================================================================
-# 5. macOS-only vendor deps: llvm-x86, kosmickrisp, vulkan-validation
+# 5. LLVM x86_64 static libs (Mullion airconv), spirv-llvm-translator, KosmicKrisp
 # ==============================================================================
-if(FLAGON_IS_MACOS)
-    set(FLAGON_LLVM_X86_DIR   "${FLAGON_LLVM_HOST_DIR}/x86_64-apple-darwin")
-    set(FLAGON_LLVM_X86_STAMP "${FLAGON_LLVM_X86_DIR}/.built")
-    set(FLAGON_KK_STAMP       "${FLAGON_VENDOR_DIR}/kosmickrisp/libvulkan_kosmickrisp.dylib")
-    set(FLAGON_VVL_DIR        "${FLAGON_VENDOR_DIR}/vulkan-validation")
-    set(FLAGON_VVL_STAMP      "${FLAGON_VVL_DIR}/.built")
+set(FLAGON_LLVM_X86_DIR   "${FLAGON_LLVM_HOST_DIR}/x86_64-apple-darwin")
+set(FLAGON_LLVM_X86_STAMP "${FLAGON_LLVM_X86_DIR}/.built")
+set(FLAGON_KK_STAMP       "${FLAGON_VENDOR_DIR}/kosmickrisp/libvulkan_kosmickrisp.dylib")
 
-    # 5a. llvm-x86: 52 static LLVM 23 libraries required by Mullion's airconv
-    set(_mullion_llvm_libs
-        LLVMPasses LLVMIRPrinter LLVMHipStdPar LLVMCoroutines LLVMipo
-        LLVMInstrumentation LLVMVectorize LLVMSandboxIR LLVMLinker LLVMFrontendOpenMP
-        LLVMFrontendDirective LLVMFrontendAtomic LLVMFrontendOffloading LLVMObjectYAML
-        LLVMGlobalISel LLVMSelectionDAG LLVMCodeGen LLVMTarget LLVMScalarOpts
-        LLVMInstCombine LLVMObjCARCOpts LLVMCodeGenTypes LLVMCGData LLVMCFGuard
-        LLVMAggressiveInstCombine LLVMTransformUtils LLVMBitWriter LLVMAnalysis
-        LLVMProfileData LLVMSymbolize LLVMDebugInfoBTF LLVMDebugInfoPDB
-        LLVMDebugInfoMSF LLVMDebugInfoCodeView LLVMDebugInfoGSYM LLVMDebugInfoDWARF
-        LLVMObject LLVMTextAPI LLVMMCParser LLVMIRReader LLVMAsmParser LLVMMC
-        LLVMDebugInfoDWARFLowLevel LLVMBitReader LLVMFrontendHLSL LLVMCore LLVMRemarks
-        LLVMBitstreamReader LLVMBinaryFormat LLVMTargetParser LLVMSupport LLVMDemangle
-    )
-    set(_llvm_install_targets install-llvm-headers install-llvm-config)
-    foreach(_lib IN LISTS _mullion_llvm_libs)
-        list(APPEND _llvm_install_targets "install-${_lib}")
-    endforeach()
+# 5a. llvm-x86: 52 static LLVM 23 libraries required by Mullion's airconv
+set(_mullion_llvm_libs
+    LLVMPasses LLVMIRPrinter LLVMHipStdPar LLVMCoroutines LLVMipo
+    LLVMInstrumentation LLVMVectorize LLVMSandboxIR LLVMLinker LLVMFrontendOpenMP
+    LLVMFrontendDirective LLVMFrontendAtomic LLVMFrontendOffloading LLVMObjectYAML
+    LLVMGlobalISel LLVMSelectionDAG LLVMCodeGen LLVMTarget LLVMScalarOpts
+    LLVMInstCombine LLVMObjCARCOpts LLVMCodeGenTypes LLVMCGData LLVMCFGuard
+    LLVMAggressiveInstCombine LLVMTransformUtils LLVMBitWriter LLVMAnalysis
+    LLVMProfileData LLVMSymbolize LLVMDebugInfoBTF LLVMDebugInfoPDB
+    LLVMDebugInfoMSF LLVMDebugInfoCodeView LLVMDebugInfoGSYM LLVMDebugInfoDWARF
+    LLVMObject LLVMTextAPI LLVMMCParser LLVMIRReader LLVMAsmParser LLVMMC
+    LLVMDebugInfoDWARFLowLevel LLVMBitReader LLVMFrontendHLSL LLVMCore LLVMRemarks
+    LLVMBitstreamReader LLVMBinaryFormat LLVMTargetParser LLVMSupport LLVMDemangle
+)
+set(_llvm_install_targets install-llvm-headers install-llvm-config)
+foreach(_lib IN LISTS _mullion_llvm_libs)
+    list(APPEND _llvm_install_targets "install-${_lib}")
+endforeach()
 
-    ExternalProject_Add(ep_llvm_x86
-        PREFIX "${_ep_root}/llvm-x86"
-        SOURCE_DIR "${FLAGON_VENDOR_DIR}/llvm-project/llvm"
-        BINARY_DIR "${FLAGON_VENDOR_DIR}/llvm23-build-x86_64"
-        DOWNLOAD_COMMAND ""
-        DEPENDS ensure-llvm-host
-        CMAKE_GENERATOR Ninja
-        CMAKE_ARGS
-            "-DCMAKE_BUILD_TYPE=${FLAGON_CMAKE_SUB_BUILD_TYPE}"
-            "-DCMAKE_C_COMPILER=${FLAGON_X86_CC}"
-            "-DCMAKE_CXX_COMPILER=${FLAGON_X86_CXX}"
-            -DCMAKE_CXX_STANDARD=26
-            -DCMAKE_C_VISIBILITY_PRESET=hidden
-            -DCMAKE_CXX_VISIBILITY_PRESET=hidden
-            -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON
-            "-DCMAKE_INSTALL_PREFIX=${FLAGON_LLVM_X86_DIR}"
-            -DCMAKE_OSX_ARCHITECTURES=x86_64
-            "-DCMAKE_OSX_DEPLOYMENT_TARGET=${FLAGON_MACOS_DEPLOYMENT_TARGET}"
-            "-DCMAKE_OSX_SYSROOT=${FLAGON_MACOS_SDK}"
-            "-DCMAKE_C_FLAGS=${FLAGON_X86_64_ARCH_FLAGS_STR}"
-            "-DCMAKE_CXX_FLAGS=${FLAGON_X86_64_ARCH_FLAGS_STR}"
-            -DLLVM_HOST_TRIPLE=x86_64-apple-darwin
-            -DLLVM_DEFAULT_TARGET_TRIPLE=x86_64-apple-darwin
-            -DLLVM_TARGETS_TO_BUILD=
-            -DLLVM_ENABLE_PROJECTS=
-            "-DLLVM_ENABLE_ASSERTIONS=${FLAGON_LLVM_ASSERTIONS}"
-            -DLLVM_ENABLE_RTTI=OFF -DLLVM_ENABLE_ZLIB=OFF -DLLVM_ENABLE_ZSTD=OFF
-            -DLLVM_ENABLE_LIBXML2=OFF -DLLVM_ENABLE_LIBEDIT=OFF
-            -DLLVM_ENABLE_CURL=OFF -DLLVM_ENABLE_HTTPLIB=OFF
-            -DLLVM_ENABLE_FFI=OFF -DLLVM_ENABLE_DIA_SDK=OFF -DLLVM_ENABLE_LIBPFM=OFF
-            -DLLVM_ENABLE_Z3_SOLVER=OFF -DLLVM_ENABLE_TELEMETRY=OFF -DLLVM_ENABLE_BACKTRACES=OFF
-            -DLLVM_ENABLE_CRASH_OVERRIDES=OFF -DLLVM_ENABLE_OCAMLDOC=OFF -DLLVM_ENABLE_BINDINGS=OFF
-            -DLLVM_ENABLE_PLUGINS=OFF -DLLVM_BUILD_LLVM_DYLIB=OFF -DLLVM_LINK_LLVM_DYLIB=OFF
-            -DLLVM_BUILD_TOOLS=ON -DLLVM_INCLUDE_TESTS=OFF -DLLVM_BUILD_TESTS=OFF
-            -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_BUILD_EXAMPLES=OFF
-            -DLLVM_INCLUDE_DOCS=OFF -DLLVM_BUILD_DOCS=OFF -DLLVM_INCLUDE_UTILS=OFF
-            -DLLVM_BUILD_UTILS=OFF -DLLVM_OPTIMIZED_TABLEGEN=ON
-        BUILD_COMMAND ""
-        INSTALL_COMMAND "${CMAKE_COMMAND}" -E env CCACHE_DISABLE=1
-            "${CMAKE_COMMAND}" --build <BINARY_DIR> --parallel "${FLAGON_BUILD_JOBS}" --target ${_llvm_install_targets}
-        EXCLUDE_FROM_ALL TRUE
-    )
-    ExternalProject_Add_Step(ep_llvm_x86 verify
-        COMMAND "${CMAKE_COMMAND}" -DMODE=verify_llvm
-            "-DPREFIX=${FLAGON_LLVM_X86_DIR}"
-            "-DEXPECT_ASSERTIONS=${FLAGON_LLVM_ASSERTIONS}"
-            -P "${_post_step_script}"
-        DEPENDEES install
-    )
-    add_custom_target(llvm-x86 DEPENDS ep_llvm_x86)
-    _flagon_ensure_target(llvm-x86 "${FLAGON_LLVM_X86_STAMP}")
-
-    # 5b. vulkan-validation: x86_64 Khronos Vulkan Validation Layers
-    set(_vvl_deps  "${_ep_root}/vvl/deps")
-    set(_vvl_stage "${_ep_root}/vvl/stage")
-    set(_vvl_cmake_common
+ExternalProject_Add(ep_llvm_x86
+    PREFIX "${_ep_root}/llvm-x86"
+    SOURCE_DIR "${FLAGON_VENDOR_DIR}/llvm-project/llvm"
+    BINARY_DIR "${FLAGON_VENDOR_DIR}/llvm23-build-x86_64"
+    DOWNLOAD_COMMAND ""
+    DEPENDS ensure-llvm-host
+    CMAKE_GENERATOR Ninja
+    CMAKE_ARGS
         "-DCMAKE_BUILD_TYPE=${FLAGON_CMAKE_SUB_BUILD_TYPE}"
         "-DCMAKE_C_COMPILER=${FLAGON_X86_CC}"
         "-DCMAKE_CXX_COMPILER=${FLAGON_X86_CXX}"
-        -DCMAKE_OSX_ARCHITECTURES=x86_64
-        "-DCMAKE_OSX_DEPLOYMENT_TARGET=${FLAGON_MACOS_DEPLOYMENT_TARGET}"
+        -DCMAKE_CXX_STANDARD=26
         -DCMAKE_C_VISIBILITY_PRESET=hidden
         -DCMAKE_CXX_VISIBILITY_PRESET=hidden
         -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON
+        "-DCMAKE_INSTALL_PREFIX=${FLAGON_LLVM_X86_DIR}"
+        -DCMAKE_OSX_ARCHITECTURES=x86_64
+        "-DCMAKE_OSX_DEPLOYMENT_TARGET=${FLAGON_MACOS_DEPLOYMENT_TARGET}"
+        "-DCMAKE_OSX_SYSROOT=${FLAGON_MACOS_SDK}"
         "-DCMAKE_C_FLAGS=${FLAGON_X86_64_ARCH_FLAGS_STR}"
         "-DCMAKE_CXX_FLAGS=${FLAGON_X86_64_ARCH_FLAGS_STR}"
-        "-DCMAKE_PREFIX_PATH=${_vvl_deps};${FLAGON_X86_DEPS}"
-        "-DCMAKE_FIND_ROOT_PATH=${_vvl_deps};${FLAGON_X86_DEPS}"
+        -DLLVM_HOST_TRIPLE=x86_64-apple-darwin
+        -DLLVM_DEFAULT_TARGET_TRIPLE=x86_64-apple-darwin
+        -DLLVM_TARGETS_TO_BUILD=
+        -DLLVM_ENABLE_PROJECTS=
+        "-DLLVM_ENABLE_ASSERTIONS=${FLAGON_LLVM_ASSERTIONS}"
+        -DLLVM_ENABLE_RTTI=OFF -DLLVM_ENABLE_ZLIB=OFF -DLLVM_ENABLE_ZSTD=OFF
+        -DLLVM_ENABLE_LIBXML2=OFF -DLLVM_ENABLE_LIBEDIT=OFF
+        -DLLVM_ENABLE_CURL=OFF -DLLVM_ENABLE_HTTPLIB=OFF
+        -DLLVM_ENABLE_FFI=OFF -DLLVM_ENABLE_DIA_SDK=OFF -DLLVM_ENABLE_LIBPFM=OFF
+        -DLLVM_ENABLE_Z3_SOLVER=OFF -DLLVM_ENABLE_TELEMETRY=OFF -DLLVM_ENABLE_BACKTRACES=OFF
+        -DLLVM_ENABLE_CRASH_OVERRIDES=OFF -DLLVM_ENABLE_OCAMLDOC=OFF -DLLVM_ENABLE_BINDINGS=OFF
+        -DLLVM_ENABLE_PLUGINS=OFF -DLLVM_BUILD_LLVM_DYLIB=OFF -DLLVM_LINK_LLVM_DYLIB=OFF
+        -DLLVM_BUILD_TOOLS=ON -DLLVM_INCLUDE_TESTS=OFF -DLLVM_BUILD_TESTS=OFF
+        -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_BUILD_EXAMPLES=OFF
+        -DLLVM_INCLUDE_DOCS=OFF -DLLVM_BUILD_DOCS=OFF -DLLVM_INCLUDE_UTILS=OFF
+        -DLLVM_BUILD_UTILS=OFF -DLLVM_OPTIMIZED_TABLEGEN=ON
+    BUILD_COMMAND ""
+    INSTALL_COMMAND "${CMAKE_COMMAND}" -E env CCACHE_DISABLE=1
+        "${CMAKE_COMMAND}" --build <BINARY_DIR> --parallel "${FLAGON_BUILD_JOBS}" --target ${_llvm_install_targets}
+    EXCLUDE_FROM_ALL TRUE
+)
+ExternalProject_Add_Step(ep_llvm_x86 verify
+    COMMAND "${CMAKE_COMMAND}" -DMODE=verify_llvm
+        "-DPREFIX=${FLAGON_LLVM_X86_DIR}"
+        "-DEXPECT_ASSERTIONS=${FLAGON_LLVM_ASSERTIONS}"
+        -P "${_post_step_script}"
+    DEPENDEES install
+)
+add_custom_target(llvm-x86 DEPENDS ep_llvm_x86)
+_flagon_ensure_target(llvm-x86 "${FLAGON_LLVM_X86_STAMP}")
+
+# 5b. spirv-llvm-translator: LLVMSPIRVLib built against fork vendor/llvm23 (for Mesa mesa_clc)
+set(FLAGON_SPIRV_LLVM_STAMP "${FLAGON_LLVM_HOST_DIR}/lib/pkgconfig/LLVMSPIRVLib.pc")
+ExternalProject_Add(ep_spirv_llvm_headers
+    PREFIX "${_ep_root}/spirv-llvm-headers"
+    DOWNLOAD_DIR "${FLAGON_DOWNLOADS_DIR}"
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    TLS_VERIFY ON
+    URL "https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/${_SPIRV_LLVM_HDR_REV}"
+    URL_HASH "SHA256=${_SPIRV_LLVM_HDR_SHA}"
+    DOWNLOAD_NAME "SPIRV-Headers-5c6004e7.tar.gz"
+    CONFIGURE_COMMAND ""
+    BUILD_COMMAND ""
+    INSTALL_COMMAND ""
+    EXCLUDE_FROM_ALL TRUE
+)
+ExternalProject_Add(ep_spirv_llvm_translator
+    PREFIX "${_ep_root}/spirv-llvm-translator"
+    DOWNLOAD_DIR "${FLAGON_DOWNLOADS_DIR}"
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    TLS_VERIFY ON
+    URL "https://codeload.github.com/KhronosGroup/SPIRV-LLVM-Translator/tar.gz/refs/tags/${_SPIRV_LLVM_VER}"
+    URL_HASH "SHA256=${_SPIRV_LLVM_SHA}"
+    DOWNLOAD_NAME "SPIRV-LLVM-Translator-${_SPIRV_LLVM_VER}.tar.gz"
+    DEPENDS ensure-llvm-host ep_spirv_llvm_headers
+    CMAKE_GENERATOR Ninja
+    CMAKE_ARGS
+        -DCMAKE_BUILD_TYPE=Release
+        "-DCMAKE_C_COMPILER=${FLAGON_ARM64_CC}"
+        "-DCMAKE_CXX_COMPILER=${FLAGON_ARM64_CXX}"
+        -DCMAKE_OSX_ARCHITECTURES=arm64
+        "-DCMAKE_OSX_DEPLOYMENT_TARGET=${FLAGON_MACOS_DEPLOYMENT_TARGET}"
+        "-DCMAKE_OSX_SYSROOT=${FLAGON_MACOS_SDK}"
+        "-DCMAKE_INSTALL_PREFIX=${FLAGON_LLVM_HOST_DIR}"
+        -DCMAKE_MACOSX_RPATH=ON
+        -DCMAKE_INSTALL_RPATH=@loader_path/../lib
+        "-DCMAKE_INSTALL_NAME_DIR=${FLAGON_LLVM_HOST_DIR}/lib"
+        "-DLLVM_DIR=${FLAGON_LLVM_HOST_DIR}/lib/cmake/llvm"
+        "-DLLVM_EXTERNAL_SPIRV_HEADERS_SOURCE_DIR=${_ep_root}/spirv-llvm-headers/src/ep_spirv_llvm_headers"
+        -DLLVM_SPIRV_BUILD_EXTERNAL=YES
+        -DLLVM_SPIRV_INCLUDE_TESTS=OFF
+        -DBUILD_SHARED_LIBS=ON
         ${_ep_ccache_cmake_args}
-    )
+    BUILD_COMMAND   "${CMAKE_COMMAND}" --build <BINARY_DIR> --parallel "${FLAGON_BUILD_JOBS}"
+    INSTALL_COMMAND "${CMAKE_COMMAND}" --install <BINARY_DIR>
+    EXCLUDE_FROM_ALL TRUE
+)
+add_custom_target(spirv-llvm-translator DEPENDS ep_spirv_llvm_translator)
+_flagon_ensure_target(spirv-llvm-translator "${FLAGON_SPIRV_LLVM_STAMP}")
 
-    ExternalProject_Add(ep_vvl_vul
-        PREFIX "${_ep_root}/vvl/vul"
-        DOWNLOAD_DIR "${FLAGON_DOWNLOADS_DIR}"
-        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-        TLS_VERIFY ON
-        URL "https://codeload.github.com/KhronosGroup/Vulkan-Utility-Libraries/tar.gz/refs/tags/${_VULKAN_VER}"
-        URL_HASH "SHA256=${_VUL_SHA}"
-        DOWNLOAD_NAME "Vulkan-Utility-Libraries-${_VULKAN_VER}.tar.gz"
-        DEPENDS ensure-x86-deps
-        CMAKE_GENERATOR Ninja
-        CMAKE_ARGS ${_vvl_cmake_common} "-DCMAKE_INSTALL_PREFIX=${_vvl_deps}"
-            -DUPDATE_DEPS=OFF -DBUILD_TESTS=OFF -DBUILD_WERROR=OFF
-        BUILD_COMMAND   "${CMAKE_COMMAND}" --build <BINARY_DIR> --parallel "${FLAGON_BUILD_JOBS}"
-        INSTALL_COMMAND "${CMAKE_COMMAND}" --install <BINARY_DIR>
-        EXCLUDE_FROM_ALL TRUE
-    )
-
-    ExternalProject_Add(ep_vvl_spirv_headers
-        PREFIX "${_ep_root}/vvl/spirv-headers"
-        DOWNLOAD_DIR "${FLAGON_DOWNLOADS_DIR}"
-        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-        TLS_VERIFY ON
-        URL "https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/refs/tags/${_VULKAN_VER}"
-        URL_HASH "SHA256=${_SPIRV_HEADERS_SHA}"
-        DOWNLOAD_NAME "SPIRV-Headers-${_VULKAN_VER}.tar.gz"
-        CMAKE_GENERATOR Ninja
-        CMAKE_ARGS ${_vvl_cmake_common} "-DCMAKE_INSTALL_PREFIX=${_vvl_deps}" -DSPIRV_HEADERS_ENABLE_TESTS=OFF
-        BUILD_COMMAND   "${CMAKE_COMMAND}" --build <BINARY_DIR> --parallel "${FLAGON_BUILD_JOBS}"
-        INSTALL_COMMAND "${CMAKE_COMMAND}" --install <BINARY_DIR>
-        EXCLUDE_FROM_ALL TRUE
-    )
-
-    # 5c. spirv-llvm-translator: LLVMSPIRVLib built against fork vendor/llvm23 (for Mesa mesa_clc)
-    set(FLAGON_SPIRV_LLVM_STAMP "${FLAGON_LLVM_HOST_DIR}/lib/pkgconfig/LLVMSPIRVLib.pc")
-    ExternalProject_Add(ep_spirv_llvm_headers
-        PREFIX "${_ep_root}/spirv-llvm-headers"
-        DOWNLOAD_DIR "${FLAGON_DOWNLOADS_DIR}"
-        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-        TLS_VERIFY ON
-        URL "https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/${_SPIRV_LLVM_HDR_REV}"
-        URL_HASH "SHA256=${_SPIRV_LLVM_HDR_SHA}"
-        DOWNLOAD_NAME "SPIRV-Headers-5c6004e7.tar.gz"
-        CONFIGURE_COMMAND ""
-        BUILD_COMMAND ""
-        INSTALL_COMMAND ""
-        EXCLUDE_FROM_ALL TRUE
-    )
-    ExternalProject_Add(ep_spirv_llvm_translator
-        PREFIX "${_ep_root}/spirv-llvm-translator"
-        DOWNLOAD_DIR "${FLAGON_DOWNLOADS_DIR}"
-        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-        TLS_VERIFY ON
-        URL "https://codeload.github.com/KhronosGroup/SPIRV-LLVM-Translator/tar.gz/refs/tags/${_SPIRV_LLVM_VER}"
-        URL_HASH "SHA256=${_SPIRV_LLVM_SHA}"
-        DOWNLOAD_NAME "SPIRV-LLVM-Translator-${_SPIRV_LLVM_VER}.tar.gz"
-        DEPENDS ensure-llvm-host ep_spirv_llvm_headers
-        CMAKE_GENERATOR Ninja
-        CMAKE_ARGS
-            -DCMAKE_BUILD_TYPE=Release
-            "-DCMAKE_C_COMPILER=${FLAGON_ARM64_CC}"
-            "-DCMAKE_CXX_COMPILER=${FLAGON_ARM64_CXX}"
-            -DCMAKE_OSX_ARCHITECTURES=arm64
-            "-DCMAKE_OSX_DEPLOYMENT_TARGET=${FLAGON_MACOS_DEPLOYMENT_TARGET}"
-            "-DCMAKE_OSX_SYSROOT=${FLAGON_MACOS_SDK}"
-            "-DCMAKE_INSTALL_PREFIX=${FLAGON_LLVM_HOST_DIR}"
-            -DCMAKE_MACOSX_RPATH=ON
-            -DCMAKE_INSTALL_RPATH=@loader_path/../lib
-            "-DCMAKE_INSTALL_NAME_DIR=${FLAGON_LLVM_HOST_DIR}/lib"
-            "-DLLVM_DIR=${FLAGON_LLVM_HOST_DIR}/lib/cmake/llvm"
-            "-DLLVM_EXTERNAL_SPIRV_HEADERS_SOURCE_DIR=${_ep_root}/spirv-llvm-headers/src/ep_spirv_llvm_headers"
-            -DLLVM_SPIRV_BUILD_EXTERNAL=YES
-            -DLLVM_SPIRV_INCLUDE_TESTS=OFF
-            -DBUILD_SHARED_LIBS=ON
-            ${_ep_ccache_cmake_args}
-        BUILD_COMMAND   "${CMAKE_COMMAND}" --build <BINARY_DIR> --parallel "${FLAGON_BUILD_JOBS}"
-        INSTALL_COMMAND "${CMAKE_COMMAND}" --install <BINARY_DIR>
-        EXCLUDE_FROM_ALL TRUE
-    )
-    add_custom_target(spirv-llvm-translator DEPENDS ep_spirv_llvm_translator)
-    _flagon_ensure_target(spirv-llvm-translator "${FLAGON_SPIRV_LLVM_STAMP}")
-
-    # 5d. kosmickrisp: 2-phase arm64+x86_64 Meson Vulkan-on-Metal driver
-    add_custom_target(kosmickrisp
-        COMMAND ${FLAGON_BUILD_ENV} "${CMAKE_COMMAND}" ${FLAGON_SCRIPT_ARGS}
-                -P "${_cmake_scripts}/BuildKosmicKrisp.cmake"
-        DEPENDS ensure-x86-deps ensure-llvm-host ensure-spirv-llvm-translator
-        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-        COMMENT "Building Mesa KosmicKrisp Vulkan-on-Metal driver (${CMAKE_BUILD_TYPE})"
-        USES_TERMINAL
-    )
-
-    ExternalProject_Add(ep_vvl_spirv_tools
-        PREFIX "${_ep_root}/vvl/spirv-tools"
-        DOWNLOAD_DIR "${FLAGON_DOWNLOADS_DIR}"
-        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-        TLS_VERIFY ON
-        URL "https://codeload.github.com/KhronosGroup/SPIRV-Tools/tar.gz/refs/tags/${_VULKAN_VER}"
-        URL_HASH "SHA256=${_SPIRV_TOOLS_SHA}"
-        DOWNLOAD_NAME "SPIRV-Tools-${_VULKAN_VER}.tar.gz"
-        DEPENDS ep_vvl_spirv_headers
-        CMAKE_GENERATOR Ninja
-        CMAKE_ARGS ${_vvl_cmake_common} "-DCMAKE_INSTALL_PREFIX=${_vvl_deps}"
-            -DBUILD_SHARED_LIBS=OFF
-            "-DSPIRV-Headers_SOURCE_DIR=${_ep_root}/vvl/spirv-headers/src/ep_vvl_spirv_headers"
-            -DSPIRV_SKIP_TESTS=ON -DSPIRV_SKIP_EXECUTABLES=ON -DSPIRV_WERROR=OFF -DSPIRV_TOOLS_BUILD_STATIC=ON
-        BUILD_COMMAND   "${CMAKE_COMMAND}" --build <BINARY_DIR> --parallel "${FLAGON_BUILD_JOBS}"
-        INSTALL_COMMAND "${CMAKE_COMMAND}" --install <BINARY_DIR>
-        EXCLUDE_FROM_ALL TRUE
-    )
-
-    ExternalProject_Add(ep_vvl_layers
-        PREFIX "${_ep_root}/vvl/layers"
-        DOWNLOAD_DIR "${FLAGON_DOWNLOADS_DIR}"
-        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-        TLS_VERIFY ON
-        URL "https://codeload.github.com/KhronosGroup/Vulkan-ValidationLayers/tar.gz/refs/tags/${_VULKAN_VER}"
-        URL_HASH "SHA256=${_VVL_SHA}"
-        DOWNLOAD_NAME "Vulkan-ValidationLayers-${_VULKAN_VER}.tar.gz"
-        DEPENDS ensure-x86-deps ep_vvl_vul ep_vvl_spirv_tools
-        CMAKE_GENERATOR Ninja
-        CMAKE_ARGS ${_vvl_cmake_common} "-DCMAKE_INSTALL_PREFIX=${_vvl_stage}"
-            "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-headerpad_max_install_names -Wl,-dead_strip -Wl,-dead_strip_dylibs"
-            -DUPDATE_DEPS=OFF -DBUILD_TESTS=OFF -DBUILD_WERROR=OFF -DUSE_MIMALLOC=OFF -DVVL_CODEGEN=OFF
-        BUILD_COMMAND   "${CMAKE_COMMAND}" --build <BINARY_DIR> --parallel "${FLAGON_BUILD_JOBS}"
-        INSTALL_COMMAND "${CMAKE_COMMAND}" --install <BINARY_DIR>
-        EXCLUDE_FROM_ALL TRUE
-    )
-    ExternalProject_Add_Step(ep_vvl_layers stage
-        COMMAND "${CMAKE_COMMAND}" -DMODE=stage_vvl
-            "-DSTAGE_DIR=${_vvl_stage}" "-DOUT_DIR=${FLAGON_VVL_DIR}"
-            -P "${_post_step_script}"
-        DEPENDEES install
-    )
-    add_custom_target(vulkan-validation DEPENDS ep_vvl_layers)
-    _flagon_ensure_target(vulkan-validation "${FLAGON_VVL_STAMP}")
-endif()
+# 5c. kosmickrisp: 2-phase arm64+x86_64 Meson Vulkan-on-Metal driver
+add_custom_target(kosmickrisp
+    COMMAND ${FLAGON_BUILD_ENV} "${CMAKE_COMMAND}" ${FLAGON_SCRIPT_ARGS}
+            -P "${_cmake_scripts}/BuildKosmicKrisp.cmake"
+    DEPENDS ensure-x86-deps ensure-llvm-host ensure-spirv-llvm-translator
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    COMMENT "Building Mesa KosmicKrisp Vulkan-on-Metal driver (${CMAKE_BUILD_TYPE})"
+    USES_TERMINAL
+)
+_flagon_ensure_target(kosmickrisp "${FLAGON_KK_STAMP}")

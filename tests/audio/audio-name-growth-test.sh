@@ -28,7 +28,7 @@ set -uo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$PROJECT_DIR/tests/lib/bottles.sh"
-. "$PROJECT_DIR/scripts/lib/common.sh"
+. "$PROJECT_DIR/tests/lib/common.sh"
 
 FLAGON_WINE_LIB="$INSTALL_DIR/Wine"
 PROBE="$PROJECT_DIR/tests/audio/audio-device-name-test32.exe"

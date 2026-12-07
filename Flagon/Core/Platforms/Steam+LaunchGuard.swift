@@ -21,7 +21,7 @@ import Darwin
 import Foundation
 
 // Single-instance launch guard: keeps Steam to one clean CEF login tree.
-extension Steam {
+public enum Steam {
     /// Substrings unique to Steam's Wine-side process tree — the client `steam.exe`,
     /// its CEF host `steamwebhelper` / `cef.win64` / `cef.win32` subprocesses, and
     /// the background `steamservice` / `steamerrorreporter`. Matched against each
@@ -158,12 +158,10 @@ extension Steam {
                 let layer = entry[kCGWindowLayer as String] as? Int,
                 layer == 0
             else { continue }
-            if let boundsDict = entry[kCGWindowBounds as String] as? NSDictionary,
-                let rect = CGRect(dictionaryRepresentation: boundsDict),
-                rect.width >= 80, rect.height >= 60
-            {
-                return true
-            }
+            guard let boundsDict = entry[kCGWindowBounds as String] as? NSDictionary,
+                let rect = CGRect(dictionaryRepresentation: boundsDict)
+            else { continue }
+            if rect.width >= 80, rect.height >= 60 { return true }
         }
         return false
     }
@@ -186,22 +184,7 @@ extension Steam {
                 return
             }
 
-            let webHelpers = WineProcesses.matching(patterns: ["steamwebhelper"], in: bottle).count
-            if webHelpers >= 3 && stage < 3 {
-                stage = 3
-                progress = max(progress, 0.76)
-                await onProgress(
-                    progress,
-                    String(localized: "launch.loadingSteamUI", defaultValue: "Loading Steam UI…")
-                )
-            } else if webHelpers >= 1 && stage < 2 {
-                stage = 2
-                progress = max(progress, 0.52)
-                await onProgress(
-                    progress,
-                    String(localized: "launch.startingWebHelper", defaultValue: "Starting Web Helper…")
-                )
-            }
+            await updateWebHelperProgress(in: bottle, stage: &stage, progress: &progress, onProgress: onProgress)
 
             let running = !WineProcesses.matching(patterns: ["steam.exe"], in: bottle).isEmpty
             if running {
@@ -223,18 +206,44 @@ extension Steam {
             }
 
             // Smoothly ease toward the next milestone ceiling so the pour stays fluid.
-            let ceiling: Double = switch stage {
-            case 0: 0.30
-            case 1: 0.49
-            case 2: 0.73
-            default: 0.94
-            }
+            let ceiling = progressCeiling(for: stage)
             if progress < ceiling {
                 progress = min(ceiling, progress + (ceiling - progress) * 0.08 + 0.004)
                 await onProgress(progress, nil)
             }
 
             try? await Task.sleep(for: .milliseconds(250))
+        }
+    }
+
+    private static func progressCeiling(for stage: Int) -> Double {
+        switch stage {
+        case 0: 0.30
+        case 1: 0.49
+        case 2: 0.73
+        default: 0.94
+        }
+    }
+
+    private static func updateWebHelperProgress(
+        in bottle: Bottle, stage: inout Int, progress: inout Double,
+        onProgress: @Sendable (Double, String?) async -> Void
+    ) async {
+        let webHelpers = WineProcesses.matching(patterns: ["steamwebhelper"], in: bottle).count
+        if webHelpers >= 3 && stage < 3 {
+            stage = 3
+            progress = max(progress, 0.76)
+            await onProgress(
+                progress,
+                String(localized: "launch.loadingSteamUI", defaultValue: "Loading Steam UI…")
+            )
+        } else if webHelpers >= 1 && stage < 2 {
+            stage = 2
+            progress = max(progress, 0.52)
+            await onProgress(
+                progress,
+                String(localized: "launch.startingWebHelper", defaultValue: "Starting Web Helper…")
+            )
         }
     }
 }

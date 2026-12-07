@@ -15,6 +15,21 @@
 #include <span>
 #include <utility>
 
+#ifdef X87JIT_NTDLL_STATIC
+extern "C" {
+void *x87jit_os_malloc(size_t n);
+void *x87jit_os_calloc(size_t count, size_t size);
+void x87jit_os_free(void *p);
+}
+#define X87JIT_MALLOC(n) x87jit_os_malloc(n)
+#define X87JIT_CALLOC(c, s) x87jit_os_calloc(c, s)
+#define X87JIT_FREE(p) x87jit_os_free(p)
+#else
+#define X87JIT_MALLOC(n) std::malloc(n)
+#define X87JIT_CALLOC(c, s) std::calloc(c, s)
+#define X87JIT_FREE(p) std::free(p)
+#endif
+
 namespace x87jit {
 namespace {
 
@@ -1121,13 +1136,13 @@ public:
                          int32_t parent_frame_dist) noexcept {
     if (call_depth > kMaxCallDepth || parent_frame_dist < 0)
       return std::unexpected(X87JIT_UNSUPPORTED);
-    auto *buf = static_cast<uint8_t *>(std::malloc(kMaxFnBytes));
+    auto *buf = static_cast<uint8_t *>(X87JIT_MALLOC(kMaxFnBytes));
     if (!buf)
       return std::unexpected(X87JIT_NO_MEMORY);
     const size_t avail =
         read_fn_bytes(reader, ctx, fn_addr, std::span<uint8_t>{buf, kMaxFnBytes});
     if (avail == 0) {
-      std::free(buf);
+      X87JIT_FREE(buf);
       return std::unexpected(X87JIT_UNSUPPORTED);
     }
     const std::span<const uint8_t> bytes{buf, avail};
@@ -1137,12 +1152,12 @@ public:
     for (size_t at = 0; at < bytes.size();) {
       if (failed || ++fn_insns > kMaxInsnsPerFn ||
           ++total_insns > kMaxTotalInsns) {
-        std::free(buf);
+        X87JIT_FREE(buf);
         return std::unexpected(X87JIT_UNSUPPORTED);
       }
       auto d = decode_one(bytes, at, fn_addr);
       if (!d) {
-        std::free(buf);
+        X87JIT_FREE(buf);
         return std::unexpected(d.error());
       }
       at += d->len;
@@ -1150,13 +1165,13 @@ public:
       const int32_t cur_frame_dist = parent_frame_dist - esp_delta;
 
       if (d->kind == InsnKind::Ret) {
-        std::free(buf);
+        X87JIT_FREE(buf);
         if (esp_delta != 0)
           return std::unexpected(X87JIT_UNSUPPORTED);
         return static_cast<uint16_t>(d->imm);
       }
       if (d->kind == InsnKind::Jmp || d->kind == InsnKind::Jcc) {
-        std::free(buf);
+        X87JIT_FREE(buf);
         return std::unexpected(X87JIT_UNSUPPORTED);
       }
 
@@ -1165,12 +1180,12 @@ public:
         auto cret = inline_straight_callee(reader, ctx, d->target,
                                            call_depth + 1, cur_frame_dist + 4);
         if (!cret) {
-          std::free(buf);
+          X87JIT_FREE(buf);
           return cret;
         }
         emit_lea_esp(static_cast<int32_t>(4u + *cret));
         if (!update_esp_delta(esp_delta, static_cast<int64_t>(*cret))) {
-          std::free(buf);
+          X87JIT_FREE(buf);
           return std::unexpected(X87JIT_UNSUPPORTED);
         }
         continue;
@@ -1188,7 +1203,7 @@ public:
         bool consumed_next = false;
         if (!emit_x87(*d, call_depth, cur_frame_dist,
                       has_next ? &next_ins : nullptr, false, consumed_next)) {
-          std::free(buf);
+          X87JIT_FREE(buf);
           return std::unexpected(X87JIT_UNSUPPORTED);
         }
         if (consumed_next)
@@ -1197,11 +1212,11 @@ public:
       }
 
       if (!emit_non_x87(*d, call_depth, cur_frame_dist, esp_delta)) {
-        std::free(buf);
+        X87JIT_FREE(buf);
         return std::unexpected(X87JIT_UNSUPPORTED);
       }
     }
-    std::free(buf);
+    X87JIT_FREE(buf);
     return std::unexpected(X87JIT_UNSUPPORTED);
   }
 
@@ -1436,7 +1451,7 @@ public:
       unsigned insn_count = 0;
       unsigned fixup_count = 0;
     };
-    auto *cfg = static_cast<CfgWork *>(std::calloc(1, sizeof(CfgWork)));
+    auto *cfg = static_cast<CfgWork *>(X87JIT_CALLOC(1, sizeof(CfgWork)));
     if (!cfg)
       return std::unexpected(X87JIT_NO_MEMORY);
     cfg->off_to_idx.fill(-1);
@@ -1469,7 +1484,7 @@ public:
     AbstractState entry_st{};
     entry_st.valid = true;
     if (!enqueue(entry_off, entry_st, false)) {
-      std::free(cfg);
+      X87JIT_FREE(cfg);
       return std::unexpected(X87JIT_UNSUPPORTED);
     }
 
@@ -1516,7 +1531,7 @@ public:
       case InsnKind::CallRel32: {
         // Heap-allocate probe to avoid placing a 65 KB BlockEmitter on the stack.
         auto *probe = static_cast<BlockEmitter *>(
-            std::calloc(1, sizeof(BlockEmitter)));
+            X87JIT_CALLOC(1, sizeof(BlockEmitter)));
         if (!probe) {
           cfg_ok = false;
           break;
@@ -1536,7 +1551,7 @@ public:
             cfg_ok = enqueue(static_cast<uint16_t>(ins.guest_off + ins.len), st,
                              false);
         }
-        std::free(probe);
+        X87JIT_FREE(probe);
         break;
       }
       case InsnKind::PushReg:
@@ -1581,7 +1596,7 @@ public:
     }
 
     if (!cfg_ok || !has_ret) {
-      std::free(cfg);
+      X87JIT_FREE(cfg);
       return std::unexpected(X87JIT_UNSUPPORTED);
     }
 
@@ -1598,7 +1613,7 @@ public:
       const DecodedInsn &a = cfg->insns[order[k]];
       const DecodedInsn &b = cfg->insns[order[k + 1]];
       if (a.guest_off + a.len > b.guest_off) {
-        std::free(cfg);
+        X87JIT_FREE(cfg);
         return std::unexpected(X87JIT_UNSUPPORTED);
       }
     }
@@ -1644,7 +1659,7 @@ public:
       int32_t esp_delta = st.esp_delta;
 
       if (++total_insns > kMaxTotalInsns || failed) {
-        std::free(cfg);
+        X87JIT_FREE(cfg);
         return std::unexpected(X87JIT_UNSUPPORTED);
       }
 
@@ -1652,7 +1667,7 @@ public:
       case InsnKind::Ret:
         if (k + 1 < order_count) {
           if (cfg->fixup_count >= kMaxCfgBranches) {
-            std::free(cfg);
+            X87JIT_FREE(cfg);
             return std::unexpected(X87JIT_UNSUPPORTED);
           }
           emit8(0xe9);
@@ -1663,7 +1678,7 @@ public:
         break;
       case InsnKind::Jmp:
         if (cfg->fixup_count >= kMaxCfgBranches) {
-          std::free(cfg);
+          X87JIT_FREE(cfg);
           return std::unexpected(X87JIT_UNSUPPORTED);
         }
         emit8(0xe9);
@@ -1673,7 +1688,7 @@ public:
         break;
       case InsnKind::Jcc:
         if (cfg->fixup_count >= kMaxCfgBranches) {
-          std::free(cfg);
+          X87JIT_FREE(cfg);
           return std::unexpected(X87JIT_UNSUPPORTED);
         }
         emit8(0x0f);
@@ -1687,7 +1702,7 @@ public:
         auto cret = inline_straight_callee(reader, ctx, ins.target, 1,
                                            -esp_delta + 4);
         if (!cret) {
-          std::free(cfg);
+          X87JIT_FREE(cfg);
           return std::unexpected(cret.error());
         }
         emit_lea_esp(static_cast<int32_t>(4u + *cret));
@@ -1706,7 +1721,7 @@ public:
         bool consumed_next = false;
         if (!emit_x87(ins, 0, -esp_delta, next_ptr, next_is_target,
                       consumed_next)) {
-          std::free(cfg);
+          X87JIT_FREE(cfg);
           return std::unexpected(X87JIT_UNSUPPORTED);
         }
         if (consumed_next)
@@ -1715,7 +1730,7 @@ public:
       }
       default:
         if (!emit_non_x87(ins, 0, -esp_delta, esp_delta)) {
-          std::free(cfg);
+          X87JIT_FREE(cfg);
           return std::unexpected(X87JIT_UNSUPPORTED);
         }
         break;
@@ -1728,7 +1743,7 @@ public:
         const uint16_t fall_off = static_cast<uint16_t>(ins.guest_off + ins.len);
         if (k + 1 >= order_count || cfg->insns[order[k + 1]].guest_off != fall_off) {
           if (cfg->fixup_count >= kMaxCfgBranches) {
-            std::free(cfg);
+            X87JIT_FREE(cfg);
             return std::unexpected(X87JIT_UNSUPPORTED);
           }
           emit8(0xe9);
@@ -1746,7 +1761,7 @@ public:
       } else {
         const int16_t tidx = cfg->off_to_idx[fx.target_guest_off];
         if (tidx < 0) {
-          std::free(cfg);
+          X87JIT_FREE(cfg);
           return std::unexpected(X87JIT_UNSUPPORTED);
         }
         patch_rel32(fx.patch_pos, cfg->emit_pos[static_cast<unsigned>(tidx)]);
@@ -1755,7 +1770,7 @@ public:
 
     x87_depth = ret_depth;
     x87_map[0] = ret_reg0;
-    std::free(cfg);
+    X87JIT_FREE(cfg);
     return ret_imm;
   }
 };
@@ -1783,12 +1798,12 @@ x87jit_build_block_ex(x87jit_read_fn reader, void *ctx,
   // the exact bitmask of touched XMM registers and constants, then emit a
   // minimal prologue/epilogue into `out`.
   auto *body = static_cast<x87jit::BlockEmitter *>(
-      std::calloc(1, sizeof(x87jit::BlockEmitter)));
+      X87JIT_CALLOC(1, sizeof(x87jit::BlockEmitter)));
   auto *out = static_cast<x87jit::BlockEmitter *>(
-      std::calloc(1, sizeof(x87jit::BlockEmitter)));
+      X87JIT_CALLOC(1, sizeof(x87jit::BlockEmitter)));
   if (!body || !out) {
-    std::free(body);
-    std::free(out);
+    X87JIT_FREE(body);
+    X87JIT_FREE(out);
     return X87JIT_NO_MEMORY;
   }
 
@@ -1962,8 +1977,8 @@ x87jit_build_block_ex(x87jit_read_fn reader, void *ctx,
       info->stolen_bytes = body->stolen_bytes;
     }
   }
-  std::free(body);
-  std::free(out);
+  X87JIT_FREE(body);
+  X87JIT_FREE(out);
   return ok ? X87JIT_OK : X87JIT_UNSUPPORTED;
 }
 

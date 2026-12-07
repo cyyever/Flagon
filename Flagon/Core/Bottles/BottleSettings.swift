@@ -70,7 +70,6 @@ public struct PinnedProgram: Codable, Hashable, Equatable {
 public struct BottleInfo: Codable, Equatable {
     var name: String = "Bottle"
     var pins: [PinnedProgram] = []
-    var blocklist: [URL] = []
 
     public init() {}
 
@@ -78,7 +77,6 @@ public struct BottleInfo: Codable, Equatable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.name = container.decodeResilient(String.self, forKey: .name, default: "Bottle")
         self.pins = container.decodeResilient([PinnedProgram].self, forKey: .pins, default: [])
-        self.blocklist = container.decodeResilient([URL].self, forKey: .blocklist, default: [])
     }
 }
 
@@ -109,12 +107,6 @@ public struct BottleSettings: Codable, Equatable {
     public var pins: [PinnedProgram] {
         get { return info.pins }
         set { info.pins = newValue }
-    }
-
-    /// The blocked applications on this bottle
-    public var blocklist: [URL] {
-        get { return info.blocklist }
-        set { info.blocklist = newValue }
     }
 
     @discardableResult

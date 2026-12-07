@@ -23,42 +23,18 @@ public struct BitmapInfoHeader: Hashable {
     public let size: UInt32
     public let width: Int32
     public let height: Int32
-    public let planes: UInt16
     public let bitCount: UInt16
-    public let compression: BitmapCompression
-    public let sizeImage: UInt32
-    public let xPelsPerMeter: Int32
-    public let yPelsPerMeter: Int32
     public let clrUsed: UInt32
-    public let clrImportant: UInt32
 
     public let originDirection: BitmapOriginDirection
     public let colorFormat: ColorFormat
 
     init(handle: FileHandle, offset: UInt64) {
-        var offset = offset
         self.size = handle.extract(UInt32.self, offset: offset) ?? 0
-        offset += 4
-        self.width = handle.extract(Int32.self, offset: offset) ?? 0
-        offset += 4
-        self.height = handle.extract(Int32.self, offset: offset) ?? 0
-        offset += 4
-        self.planes = handle.extract(UInt16.self, offset: offset) ?? 0
-        offset += 2
-        self.bitCount = handle.extract(UInt16.self, offset: offset) ?? 0
-        offset += 2
-        self.compression = BitmapCompression(rawValue: handle.extract(UInt32.self, offset: offset) ?? 0) ?? .rgb
-        offset += 4
-        self.sizeImage = handle.extract(UInt32.self, offset: offset) ?? 0
-        offset += 4
-        self.xPelsPerMeter = handle.extract(Int32.self, offset: offset) ?? 0
-        offset += 4
-        self.yPelsPerMeter = handle.extract(Int32.self, offset: offset) ?? 0
-        offset += 4
-        self.clrUsed = handle.extract(UInt32.self, offset: offset) ?? 0
-        offset += 4
-        self.clrImportant = handle.extract(UInt32.self, offset: offset) ?? 0
-        offset += 4
+        self.width = handle.extract(Int32.self, offset: offset + 4) ?? 0
+        self.height = handle.extract(Int32.self, offset: offset + 8) ?? 0
+        self.bitCount = handle.extract(UInt16.self, offset: offset + 14) ?? 0
+        self.clrUsed = handle.extract(UInt32.self, offset: offset + 32) ?? 0
 
         self.originDirection = self.height < 0 ? .upperLeft : .bottomLeft
         self.colorFormat = ColorFormat(rawValue: bitCount) ?? .unknown
@@ -212,19 +188,6 @@ public struct ColorQuad {
     var green: UInt8
     var blue: UInt8
     var alpha: UInt8
-}
-
-public enum BitmapCompression: UInt32 {
-    case rgb = 0x0000
-    case rle8 = 0x0001
-    case rle4 = 0x0002
-    case bitfields = 0x0003
-    case jpeg = 0x0004
-    case png = 0x0005
-    case alphaBitfields = 0x0006
-    case cmyk = 0x000B
-    case cmykRle8 = 0x000C
-    case cmykRle4 = 0x000D
 }
 
 public enum BitmapOriginDirection {

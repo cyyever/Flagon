@@ -14,23 +14,18 @@ if(NOT EXISTS "${FLAGON_BUILD_ENV_FILE}")
 endif()
 include("${FLAGON_BUILD_ENV_FILE}")
 
-# Allow explicit CLI/env overrides of parallelism or ccache disable.
+# Allow explicit CLI override of parallelism or standard CCACHE_DISABLE=1.
 if(DEFINED FLAGON_BUILD_JOBS AND NOT "${FLAGON_BUILD_JOBS}" STREQUAL "")
     set(BUILD_JOBS "${FLAGON_BUILD_JOBS}")
-elseif(DEFINED ENV{FLAGON_BUILD_JOBS} AND NOT "$ENV{FLAGON_BUILD_JOBS}" STREQUAL "")
-    set(BUILD_JOBS "$ENV{FLAGON_BUILD_JOBS}")
 endif()
 
-if("$ENV{FLAGON_CCACHE}" STREQUAL "0" OR "$ENV{CCACHE_DISABLE}" STREQUAL "1")
+if("$ENV{CCACHE_DISABLE}" STREQUAL "1")
     set(USE_CCACHE FALSE)
-    set(ENV{CCACHE_DISABLE} "1")
 endif()
 
-if(FLAGON_IS_MACOS)
-    set(ENV{MACOSX_DEPLOYMENT_TARGET} "${MACOS_DEPLOYMENT_TARGET}")
-    if(IS_DIRECTORY "/Library/Developer/CommandLineTools")
-        set(ENV{DEVELOPER_DIR} "/Library/Developer/CommandLineTools")
-    endif()
+set(ENV{MACOSX_DEPLOYMENT_TARGET} "${MACOS_DEPLOYMENT_TARGET}")
+if(IS_DIRECTORY "/Library/Developer/CommandLineTools")
+    set(ENV{DEVELOPER_DIR} "/Library/Developer/CommandLineTools")
 endif()
 
 function(flagon_run)
@@ -190,7 +185,7 @@ endfunction()
 # Relocate a Mach-O binary's LC_ID_DYLIB, LC_LOAD_DYLIB, and LC_RPATH entries
 # pointing into vendor/x86-deps/ to @rpath/<leaf> (and strip build-tree rpaths).
 function(flagon_relocate_to_rpath macho_file)
-    if(NOT FLAGON_IS_MACOS OR NOT EXISTS "${macho_file}")
+    if(NOT EXISTS "${macho_file}")
         return()
     endif()
 
@@ -232,15 +227,11 @@ endfunction()
 # Construct clean PATH for x86_64 Wine configure + make.
 function(flagon_wine_clean_path out_var)
     flagon_require_llvm_mingw()
-    if(FLAGON_IS_MACOS)
-        set(_clt_bin "")
-        if(IS_DIRECTORY "/Library/Developer/CommandLineTools/usr/bin")
-            set(_clt_bin "/Library/Developer/CommandLineTools/usr/bin:")
-        endif()
-        set(${out_var} "${LLVM_MINGW_BIN}:${BREW_PREFIX}/opt/bison/bin:${BREW_PREFIX}/bin:${_clt_bin}/usr/bin:/bin:/usr/sbin:/sbin" PARENT_SCOPE)
-    else()
-        set(${out_var} "${LLVM_MINGW_BIN}:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" PARENT_SCOPE)
+    set(_clt_bin "")
+    if(IS_DIRECTORY "/Library/Developer/CommandLineTools/usr/bin")
+        set(_clt_bin "/Library/Developer/CommandLineTools/usr/bin:")
     endif()
+    set(${out_var} "${LLVM_MINGW_BIN}:${BREW_PREFIX}/opt/bison/bin:${BREW_PREFIX}/bin:${_clt_bin}/usr/bin:/bin:/usr/sbin:/sbin" PARENT_SCOPE)
 endfunction()
 
 # Idempotently apply patch_dir/*.patch to a git worktree (e.g., vendor/mesa).

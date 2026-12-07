@@ -4,11 +4,6 @@
 
 set(_out "${CMAKE_CURRENT_BINARY_DIR}")
 
-# Maintain a preset-aware build/runtime-media symlink for vendor/proton-wine's Makefile.in.
-file(MAKE_DIRECTORY "${CMAKE_SOURCE_DIR}/build")
-file(REMOVE "${CMAKE_SOURCE_DIR}/build/runtime-media")
-file(CREATE_LINK "${_out}" "${CMAKE_SOURCE_DIR}/build/runtime-media" SYMBOLIC)
-
 set(FLAGON_MEDIA_LIB          "${_out}/libflagon_media.a"        PARENT_SCOPE)
 set(FLAGON_WMQUEUE_I386_LIB   "${_out}/libflagon_wmqueue-i386.a" PARENT_SCOPE)
 set(FLAGON_WMQUEUE_X86_64_LIB "${_out}/libflagon_wmqueue-x86_64.a" PARENT_SCOPE)
@@ -89,38 +84,40 @@ add_custom_target(flagon-wmqueue
 )
 add_dependencies(flagon-wmqueue ensure-llvm-mingw)
 
-# --- ASan + UBSan unit tests ---
-_flagon_media_x86_obj(transform "-san" ${_san_flags})
-_flagon_media_x86_obj(decoder   "-san" ${_san_flags})
+if(FLAGON_BUILD_TESTS)
+    # --- ASan + UBSan unit tests ---
+    _flagon_media_x86_obj(transform "-san" ${_san_flags})
+    _flagon_media_x86_obj(decoder   "-san" ${_san_flags})
 
-add_custom_command(
-    OUTPUT "${_out}/test_media"
-    COMMAND "${FLAGON_X86_CXX}" ${_san_flags} "-I${CMAKE_CURRENT_SOURCE_DIR}"
+    add_custom_command(
+        OUTPUT "${_out}/test_media"
+        COMMAND "${FLAGON_X86_CXX}" ${_san_flags} "-I${CMAKE_CURRENT_SOURCE_DIR}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/test_media.cpp"
+                "${_out}/transform-san.o" "${_out}/decoder-san.o"
+                ${_ffmpeg_link} -o "${_out}/test_media"
+        DEPENDS
             "${CMAKE_CURRENT_SOURCE_DIR}/test_media.cpp"
-            "${_out}/transform-san.o" "${_out}/decoder-san.o"
-            ${_ffmpeg_link} -o "${_out}/test_media"
-    DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/test_media.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/flagon_media.h"
-        "${_out}/transform-san.o"
-        "${_out}/decoder-san.o"
-    COMMENT "Linking test_media (x86_64 ASan+UBSan)"
-    VERBATIM
-)
+            "${CMAKE_CURRENT_SOURCE_DIR}/flagon_media.h"
+            "${_out}/transform-san.o"
+            "${_out}/decoder-san.o"
+        COMMENT "Linking test_media (x86_64 ASan+UBSan)"
+        VERBATIM
+    )
 
-add_executable(test_wm_queue EXCLUDE_FROM_ALL
-    test_wm_queue.cpp
-    wm_queue.cpp
-)
-target_include_directories(test_wm_queue PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-target_compile_options(test_wm_queue PRIVATE
-    -fno-exceptions -fno-rtti -ftrivial-auto-var-init=zero
-    -Wall -Wextra -Werror
-    -UNDEBUG -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
-)
-target_link_options(test_wm_queue PRIVATE -fsanitize=address,undefined)
+    add_executable(test_wm_queue EXCLUDE_FROM_ALL
+        test_wm_queue.cpp
+        wm_queue.cpp
+    )
+    target_include_directories(test_wm_queue PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_compile_options(test_wm_queue PRIVATE
+        -fno-exceptions -fno-rtti -ftrivial-auto-var-init=zero
+        -Wall -Wextra -Werror
+        -UNDEBUG -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
+    )
+    target_link_options(test_wm_queue PRIVATE -fsanitize=address,undefined)
 
-add_custom_target(flagon-media-tests
-    DEPENDS "${_out}/test_media" test_wm_queue
-)
-add_dependencies(flagon-media-tests ensure-ffmpeg)
+    add_custom_target(flagon-media-tests
+        DEPENDS "${_out}/test_media" test_wm_queue
+    )
+    add_dependencies(flagon-media-tests ensure-ffmpeg)
+endif()

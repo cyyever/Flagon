@@ -29,9 +29,9 @@ extension Program {
     }
 
     /// The single entry point for launching a program in a bottle. Every caller —
-    /// GUI buttons, pins, the file-open sheet, and the CLI — goes through here, so
-    /// bottle preparation (Steam's CEF wrapper, DXVK auto-drop) happens exactly
-    /// once, and there is only one way to run a program.
+    /// GUI buttons, pins, and the file-open sheet — goes through here for process
+    /// cleanup and launch feedback. Runtime defaults and graphics DLL selection
+    /// are provided by the installed Proton build.
     public func launch() async {
         let alreadyLaunching = await MainActor.run { bottle.isLaunching(url) }
         if alreadyLaunching { return }
@@ -72,28 +72,7 @@ extension Program {
             try await Wine.runProgram(
                 at: url, bottle: bottle, environment: generateEnvironment(), gameMode: true
             )
-            if isSteam {
-                let targetBottle = bottle
-                await Steam.waitForWindowAfterLaunch(in: targetBottle) { progress, status in
-                    if let status {
-                        await targetBottle.updateLaunchingStatus(status, progress: progress)
-                    } else {
-                        await targetBottle.updateLaunchingProgress(progress)
-                    }
-                }
-            } else {
-                // Keep feedback visible briefly until a window maps (bounded ~3s) so
-                // double-clicking an exe never feels unresponsive.
-                for tick in 0..<12 {
-                    if Steam.hasVisibleBottleWindow(in: bottle) {
-                        await bottle.updateLaunchingProgress(1.0)
-                        try? await Task.sleep(for: .milliseconds(250))
-                        break
-                    }
-                    await bottle.updateLaunchingProgress(0.25 + Double(tick) * 0.06)
-                    try? await Task.sleep(for: .milliseconds(250))
-                }
-            }
+            await waitForLaunchWindow(isSteam: isSteam)
         } catch {
             await bottle.endLaunching(url)
             await showRunError(message: error.localizedDescription)
@@ -105,6 +84,31 @@ extension Program {
             WineProcesses.runningPinnedURLs(for: [targetBottle])[targetBottle.url] ?? []
         }.value
         await bottle.updateRunningPrograms(snapshot)
+    }
+
+    private func waitForLaunchWindow(isSteam: Bool) async {
+        if isSteam {
+            let targetBottle = bottle
+            await Steam.waitForWindowAfterLaunch(in: targetBottle) { progress, status in
+                if let status {
+                    await targetBottle.updateLaunchingStatus(status, progress: progress)
+                } else {
+                    await targetBottle.updateLaunchingProgress(progress)
+                }
+            }
+        } else {
+            // Keep feedback visible briefly until a window maps (bounded ~3s) so
+            // double-clicking an exe never feels unresponsive.
+            for tick in 0..<12 {
+                if Steam.hasVisibleBottleWindow(in: bottle) {
+                    await bottle.updateLaunchingProgress(1.0)
+                    try? await Task.sleep(for: .milliseconds(250))
+                    break
+                }
+                await bottle.updateLaunchingProgress(0.25 + Double(tick) * 0.06)
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
     }
 
     @MainActor private func showRunError(message: String) {

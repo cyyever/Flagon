@@ -30,25 +30,17 @@ if(EXISTS "${_curl_lib_dir}/libnghttp2.a")
     list(INSERT _static_lib_names 1 nghttp2)
 endif()
 
-if(FLAGON_IS_MACOS)
-    set(_swift_link_flags "-L${_curl_lib_dir}")
-    foreach(_name IN LISTS _static_lib_names)
-        list(APPEND _swift_link_flags -Xlinker "-hidden-l${_name}")
-    endforeach()
-    list(APPEND _swift_link_flags
-        -framework Security
-        -framework CoreFoundation
-        -framework SystemConfiguration
-        -lz
-        -lc++
-    )
-else()
-    set(_swift_link_flags "")
-    foreach(_name IN LISTS _static_lib_names)
-        list(APPEND _swift_link_flags "${_curl_lib_dir}/lib${_name}.a")
-    endforeach()
-    list(APPEND _swift_link_flags -lz -lpthread -lc++)
-endif()
+set(_swift_link_flags "-L${_curl_lib_dir}")
+foreach(_name IN LISTS _static_lib_names)
+    list(APPEND _swift_link_flags -Xlinker "-hidden-l${_name}")
+endforeach()
+list(APPEND _swift_link_flags
+    -framework Security
+    -framework CoreFoundation
+    -framework SystemConfiguration
+    -lz
+    -lc++
+)
 
 set(FLAGON_HTTP_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include" PARENT_SCOPE)
 set(FLAGON_HTTP_LINK_FLAGS  "${_swift_link_flags}"                PARENT_SCOPE)
@@ -79,34 +71,33 @@ else()
 endif()
 add_custom_target(flagon-http DEPENDS flagon_http)
 
-# --- ASan + UBSan unit test ---
-add_executable(test_http EXCLUDE_FROM_ALL
-    tests/test_http.cpp
-    src/downloader.cpp
-)
-add_dependencies(test_http ensure-host-curl)
-target_include_directories(test_http PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
-target_compile_options(test_http PRIVATE
-    ${_cxx26_opts}
-    -UNDEBUG -O1 -g
-    -fsanitize=address,undefined
-    -fno-omit-frame-pointer
-)
-target_link_options(test_http PRIVATE -fsanitize=address,undefined)
-if(_has_curl_config)
-    target_link_libraries(test_http PRIVATE CURL::libcurl)
-else()
-    set(_fallback_libs "")
-    foreach(_name IN LISTS _static_lib_names)
-        list(APPEND _fallback_libs "${_curl_lib_dir}/lib${_name}.a")
-    endforeach()
-    target_include_directories(test_http PRIVATE "${_curl_inc_dir}")
-    target_compile_definitions(test_http PRIVATE CURL_STATICLIB)
-    target_link_libraries(test_http PRIVATE ${_fallback_libs} ZLIB::ZLIB Threads::Threads)
-    if(FLAGON_IS_MACOS)
-        target_link_libraries(test_http PRIVATE
+if(FLAGON_BUILD_TESTS)
+    # --- ASan + UBSan unit test ---
+    add_executable(test_http EXCLUDE_FROM_ALL
+        tests/test_http.cpp
+        src/downloader.cpp
+    )
+    add_dependencies(test_http ensure-host-curl)
+    target_include_directories(test_http PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_compile_options(test_http PRIVATE
+        ${_cxx26_opts}
+        -UNDEBUG -O1 -g
+        -fsanitize=address,undefined
+        -fno-omit-frame-pointer
+    )
+    target_link_options(test_http PRIVATE -fsanitize=address,undefined)
+    if(_has_curl_config)
+        target_link_libraries(test_http PRIVATE CURL::libcurl)
+    else()
+        set(_fallback_libs "")
+        foreach(_name IN LISTS _static_lib_names)
+            list(APPEND _fallback_libs "${_curl_lib_dir}/lib${_name}.a")
+        endforeach()
+        target_include_directories(test_http PRIVATE "${_curl_inc_dir}")
+        target_compile_definitions(test_http PRIVATE CURL_STATICLIB)
+        target_link_libraries(test_http PRIVATE ${_fallback_libs} ZLIB::ZLIB Threads::Threads
             "-framework Security" "-framework CoreFoundation" "-framework SystemConfiguration"
         )
     endif()
+    add_custom_target(flagon-http-tests DEPENDS test_http)
 endif()
-add_custom_target(flagon-http-tests DEPENDS test_http)

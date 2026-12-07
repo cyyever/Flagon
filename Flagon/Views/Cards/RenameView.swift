@@ -62,6 +62,7 @@ struct RenameView: View {
                 submit()
             }
         }
+        .font(FlagonTheme.titleFont(size: 13, weight: .regular))
         .tint(FlagonTheme.goldAccent)
         .fixedSize(horizontal: false, vertical: true)
         .frame(minWidth: ViewWidth.small)

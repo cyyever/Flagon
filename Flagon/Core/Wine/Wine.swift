@@ -16,10 +16,9 @@
 //  If not, see https://www.gnu.org/licenses/.
 //
 
-import AppKit
 import Foundation
+import OSLog
 import Synchronization
-import os.log
 
 public class Wine {
     /// The `bin` directory for a bottle's selected Wine backend — the canonical
@@ -65,12 +64,9 @@ public class Wine {
         // HOME — the Vulkan loader's ICD search path. Guarded by
         // tests/env-contract-test.sh.
         //
-        // DYLD_ is dropped rather than merged: we set DYLD_FALLBACK_LIBRARY_PATH,
-        // but an inherited DYLD_LIBRARY_PATH is a *different* key, so the merge
-        // never resolves the conflict and dyld searches it first. Running from
-        // Xcode injects exactly that, plus DYLD_INSERT_LIBRARIES. Ours are
-        // applied afterwards, so this only removes what the launcher inherited —
-        // and no launch ever inherited one (8/8 logs carry only our own).
+        // Wine's dependencies are statically linked. Strip inherited DYLD_
+        // overrides (including those injected by developer tools) so they cannot
+        // replace system libraries used by Wine's Unix modules.
         process.environment = ProcessInfo.processInfo.environment
             .filter { !$0.key.hasPrefix("DYLD_") }
             .merging(environment, uniquingKeysWith: { $1 })
@@ -145,7 +141,8 @@ public class Wine {
     /// is current, and runs them in the background only after a Proton upgrade.
     public static func prewarmBottles(_ bottles: [Bottle]) {
         guard WineInstaller.isWineInstalled() else { return }
-        let targets = bottles
+        let targets =
+            bottles
             .filter { $0.isAvailable && !$0.pinnedPrograms.isEmpty }
             .prefix(2)
 
@@ -154,18 +151,18 @@ public class Wine {
             let inserted = prewarmedBottlePaths.withLock { $0.insert(key).inserted }
             guard inserted else { continue }
 
-            let ws = Process()
-            ws.executableURL = wineserverBinary(for: bottle)
-            ws.arguments = ["-p60"]
-            ws.environment = ProcessInfo.processInfo.environment
+            let server = Process()
+            server.executableURL = wineserverBinary(for: bottle)
+            server.arguments = ["-p60"]
+            server.environment = ProcessInfo.processInfo.environment
                 .filter { !$0.key.hasPrefix("DYLD_") }
                 .merging(constructWineServerEnvironment(for: bottle), uniquingKeysWith: { $1 })
-            ws.standardOutput = FileHandle.nullDevice
-            ws.standardError = FileHandle.nullDevice
-            ws.qualityOfService = .utility
+            server.standardOutput = FileHandle.nullDevice
+            server.standardError = FileHandle.nullDevice
+            server.qualityOfService = .utility
             do {
-                try ws.run()
-                ws.waitUntilExit()
+                try server.run()
+                server.waitUntilExit()
             } catch {
                 Logger.wineKit.warning("Prewarm wineserver failed for \(bottle.settings.name): \(error)")
                 continue
@@ -227,14 +224,16 @@ public class Wine {
         // there is no pipe backpressure and launched programs inherit the fd.
         // Direct `.exe` launches skip `start.exe` to save a full Wine process spawn.
         let directExe = url.pathExtension.lowercased() == "exe"
-        let launchArgs = directExe
+        let launchArgs =
+            directExe
             ? [windowsPath(for: url, in: bottle)] + args
             : ["start", "/unix", url.path(percentEncoded: false)] + args
         let launcher = gameMode ? gameWineBinary(for: bottle) : wineBinary(for: bottle)
         let process = Process()
         process.executableURL = launcher
         process.arguments = launchArgs
-        process.currentDirectoryURL = directExe
+        process.currentDirectoryURL =
+            directExe
             ? url.deletingLastPathComponent()
             : launcher.deletingLastPathComponent()
         // As in `runProcess`, merge Flagon's environment with inherited values.
@@ -318,7 +317,7 @@ public class Wine {
         return result.joined()
     }
 
-    public static func killBottle(bottle: Bottle) throws {
+    public static func killBottle(bottle: Bottle) {
         Task.detached(priority: .userInitiated) {
             do {
                 _ = try await runWineserver(["-k"], bottle: bottle)
@@ -328,21 +327,23 @@ public class Wine {
         }
     }
 
+}
+
+private extension Wine {
     /// Construct an environment merging the bottle values with the given values
     private static func constructWineEnvironment(
         for bottle: Bottle, environment: [String: String] = [:]
     ) -> [String: String] {
-        let wineLibPath = WineInstaller.libraryFolder
-            .appending(path: "Wine").appending(path: "lib").path
-        // Only what the launcher alone can know. Runtime defaults (Windows 11,
-        // Retina + display DPI, NVAPI/NGX system32 fake DLLs, MULLION_ENABLE_NVEXT,
-        // macOS system proxy inheritance, WINEMSYNC, WINE_DISABLE_IPV6,
-        // WINE_NX_COMPAT, PROTON_DISABLE_LSTEAMCLIENT, SDL_JOYSTICK_MFI) live
-        // in proton-wine and Mullion so GUI, CLI, and test launches stay identical.
+        // Only what the launcher alone can know. All Wine third-party libraries
+        // (GnuTLS, GMP, FreeType, SDL2, FFmpeg, Vulkan-Loader) are statically linked
+        // into Wine's unixlib .so modules, so no DYLD_FALLBACK_LIBRARY_PATH is needed.
+        // Runtime defaults (Windows 11, Retina + display DPI, NVAPI/NGX fake DLLs,
+        // MULLION_ENABLE_NVEXT, macOS system proxy inheritance, WINEMSYNC,
+        // WINE_DISABLE_IPV6, WINE_NX_COMPAT, PROTON_DISABLE_LSTEAMCLIENT,
+        // SDL_JOYSTICK_MFI) live in proton-wine and Mullion.
         var result: [String: String] = [
             "WINEPREFIX": bottle.url.path,
             "WINEDEBUG": "-all",
-            "DYLD_FALLBACK_LIBRARY_PATH": wineLibPath,
             // Rosetta reads this before Wine starts. All supported macOS
             // versions translate AVX/AVX2; advertise it so games can detect
             // those instructions without a per-bottle preference.

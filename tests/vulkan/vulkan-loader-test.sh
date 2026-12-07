@@ -34,9 +34,10 @@ failures=0
 fail() { echo "FAIL  $*"; failures=$((failures + 1)); }
 pass() { echo "pass  $*"; }
 
+MINGW_CC="$PROJECT_DIR/vendor/llvm23/bin/i686-w64-mingw32-clang"
 [ -x "$FLAGON_WINE_LIB/bin/wine64" ] || { echo "SKIP: no Wine at $FLAGON_WINE_LIB (run 'cmake --build build/cmake --target proton')"; exit 0; }
-command -v i686-w64-mingw32-gcc >/dev/null ||
-    { echo "SKIP: mingw-w64 not found (brew install mingw-w64)"; exit 0; }
+[ -x "$MINGW_CC" ] ||
+    { echo "SKIP: llvm-mingw not found (run 'cmake --build build/cmake --target llvm-mingw')"; exit 0; }
 [ -f "$VK_HEADERS/vulkan/vulkan.h" ] ||
     { echo "SKIP: no vulkan headers at $VK_HEADERS (run 'cmake --build build/cmake --target x86-deps')"; exit 0; }
 
@@ -47,7 +48,7 @@ echo "bottle: $(basename "$BOTTLE")"
 
 # 32-bit: that is what a 32-bit game's DXVK runs as.
 if [ ! -f "$PROBE_EXE" ] || [ "$PROBE_SRC" -nt "$PROBE_EXE" ]; then
-    i686-w64-mingw32-gcc -O2 -I "$VK_HEADERS" -o "$PROBE_EXE" "$PROBE_SRC" || exit 1
+    "$MINGW_CC" -O2 -I "$VK_HEADERS" -o "$PROBE_EXE" "$PROBE_SRC" || exit 1
 fi
 
 # NOT a mirror of Wine.constructWineEnvironment(): only what can change where

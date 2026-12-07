@@ -52,7 +52,7 @@ extension FileHandle {
         header += "Flagon Version: \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "")\n"
         // Which BUILD, not just which version. The marketing version is identical
         // across rebuilds, so a stale app is invisible in a log: it runs, it opens
-        // bottles, it just carries different code. Stamped by `make install-app`;
+        // bottles, it just carries different code. Stamped by the CMake `install-app` target;
         // absent for a bundle installed some other way, which is itself the answer
         // to "where did this app come from?".
         let buildSHA = Bundle.main.infoDictionary?["FlagonBuildSHA"] as? String
@@ -92,10 +92,11 @@ extension FileHandle {
         }
         if let skew = WineInstaller.patchSeriesMismatch() {
             let installed = skew.installedDescription
+            let repair = "cmake --build build/cmake --target all-stack"
             header += "*** PATCH SERIES MISMATCH: Wine \(installed), app expects \(skew.expected)\n"
-            header += "*** Run 'make proton'. Defaults that moved into Wine may be absent.\n"
+            header += "*** Repair from the configured checkout: \(repair)\n"
             Logger.wineKit.warning(
-                "Wine patch series \(installed) != app's \(skew.expected); run 'make proton'"
+                "Wine patch series \(installed) != app's \(skew.expected); repair: \(repair)"
             )
         }
         header += "\n"

@@ -33,18 +33,26 @@ import Foundation
 /// in a *different* bottle, and the caller then skips cleanup that the bottle in
 /// front of it needed.
 enum WineProcesses {
+    private struct PinnedBottleTarget {
+        let bottle: Bottle
+        let prefixLower: String
+        let pins: [(url: URL, exeLower: String)]
+    }
+
     /// Returns the standardized URLs of `bottle.settings.pins` whose executable is currently
     /// running inside `bottle` (matched by `argv` filename + either `cwd` or `WINEPREFIX`
     /// belonging to `bottle`). Uses a single `proc_listpids` pass across all supplied bottles.
     static func runningPinnedURLs(for bottles: [Bottle]) -> [URL: Set<URL>] {
-        let targets: [(bottle: Bottle, prefixLower: String, pins: [(url: URL, exeLower: String)])] =
+        let targets: [PinnedBottleTarget] =
             bottles.compactMap { bottle in
                 let pins: [(URL, String)] = bottle.settings.pins.compactMap { pin in
                     guard let url = pin.url else { return nil }
                     return (url.standardizedFileURL, url.lastPathComponent.lowercased())
                 }
                 guard !pins.isEmpty else { return nil }
-                return (bottle, bottle.url.path(percentEncoded: false).lowercased(), pins)
+                return PinnedBottleTarget(
+                    bottle: bottle, prefixLower: bottle.url.path(percentEncoded: false).lowercased(), pins: pins
+                )
             }
         guard !targets.isEmpty else { return [:] }
 

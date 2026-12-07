@@ -2,7 +2,7 @@
 
 Fork of [Whisky-App/Whisky](https://github.com/Whisky-App/Whisky) (archived): a SwiftUI macOS app wrapping Wine to run Windows games via Steam on Apple Silicon. Proton-locked, Steam-gaming-focused.
 
-Keep this file high-level. Details live in `docs/`, `cmake/`, `patches/`, and the code — link to them, don't restate them here.
+Keep this file high-level. Details live in `cmake/`, `patches/`, and the code — link to them, don't restate them here.
 
 ## Architecture
 - **Flagon** — SwiftUI app and core Wine/bottle/process logic under `Flagon/` (built directly via CMake + CLT `swiftc`, zero Xcode dependency).
@@ -14,14 +14,23 @@ Keep this file high-level. Details live in `docs/`, `cmake/`, `patches/`, and th
 All builds are driven by CMake (`cmake --preset default`, `cmake --build build/cmake --target <name>`):
 ```bash
 cmake --preset default
+cmake --build build/cmake --target llvm-host     # fresh checkout: bootstrap host compiler
+cmake --preset default                         # enable full targets after bootstrap
 cmake --build build/cmake --target llvm-mingw    # unified LLVM 23 host + MinGW PE + x86_64 libs
 cmake --build build/cmake --target x86-deps      # cross-build Wine's x86_64 libraries (freetype, gnutls, SDL2, Vulkan loader)
 cmake --build build/cmake --target ffmpeg        # minimal x86_64 FFmpeg for winedmo
 cmake --build build/cmake --target kosmickrisp   # x86_64 KosmicKrisp Vulkan-on-Metal driver
-cmake --build build/cmake --target proton        # Proton + Mullion D3D10/11/12 + DXGI + DXVK d3d9/d3d8 builtins
+cmake --build build/cmake --target proton mullion dxvk # Wine + Metal D3D10/11/12 + Vulkan D3D8/9 builtins
 cmake --build build/cmake --target install-app   # build & install /Applications/Flagon.app
+cmake --build build/cmake --target all-stack     # complete runtime first, then install matching app
+
+# Tests are excluded from the default release build
+cmake --preset test
+cmake --build --preset tests
+ctest --preset default -L host
+ctest --preset default -L installed
 ```
-Set `FLAGON_MULLION_LLVM` to override the x86_64 LLVM prefix for Mullion.
+Mullion uses the pinned x86_64 LLVM libraries under `vendor/llvm23/x86_64-apple-darwin`.
 
 ## Key paths
 - Wine install: `~/Library/Application Support/dev.cyyever.Flagon/Libraries/Wine/`

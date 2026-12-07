@@ -2,6 +2,7 @@
 # Replaces scripts/build-dxvk.sh (eliminates double-ccache wrapping & debug track).
 
 include("${CMAKE_CURRENT_LIST_DIR}/Common.cmake")
+file(LOCK "${BUILD_ROOT_DIR}/proton-build.lock" GUARD PROCESS TIMEOUT 600)
 flagon_require_llvm_mingw()
 
 set(_src "${VENDOR_DIR}/dxvk")

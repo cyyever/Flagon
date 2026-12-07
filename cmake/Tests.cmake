@@ -1,12 +1,13 @@
-# CTest & automated verification targets organized by dependency label.
+# CTest, test-only Vulkan Validation Layers, and verification targets (included only when FLAGON_BUILD_TESTS=ON).
 #
 # Run by dependency or tier:
+#   cmake --preset test && cmake --build --preset tests
 #   ctest --preset default -L host         # fast host-only tests (no Wine/GPU)
 #   ctest --preset default -L runtime      # Flagon native C++26 runtime units
 #   ctest --preset default -L mullion      # Mullion host sanitizers + D3D12/D3D11VA GPU
 #   ctest --preset default -L dxvk         # DXVK host sanitizers + bug repro
 #   ctest --preset default -L proton       # Proton Wine contracts + sanitizers
-#   ctest --preset default -L kosmickrisp  # KosmicKrisp Vulkan ICD tests
+#   ctest --preset default -L kosmickrisp  # KosmicKrisp Vulkan ICD + VVL tests
 
 include(CTest)
 
@@ -18,21 +19,113 @@ function(_flagon_add_test name labels)
     endif()
     add_test(NAME "${name}" COMMAND ${ARG_COMMAND} WORKING_DIRECTORY "${_wd}")
     set_tests_properties("${name}" PROPERTIES LABELS "${labels}")
-    if(FLAGON_IS_MACOS AND FLAGON_MACOS_SDK)
+    if(FLAGON_MACOS_SDK)
         set_tests_properties("${name}" PROPERTIES ENVIRONMENT "SDKROOT=${FLAGON_MACOS_SDK}")
     endif()
 endfunction()
 
+# --- Test-only Vulkan Validation Layers (x86_64 Khronos VVL for KosmicKrisp/Vulkan tests) ---
+set(FLAGON_VVL_DIR   "${FLAGON_VENDOR_DIR}/vulkan-validation")
+set(FLAGON_VVL_STAMP "${FLAGON_VVL_DIR}/.built")
+set(_vvl_deps        "${_ep_root}/vvl/deps")
+set(_vvl_stage       "${_ep_root}/vvl/stage")
+set(_vvl_cmake_common
+    "-DCMAKE_BUILD_TYPE=${FLAGON_CMAKE_SUB_BUILD_TYPE}"
+    "-DCMAKE_C_COMPILER=${FLAGON_X86_CC}"
+    "-DCMAKE_CXX_COMPILER=${FLAGON_X86_CXX}"
+    -DCMAKE_OSX_ARCHITECTURES=x86_64
+    "-DCMAKE_OSX_DEPLOYMENT_TARGET=${FLAGON_MACOS_DEPLOYMENT_TARGET}"
+    -DCMAKE_C_VISIBILITY_PRESET=hidden
+    -DCMAKE_CXX_VISIBILITY_PRESET=hidden
+    -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON
+    "-DCMAKE_C_FLAGS=${FLAGON_X86_64_ARCH_FLAGS_STR}"
+    "-DCMAKE_CXX_FLAGS=${FLAGON_X86_64_ARCH_FLAGS_STR}"
+    "-DCMAKE_PREFIX_PATH=${_vvl_deps};${FLAGON_X86_DEPS}"
+    "-DCMAKE_FIND_ROOT_PATH=${_vvl_deps};${FLAGON_X86_DEPS}"
+    ${_ep_ccache_cmake_args}
+)
+
+ExternalProject_Add(ep_vvl_vul
+    PREFIX "${_ep_root}/vvl/vul"
+    DOWNLOAD_DIR "${FLAGON_DOWNLOADS_DIR}"
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    TLS_VERIFY ON
+    URL "https://codeload.github.com/KhronosGroup/Vulkan-Utility-Libraries/tar.gz/refs/tags/${_VULKAN_VER}"
+    URL_HASH "SHA256=${_VUL_SHA}"
+    DOWNLOAD_NAME "Vulkan-Utility-Libraries-${_VULKAN_VER}.tar.gz"
+    DEPENDS ensure-x86-deps
+    CMAKE_GENERATOR Ninja
+    CMAKE_ARGS ${_vvl_cmake_common} "-DCMAKE_INSTALL_PREFIX=${_vvl_deps}"
+        -DUPDATE_DEPS=OFF -DBUILD_TESTS=OFF -DBUILD_WERROR=OFF
+    BUILD_COMMAND   "${CMAKE_COMMAND}" --build <BINARY_DIR> --parallel "${FLAGON_BUILD_JOBS}"
+    INSTALL_COMMAND "${CMAKE_COMMAND}" --install <BINARY_DIR>
+    EXCLUDE_FROM_ALL TRUE
+)
+
+ExternalProject_Add(ep_vvl_spirv_headers
+    PREFIX "${_ep_root}/vvl/spirv-headers"
+    DOWNLOAD_DIR "${FLAGON_DOWNLOADS_DIR}"
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    TLS_VERIFY ON
+    URL "https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/refs/tags/${_VULKAN_VER}"
+    URL_HASH "SHA256=${_SPIRV_HEADERS_SHA}"
+    DOWNLOAD_NAME "SPIRV-Headers-${_VULKAN_VER}.tar.gz"
+    CMAKE_GENERATOR Ninja
+    CMAKE_ARGS ${_vvl_cmake_common} "-DCMAKE_INSTALL_PREFIX=${_vvl_deps}" -DSPIRV_HEADERS_ENABLE_TESTS=OFF
+    BUILD_COMMAND   "${CMAKE_COMMAND}" --build <BINARY_DIR> --parallel "${FLAGON_BUILD_JOBS}"
+    INSTALL_COMMAND "${CMAKE_COMMAND}" --install <BINARY_DIR>
+    EXCLUDE_FROM_ALL TRUE
+)
+
+ExternalProject_Add(ep_vvl_spirv_tools
+    PREFIX "${_ep_root}/vvl/spirv-tools"
+    DOWNLOAD_DIR "${FLAGON_DOWNLOADS_DIR}"
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    TLS_VERIFY ON
+    URL "https://codeload.github.com/KhronosGroup/SPIRV-Tools/tar.gz/refs/tags/${_VULKAN_VER}"
+    URL_HASH "SHA256=${_SPIRV_TOOLS_SHA}"
+    DOWNLOAD_NAME "SPIRV-Tools-${_VULKAN_VER}.tar.gz"
+    DEPENDS ep_vvl_spirv_headers
+    CMAKE_GENERATOR Ninja
+    CMAKE_ARGS ${_vvl_cmake_common} "-DCMAKE_INSTALL_PREFIX=${_vvl_deps}"
+        -DBUILD_SHARED_LIBS=OFF
+        "-DSPIRV-Headers_SOURCE_DIR=${_ep_root}/vvl/spirv-headers/src/ep_vvl_spirv_headers"
+        -DSPIRV_SKIP_TESTS=ON -DSPIRV_SKIP_EXECUTABLES=ON -DSPIRV_WERROR=OFF -DSPIRV_TOOLS_BUILD_STATIC=ON
+    BUILD_COMMAND   "${CMAKE_COMMAND}" --build <BINARY_DIR> --parallel "${FLAGON_BUILD_JOBS}"
+    INSTALL_COMMAND "${CMAKE_COMMAND}" --install <BINARY_DIR>
+    EXCLUDE_FROM_ALL TRUE
+)
+
+ExternalProject_Add(ep_vvl_layers
+    PREFIX "${_ep_root}/vvl/layers"
+    DOWNLOAD_DIR "${FLAGON_DOWNLOADS_DIR}"
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    TLS_VERIFY ON
+    URL "https://codeload.github.com/KhronosGroup/Vulkan-ValidationLayers/tar.gz/refs/tags/${_VULKAN_VER}"
+    URL_HASH "SHA256=${_VVL_SHA}"
+    DOWNLOAD_NAME "Vulkan-ValidationLayers-${_VULKAN_VER}.tar.gz"
+    DEPENDS ensure-x86-deps ep_vvl_vul ep_vvl_spirv_tools
+    CMAKE_GENERATOR Ninja
+    CMAKE_ARGS ${_vvl_cmake_common} "-DCMAKE_INSTALL_PREFIX=${_vvl_stage}"
+        "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-headerpad_max_install_names -Wl,-dead_strip -Wl,-dead_strip_dylibs"
+        -DUPDATE_DEPS=OFF -DBUILD_TESTS=OFF -DBUILD_WERROR=OFF -DUSE_MIMALLOC=OFF -DVVL_CODEGEN=OFF
+    BUILD_COMMAND   "${CMAKE_COMMAND}" --build <BINARY_DIR> --parallel "${FLAGON_BUILD_JOBS}"
+    INSTALL_COMMAND "${CMAKE_COMMAND}" --install <BINARY_DIR>
+    EXCLUDE_FROM_ALL TRUE
+)
+ExternalProject_Add_Step(ep_vvl_layers stage
+    COMMAND "${CMAKE_COMMAND}" -DMODE=stage_vvl
+        "-DSTAGE_DIR=${_vvl_stage}" "-DOUT_DIR=${FLAGON_VVL_DIR}"
+        -P "${_post_step_script}"
+    DEPENDEES install
+)
+add_custom_target(vulkan-validation DEPENDS ep_vvl_layers)
+_flagon_ensure_target(vulkan-validation "${FLAGON_VVL_STAMP}")
+
 # --- runtime (Flagon native C++26 libraries) ---
-if(FLAGON_IS_MACOS)
-    _flagon_add_test(flagon_media_unit "runtime;host"
-        WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
-        COMMAND /usr/bin/arch -x86_64 "${FLAGON_MEDIA_TEST_BIN}")
-else()
-    _flagon_add_test(flagon_media_unit "runtime;host"
-        WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
-        COMMAND "${FLAGON_MEDIA_TEST_BIN}")
-endif()
+_flagon_add_test(flagon_media_unit "runtime;host"
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+    COMMAND /usr/bin/arch -x86_64 "${FLAGON_MEDIA_TEST_BIN}")
 _flagon_add_test(flagon_wm_queue_unit "runtime;host"
     COMMAND $<TARGET_FILE:test_wm_queue>)
 _flagon_add_test(flagon_http_unit "runtime;host"
@@ -45,37 +138,34 @@ _flagon_add_test(dxvk_host_sanitizers "dxvk;host"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/dxvk-host-sanitizers.sh")
 _flagon_add_test(dxvk_bug_repro "dxvk;host"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/dxvk-bug-repro.sh")
+_flagon_add_test(msync_host_sanitizers "proton;host"
+    COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/msync-host-sanitizers.sh")
+_flagon_add_test(winemac_host_sanitizers "proton;host"
+    COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/winemac-host-sanitizers.sh")
+_flagon_add_test(wine_shm_rpc_abi "proton;host"
+    COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/wine-shm-rpc-abi.sh")
+_flagon_add_test(build_codegen_contract "proton;installed"
+    COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/build-codegen-contract-test.sh")
+_flagon_add_test(proton_ntdll_sync "proton;installed"
+    COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/proton-ntdll-sync-test.sh")
+_flagon_add_test(loadorder_builtins "proton;installed"
+    COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/loadorder/run.sh")
 
-if(FLAGON_IS_MACOS)
-    _flagon_add_test(msync_host_sanitizers "proton;host"
-        COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/msync-host-sanitizers.sh")
-    _flagon_add_test(winemac_host_sanitizers "proton;host"
-        COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/winemac-host-sanitizers.sh")
-    _flagon_add_test(wine_shm_rpc_abi "proton;host"
-        COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/wine-shm-rpc-abi.sh")
-    _flagon_add_test(build_codegen_contract "proton;installed"
-        COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/build-codegen-contract-test.sh")
-    _flagon_add_test(proton_ntdll_sync "proton;installed"
-        COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/proton-ntdll-sync-test.sh")
-    _flagon_add_test(loadorder_builtins "proton;installed"
-        COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/loadorder/run.sh")
+# --- mullion (D3D10/11/12/DXGI/D3D11VA -> Metal) ---
+_flagon_add_test(mullion_host_sanitizers "mullion;host"
+    COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/mullion-host-sanitizers.sh")
+_flagon_add_test(mullion_d3d12_gpu "mullion;gpu"
+    COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/d3d12/run.sh")
+_flagon_add_test(mullion_d3d11va_vt "mullion;gpu"
+    COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/d3d11va/run-bench.sh")
 
-    # --- mullion (D3D10/11/12/DXGI/D3D11VA -> Metal) ---
-    _flagon_add_test(mullion_host_sanitizers "mullion;host"
-        COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/mullion-host-sanitizers.sh")
-    _flagon_add_test(mullion_d3d12_gpu "mullion;gpu"
-        COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/d3d12/run.sh")
-    _flagon_add_test(mullion_d3d11va_vt "mullion;gpu"
-        COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/d3d11va/run-bench.sh")
-
-    # --- kosmickrisp (Vulkan-on-Metal ICD) ---
-    _flagon_add_test(kosmickrisp_shader_cache "kosmickrisp;gpu"
-        COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/vulkan/shader-cache-test.sh")
-    _flagon_add_test(kosmickrisp_strip_cull "kosmickrisp;gpu"
-        COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/vulkan/strip-cull-test.sh")
-    _flagon_add_test(kosmickrisp_vulkan_loader "kosmickrisp;gpu"
-        COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/vulkan/vulkan-loader-test.sh")
-endif()
+# --- kosmickrisp (Vulkan-on-Metal ICD + optional VVL) ---
+_flagon_add_test(kosmickrisp_shader_cache "kosmickrisp;gpu"
+    COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/vulkan/shader-cache-test.sh")
+_flagon_add_test(kosmickrisp_strip_cull "kosmickrisp;gpu"
+    COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/vulkan/strip-cull-test.sh")
+_flagon_add_test(kosmickrisp_vulkan_loader "kosmickrisp;gpu"
+    COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/vulkan/vulkan-loader-test.sh")
 
 # Convenience per-dependency CMake test targets.
 foreach(_label host runtime mullion dxvk proton kosmickrisp)
@@ -87,12 +177,14 @@ foreach(_label host runtime mullion dxvk proton kosmickrisp)
     )
 endforeach()
 
-add_custom_target(tidy
-    COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/scripts/clang-tidy-scan.sh"
-    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-    COMMENT "Running clang-tidy scan across Flagon C/C++ sources"
-    USES_TERMINAL
-)
+foreach(_backend wine dxvk mesa)
+    add_custom_target(tidy-${_backend}
+        COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/clang-tidy-scan.sh" "${_backend}"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        COMMENT "Running clang-tidy scan on ${_backend}"
+        USES_TERMINAL
+    )
+endforeach()
 
 add_custom_target(check
     COMMAND "${CMAKE_SOURCE_DIR}/tests/run-all.sh"

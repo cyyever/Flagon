@@ -31,7 +31,10 @@ public class WineInstaller {
     public static let binFolder: URL = libraryFolder.appending(path: "Wine").appending(path: "bin")
 
     public static func isWineInstalled() -> Bool {
-        return wineVersion() != nil
+        wineVersion() != nil
+            && ["wine64", "wineserver"].allSatisfy {
+                FileManager.default.isExecutableFile(atPath: binFolder.appending(path: $0).path)
+            }
     }
 
     public static func wineVersion() -> SemanticVersion? {

@@ -16,29 +16,51 @@
 //  If not, see https://www.gnu.org/licenses/.
 //
 
+import OSLog
 import SwiftUI
 
-enum SetupStage {
-    case rosetta
-}
-
 struct SetupView: View {
-    @State private var path: [SetupStage] = []
+    @State private var showRosetta: Bool = false
+    @State private var wineInstalled = WineInstaller.isWineInstalled()
     @Binding var showSetup: Bool
-    var firstTime: Bool = true
 
     var body: some View {
-        NavigationStack(path: $path) {
-            WelcomeView(path: $path, showSetup: $showSetup, firstTime: firstTime)
-                .navigationBarBackButtonHidden(true)
-                .navigationDestination(for: SetupStage.self) { stage in
-                    switch stage {
-                    case .rosetta:
+        NavigationStack {
+            if wineInstalled {
+                WelcomeView(showRosetta: $showRosetta, showSetup: $showSetup)
+                    .navigationBarBackButtonHidden(true)
+                    .navigationDestination(isPresented: $showRosetta) {
                         RosettaView(showSetup: $showSetup)
                     }
+            } else {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("setup.wineMissing.title")
+                        .font(FlagonTheme.titleFont(size: 22))
+                    Text("setup.wineMissing.detail")
+                        .font(FlagonTheme.captionFont())
+                        .foregroundStyle(.secondary)
+                    HStack {
+                        Button("setup.quit") { NSApplication.shared.terminate(nil) }
+                            .keyboardShortcut(.cancelAction)
+                        Spacer()
+                        Button("setup.retry") {
+                            wineInstalled = WineInstaller.isWineInstalled()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.defaultAction)
+                    }
                 }
+                .padding(24)
+                .frame(width: 420)
+                .onAppear {
+                    Logger.wineKit.error(
+                        "Incomplete runtime; repair: cmake --build build/cmake --target all-stack"
+                    )
+                }
+            }
         }
         .background(FlagonCanvasBackground())
+        .font(FlagonTheme.titleFont(size: 13, weight: .regular))
         .tint(FlagonTheme.goldAccent)
         .interactiveDismissDisabled()
     }

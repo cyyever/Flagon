@@ -82,8 +82,7 @@ endif()
 
 # Restore the Mullion builtins after Wine installs its Direct3D DLLs.
 set(_mullion_stage "${VENDOR_DIR}/mullion-install-x86_64")
-if(FLAGON_IS_MACOS AND
-   IS_DIRECTORY "${_mullion_stage}/x86_64-windows" AND
+if(IS_DIRECTORY "${_mullion_stage}/x86_64-windows" AND
    IS_DIRECTORY "${_mullion_stage}/x86_64-unix")
     message(STATUS "=== Restoring Mullion builtins over Wine's Direct3D implementation ===")
     file(GLOB _mullion_dlls "${_mullion_stage}/x86_64-windows/*.dll")
@@ -116,102 +115,78 @@ if(_gst_leaks)
     message(FATAL_ERROR "Unexpected GStreamer/GLib artifacts found in ${_wine_stage}: ${_gst_leaks}")
 endif()
 
-# Install the Khronos Vulkan loader under both names winevulkan can request so either resolves KosmicKrisp.
-set(_kk_dylib "${VENDOR_DIR}/kosmickrisp/libvulkan_kosmickrisp.dylib")
-if(FLAGON_IS_MACOS AND EXISTS "${X86_DEPS}/lib/libvulkan.1.dylib")
-    message(STATUS "=== Installing Vulkan loader (KosmicKrisp) ===")
-    file(MAKE_DIRECTORY "${_wine_stage}/lib")
-    file(REAL_PATH "${X86_DEPS}/lib/libvulkan.1.dylib" _vk_loader_real)
-    file(REMOVE "${_wine_stage}/lib/libMoltenVK.dylib" "${_wine_stage}/lib/libvulkan.1.dylib" "${_wine_stage}/lib/libvulkan.dylib")
-    file(COPY_FILE "${_vk_loader_real}" "${_wine_stage}/lib/libvulkan.1.dylib")
-    execute_process(COMMAND /usr/bin/install_name_tool -add_rpath "@loader_path" "${_wine_stage}/lib/libvulkan.1.dylib" OUTPUT_QUIET ERROR_QUIET)
-    flagon_relocate_to_rpath("${_wine_stage}/lib/libvulkan.1.dylib")
-    file(CREATE_LINK "libvulkan.1.dylib" "${_wine_stage}/lib/libvulkan.dylib" SYMBOLIC)
-    file(CREATE_LINK "libvulkan.1.dylib" "${_wine_stage}/lib/libMoltenVK.dylib" SYMBOLIC)
+# Register KosmicKrisp ICD manifest (Vulkan loader itself is statically linked into win32u.so).
+include("${CMAKE_CURRENT_LIST_DIR}/InstallKosmicKrisp.cmake")
+set(_kk_dylib "${INSTALL_DIR}/KosmicKrisp/libvulkan_kosmickrisp.dylib")
 
-    if(EXISTS "${_kk_dylib}")
-        set(_icd_dir "$ENV{HOME}/.local/share/vulkan/icd.d")
-        file(MAKE_DIRECTORY "${_icd_dir}")
-        file(COPY_FILE "${VENDOR_DIR}/kosmickrisp/kosmickrisp_icd.x86_64.json"
-                       "${_icd_dir}/kosmickrisp_icd.x86_64.json")
-    endif()
-    message(STATUS "KosmicKrisp loader installed as libvulkan.1.dylib (+ libMoltenVK.dylib symlink)")
-endif()
-
-# Patch rpaths on Wine x86_64-unix .so modules so dyld finds bundled dylibs in Wine/lib/.
-if(FLAGON_IS_MACOS)
-    message(STATUS "=== Patching rpaths on Wine unix modules ===")
-    file(GLOB _unix_sos "${_wine_stage}/lib/wine/x86_64-unix/*.so")
-    foreach(_so IN LISTS _unix_sos)
-        execute_process(
-            COMMAND /usr/bin/install_name_tool -add_rpath "@loader_path/../.." "${_so}"
-            OUTPUT_QUIET ERROR_QUIET
-        )
-        flagon_relocate_to_rpath("${_so}")
-    endforeach()
-endif()
+# Patch rpaths on Wine x86_64-unix .so modules so dyld finds sibling modules in x86_64-unix/.
+message(STATUS "=== Patching rpaths on Wine unix modules ===")
+file(GLOB _unix_sos "${_wine_stage}/lib/wine/x86_64-unix/*.so")
+foreach(_so IN LISTS _unix_sos)
+    execute_process(
+        COMMAND /usr/bin/install_name_tool -add_rpath "@loader_path/../.." "${_so}"
+        OUTPUT_QUIET ERROR_QUIET
+    )
+    flagon_relocate_to_rpath("${_so}")
+endforeach()
 
 # Patch wine.inf so wineboot writes Graphics=mac explicitly into HKLM.
-if(FLAGON_IS_MACOS)
-    message(STATUS "=== Patching wine.inf to set Graphics driver = mac ===")
-    set(_wine_inf "${_wine_stage}/share/wine/wine.inf")
-    if(EXISTS "${_wine_inf}")
-        file(READ "${_wine_inf}" _inf_txt)
-        if(NOT _inf_txt MATCHES "(^|\n)\\[Drivers\\]")
-            string(REPLACE "\\" "__FLAGON_BSLASH__" _inf_safe "${_inf_txt}")
-            string(REPLACE ";" "__FLAGON_SEMI__" _inf_safe "${_inf_safe}")
-            string(REPLACE "\n" ";" _inf_lines "${_inf_safe}")
-            set(_out_lines "")
-            set(_in_base FALSE)
-            foreach(_line IN LISTS _inf_lines)
-                if(_line MATCHES "^\\[BaseInstall\\]")
-                    set(_in_base TRUE)
-                elseif(_line MATCHES "^\\[")
-                    set(_in_base FALSE)
-                endif()
-                list(APPEND _out_lines "${_line}")
-                if(_in_base AND _line MATCHES "^AddReg=__FLAGON_BSLASH__\r?$")
-                    list(APPEND _out_lines "    Drivers,__FLAGON_BSLASH__")
-                endif()
-            endforeach()
-            list(JOIN _out_lines "\n" _inf_new)
-            string(REPLACE "__FLAGON_SEMI__" ";" _inf_new "${_inf_new}")
-            string(REPLACE "__FLAGON_BSLASH__" "\\" _inf_new "${_inf_new}")
-            string(APPEND _inf_new "\n[Drivers]\nHKLM,Software\\Wine\\Drivers,Graphics,,\"mac\"\n")
-            file(WRITE "${_wine_inf}" "${_inf_new}")
-        endif()
+message(STATUS "=== Patching wine.inf to set Graphics driver = mac ===")
+set(_wine_inf "${_wine_stage}/share/wine/wine.inf")
+if(EXISTS "${_wine_inf}")
+    file(READ "${_wine_inf}" _inf_txt)
+    if(NOT _inf_txt MATCHES "(^|\n)\\[Drivers\\]")
+        string(REPLACE "\\" "__FLAGON_BSLASH__" _inf_safe "${_inf_txt}")
+        string(REPLACE ";" "__FLAGON_SEMI__" _inf_safe "${_inf_safe}")
+        string(REPLACE "\n" ";" _inf_lines "${_inf_safe}")
+        set(_out_lines "")
+        set(_in_base FALSE)
+        foreach(_line IN LISTS _inf_lines)
+            if(_line MATCHES "^\\[BaseInstall\\]")
+                set(_in_base TRUE)
+            elseif(_line MATCHES "^\\[")
+                set(_in_base FALSE)
+            endif()
+            list(APPEND _out_lines "${_line}")
+            if(_in_base AND _line MATCHES "^AddReg=__FLAGON_BSLASH__\r?$")
+                list(APPEND _out_lines "    Drivers,__FLAGON_BSLASH__")
+            endif()
+        endforeach()
+        list(JOIN _out_lines "\n" _inf_new)
+        string(REPLACE "__FLAGON_SEMI__" ";" _inf_new "${_inf_new}")
+        string(REPLACE "__FLAGON_BSLASH__" "\\" _inf_new "${_inf_new}")
+        string(APPEND _inf_new "\n[Drivers]\nHKLM,Software\\Wine\\Drivers,Graphics,,\"mac\"\n")
+        file(WRITE "${_wine_inf}" "${_inf_new}")
     endif()
 endif()
 
 # Build wineserver as native arm64 in parallel via Ninja using fork Clang 23.
-if(FLAGON_IS_MACOS)
-    message(STATUS "=== Building native arm64 wineserver (fork Clang 23, ${BUILD_JOBS} job(s)) ===")
-    set(_ws_obj "${_wine_src}/build/server-arm64")
-    file(REMOVE_RECURSE "${_ws_obj}")
-    file(MAKE_DIRECTORY "${_ws_obj}")
-    set(_ws_cc      "${CLANG23_BIN}/clang23-macos-arm64")
-    set(_ws_prefix  "")
-    if(USE_CCACHE)
-        set(_ws_prefix "ccache ")
-    endif()
-    set(_ws_cflags  "-std=gnu23 ${WINE_UNIX_OPT_FLAGS} -flto=thin -ftrivial-auto-var-init=zero -I\"${_wine_src}/build/server\" -I\"${_wine_src}/server\" -I\"${_wine_src}/build/include\" -I\"${_wine_src}/include\" -D__WINESRC__ -DWINE_UNIX_LIB -DBINDIR=\\\"/usr/local/bin\\\" -DDATADIR=\\\"/usr/local/share\\\" -fvisibility=hidden -fno-stack-protector -fno-strict-aliasing")
-    set(_ws_ninja "rule cc\n  command = ${_ws_prefix}\"${_ws_cc}\" ${_ws_cflags} -c -o $out $in\n\nrule link\n  command = \"${_ws_cc}\" -flto=thin -Wl,-dead_strip -o $out $in\n\n")
-    file(GLOB _ws_srcs "${_wine_src}/server/*.c")
-    list(SORT _ws_srcs)
-    set(_ws_objs "")
-    foreach(_f IN LISTS _ws_srcs)
-        get_filename_component(_base "${_f}" NAME_WE)
-        set(_obj "${_base}.o")
-        string(APPEND _ws_ninja "build ${_obj}: cc ${_f}\n")
-        list(APPEND _ws_objs "${_obj}")
-    endforeach()
-    string(JOIN " " _ws_objs_str ${_ws_objs})
-    string(APPEND _ws_ninja "\nbuild wineserver: link ${_ws_objs_str}\n")
-    file(WRITE "${_ws_obj}/build.ninja" "${_ws_ninja}")
-    flagon_run(COMMAND ninja -C "${_ws_obj}" -j "${BUILD_JOBS}" wineserver)
-    file(COPY_FILE "${_ws_obj}/wineserver" "${_wine_stage}/bin/wineserver")
-    file(REMOVE_RECURSE "${_ws_obj}")
+message(STATUS "=== Building native arm64 wineserver (fork Clang 23, ${BUILD_JOBS} job(s)) ===")
+set(_ws_obj "${_wine_src}/build/server-arm64")
+file(REMOVE_RECURSE "${_ws_obj}")
+file(MAKE_DIRECTORY "${_ws_obj}")
+set(_ws_cc      "${CLANG23_BIN}/clang23-macos-arm64")
+set(_ws_prefix  "")
+if(USE_CCACHE)
+    set(_ws_prefix "ccache ")
 endif()
+set(_ws_cflags  "-std=gnu23 ${WINE_UNIX_OPT_FLAGS} -flto=thin -ftrivial-auto-var-init=zero -I\"${_wine_src}/build/server\" -I\"${_wine_src}/server\" -I\"${_wine_src}/build/include\" -I\"${_wine_src}/include\" -D__WINESRC__ -DWINE_UNIX_LIB -DBINDIR=\\\"/usr/local/bin\\\" -DDATADIR=\\\"/usr/local/share\\\" -fvisibility=hidden -fno-stack-protector -fno-strict-aliasing")
+set(_ws_ninja "rule cc\n  command = ${_ws_prefix}\"${_ws_cc}\" ${_ws_cflags} -c -o $out $in\n\nrule link\n  command = \"${_ws_cc}\" -flto=thin -Wl,-dead_strip -o $out $in\n\n")
+file(GLOB _ws_srcs "${_wine_src}/server/*.c")
+list(SORT _ws_srcs)
+set(_ws_objs "")
+foreach(_f IN LISTS _ws_srcs)
+    get_filename_component(_base "${_f}" NAME_WE)
+    set(_obj "${_base}.o")
+    string(APPEND _ws_ninja "build ${_obj}: cc ${_f}\n")
+    list(APPEND _ws_objs "${_obj}")
+endforeach()
+string(JOIN " " _ws_objs_str ${_ws_objs})
+string(APPEND _ws_ninja "\nbuild wineserver: link ${_ws_objs_str}\n")
+file(WRITE "${_ws_obj}/build.ninja" "${_ws_ninja}")
+flagon_run(COMMAND ninja -C "${_ws_obj}" -j "${BUILD_JOBS}" wineserver)
+file(COPY_FILE "${_ws_obj}/wineserver" "${_wine_stage}/bin/wineserver")
+file(REMOVE_RECURSE "${_ws_obj}")
 
 # Remove Wine SDK/build-time tools not used at runtime.
 foreach(_sdk_tool widl winebuild winecpp winedump wineg++ winegcc winemaker wmc wrc function_grep.pl)
@@ -223,19 +198,12 @@ if(NOT EXISTS "${_wine_stage}/bin/wine64")
     file(CREATE_LINK "wine" "${_wine_stage}/bin/wine64" SYMBOLIC)
 endif()
 
-# Install standalone C++26 x87-to-SSE2 runtime accelerator DLL (i386, built by CMake).
-file(COPY_FILE
-    "${FLAGON_X87JIT_DLL}"
-    "${_wine_stage}/lib/wine/i386-windows/flagon_x87jit.dll"
-)
-
 # Create minimal Game.app bundle around the Wine loader for macOS Game Mode and sign.
-if(FLAGON_IS_MACOS)
-    message(STATUS "=== Creating Game.app bundle for macOS Game Mode ===")
-    set(_game_app "${_wine_stage}/Game.app")
-    file(MAKE_DIRECTORY "${_game_app}/Contents/MacOS")
-    file(COPY_FILE "${_wine_stage}/lib/wine/x86_64-unix/wine" "${_game_app}/Contents/MacOS/wine")
-    file(WRITE "${_game_app}/Contents/Info.plist" "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+message(STATUS "=== Creating Game.app bundle for macOS Game Mode ===")
+set(_game_app "${_wine_stage}/Game.app")
+file(MAKE_DIRECTORY "${_game_app}/Contents/MacOS")
+file(COPY_FILE "${_wine_stage}/lib/wine/x86_64-unix/wine" "${_game_app}/Contents/MacOS/wine")
+file(WRITE "${_game_app}/Contents/Info.plist" "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
 <plist version=\"1.0\">
 <dict>
@@ -268,8 +236,7 @@ if(FLAGON_IS_MACOS)
 </dict>
 </plist>
 ")
-    flagon_run(COMMAND "${CMAKE_COMMAND}" "-DWINE_ROOT=${_wine_stage}" -P "${CMAKE_CURRENT_LIST_DIR}/SignWine.cmake")
-endif()
+flagon_run(COMMAND "${CMAKE_COMMAND}" "-DWINE_ROOT=${_wine_stage}" -P "${CMAKE_CURRENT_LIST_DIR}/SignWine.cmake")
 
 # Determine Wine version from VERSION file (fallback: wine64 --version).
 set(_wine_ver "")
@@ -334,10 +301,10 @@ file(WRITE "${_version_stage}" "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 </plist>
 ")
 
-# Atomically replace only after the complete Wine tree and its metadata have been assembled.
-file(REMOVE_RECURSE "${INSTALL_DIR}/Wine")
-file(RENAME "${_wine_stage}" "${INSTALL_DIR}/Wine")
-file(RENAME "${_version_stage}" "${INSTALL_DIR}/FlagonWineVersion.plist")
+# Keep the previous runtime until both the staged tree and metadata are installed.
+set(WINE_STAGE "${_wine_stage}")
+set(VERSION_STAGE "${_version_stage}")
+include("${CMAKE_CURRENT_LIST_DIR}/InstallWine.cmake")
 
 flagon_prewarm_rosetta_aot(
     "${INSTALL_DIR}/Wine/lib/wine/x86_64-unix/ntdll.so"

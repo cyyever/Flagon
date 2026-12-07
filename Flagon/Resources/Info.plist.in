@@ -30,8 +30,6 @@
 	<string>@FLAGON_SWIFT_DEPLOYMENT_TARGET@</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
-	<key>NSAppleEventsUsageDescription</key>
-	<string>Flagon needs to access Terminal to launch processes in a Terminal window.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 Flagon contributors · GPLv3</string>
 	<key>CFBundleDocumentTypes</key>

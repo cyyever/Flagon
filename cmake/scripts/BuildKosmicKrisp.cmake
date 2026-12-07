@@ -2,7 +2,7 @@
 # Replaces scripts/build-kosmickrisp-x86.sh.
 #
 # Two-phase build so no x86_64 LLVM toolchain is needed:
-#   1) arm64 native build of mesa_clc and vtn_bindgen2 using ARM Homebrew LLVM/SPIRV.
+#   1) arm64 native build of mesa_clc and vtn_bindgen2 using the vendored LLVM/SPIRV tools.
 #   2) x86_64 cross build of KosmicKrisp with -Dmesa-clc=system pointing at phase-1 tools.
 # Output: vendor/kosmickrisp/libvulkan_kosmickrisp.dylib + kosmickrisp_icd.x86_64.json.
 
@@ -25,6 +25,7 @@ set(_arm_cxx "${CLANG23_BIN}/clangxx23-macos-arm64")
 set(_minimal_options
     -Dc_std=gnu23
     -Dcpp_std=c++26
+    -Dcpp_rtti=false
     -Dgles1=disabled -Dgles2=disabled -Degl=disabled -Dglx=disabled
     -Dgbm=disabled -Dglvnd=disabled -Dvideo-codecs= -Dvulkan-layers= -Dtools=
     -Dxmlconfig=disabled -Dexpat=disabled -Ddisplay-info=disabled
@@ -215,6 +216,8 @@ file(WRITE "${_out_dir}/kosmickrisp_icd.x86_64.json" "{
     \"file_format_version\": \"1.0.0\"
 }
 ")
+
+include("${CMAKE_CURRENT_LIST_DIR}/InstallKosmicKrisp.cmake")
 
 message(STATUS "=== Done ===")
 execute_process(COMMAND /usr/bin/file "${_final_dylib}")

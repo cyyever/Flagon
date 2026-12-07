@@ -4,30 +4,87 @@ set(FLAGON_WINE_SRC   "${FLAGON_VENDOR_DIR}/proton-wine")
 set(FLAGON_WINE_STAMP "${FLAGON_VENDOR_DIR}/.proton-installed")
 set(_cmake_scripts    "${CMAKE_SOURCE_DIR}/cmake/scripts")
 
+# Let Ninja check source timestamps instead of rerunning Wine configure/install
+# for every dependent target. Git's index also refreshes this list when tracked
+# files are added or removed. Generated protocol headers and the pruned locale
+# list are outputs of BuildProton, so they must not invalidate their own build.
+execute_process(
+    COMMAND "${GIT_EXECUTABLE}" -C "${FLAGON_WINE_SRC}" ls-files
+    OUTPUT_VARIABLE _wine_tracked
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    COMMAND_ERROR_IS_FATAL ANY
+)
+string(REPLACE "\n" ";" _wine_tracked "${_wine_tracked}")
+list(FILTER _wine_tracked EXCLUDE REGEX "(^|/)tests/")
+list(FILTER _wine_tracked EXCLUDE REGEX "^(include/wine/server_protocol\\.h|server/request_handlers\\.h|server/request_trace\\.h|po/Makefile\\.in)$")
+list(TRANSFORM _wine_tracked PREPEND "${FLAGON_WINE_SRC}/")
+execute_process(
+    COMMAND "${GIT_EXECUTABLE}" -C "${FLAGON_WINE_SRC}" rev-parse --absolute-git-dir
+    OUTPUT_VARIABLE _wine_git_dir
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    COMMAND_ERROR_IS_FATAL ANY
+)
+set(_wine_git_inputs "${_wine_git_dir}/HEAD" "${_wine_git_dir}/index")
+execute_process(
+    COMMAND "${GIT_EXECUTABLE}" -C "${FLAGON_WINE_SRC}" symbolic-ref -q HEAD
+    OUTPUT_VARIABLE _wine_ref
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+)
+if(_wine_ref AND EXISTS "${_wine_git_dir}/${_wine_ref}")
+    list(APPEND _wine_git_inputs "${_wine_git_dir}/${_wine_ref}")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_wine_git_inputs})
+
+# The installation is shared by presets. Check its recorded configuration even
+# when another preset's newer stamp would otherwise hide a Release/Debug switch.
+set(_wine_configuration_check "${CMAKE_BINARY_DIR}/proton-configuration.stamp")
+add_custom_target(proton-configuration-check
+    COMMAND "${CMAKE_COMMAND}"
+        "-DENV_FILE=${FLAGON_BUILD_ENV_FILE}"
+        "-DINSTALL_STAMP=${FLAGON_WINE_STAMP}"
+        "-DCHECK_STAMP=${_wine_configuration_check}"
+        -P "${_cmake_scripts}/CheckProtonConfiguration.cmake"
+    BYPRODUCTS "${_wine_configuration_check}"
+    COMMENT "Checking installed Proton build configuration"
+    VERBATIM
+)
+
 add_custom_command(
     OUTPUT "${FLAGON_WINE_STAMP}"
     COMMAND ${FLAGON_BUILD_ENV} "${CMAKE_COMMAND}" ${FLAGON_SCRIPT_ARGS}
             -P "${_cmake_scripts}/BuildProton.cmake"
     COMMAND ${CMAKE_COMMAND} -E touch "${FLAGON_WINE_STAMP}"
     DEPENDS
+        "${_wine_configuration_check}"
+        ${_wine_tracked}
+        ${_wine_git_inputs}
+        "${FLAGON_BUILD_ENV_FILE}"
+        "${_cmake_scripts}/BuildProton.cmake"
+        "${_cmake_scripts}/StageProton.cmake"
+        "${_cmake_scripts}/InstallKosmicKrisp.cmake"
+        "${_cmake_scripts}/InstallWine.cmake"
+        "${_cmake_scripts}/Common.cmake"
+        "${_cmake_scripts}/SignWine.cmake"
+        "${FLAGON_X86_DEPS}/lib/libvulkan.a"
+        "${FLAGON_FFMPEG_STAMP}"
         "${FLAGON_MEDIA_LIB}"
         "${FLAGON_WMQUEUE_I386_LIB}"
         "${FLAGON_WMQUEUE_X86_64_LIB}"
-        "${FLAGON_X87JIT_DLL}"
+        "${FLAGON_X87JIT_NTDLL_LIB}"
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     COMMENT "Building and installing Proton x86_64 + wineserver (${CMAKE_BUILD_TYPE})"
     USES_TERMINAL
 )
 add_custom_target(proton DEPENDS "${FLAGON_WINE_STAMP}")
-add_dependencies(proton ensure-x86-deps ensure-ffmpeg ensure-llvm-mingw)
-_flagon_ensure_target(proton "${FLAGON_WINE_STAMP}")
+add_dependencies(proton ensure-x86-deps ensure-ffmpeg ensure-llvm-mingw ensure-kosmickrisp)
+add_custom_target(ensure-proton DEPENDS proton)
 
 add_custom_target(clean-proton
     COMMAND ${CMAKE_COMMAND} -E rm -rf "${FLAGON_WINE_SRC}/build" "${FLAGON_WINE_STAMP}"
     COMMENT "Removing Proton Wine build tree and stamp (keeps installed Wine)"
 )
 
-# --- DXVK (D3D8/D3D9 on Vulkan: KosmicKrisp on macOS, native Mesa on FreeBSD) ---
+# --- DXVK (D3D8/D3D9 on Vulkan -> KosmicKrisp) ---
 add_custom_target(dxvk
     COMMAND ${FLAGON_BUILD_ENV} "${CMAKE_COMMAND}" ${FLAGON_SCRIPT_ARGS}
             -P "${_cmake_scripts}/BuildDxvk.cmake"
@@ -38,16 +95,14 @@ add_custom_target(dxvk
 add_dependencies(dxvk ensure-proton ensure-llvm-mingw)
 
 # --- Mullion (macOS Metal D3D10/D3D11/D3D12/DXGI backend) ---
-if(FLAGON_IS_MACOS)
-    add_custom_target(mullion
-        COMMAND ${FLAGON_BUILD_ENV} "${CMAKE_COMMAND}" ${FLAGON_SCRIPT_ARGS}
-                -P "${_cmake_scripts}/BuildMullion.cmake"
-        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-        COMMENT "Building and installing Mullion Direct3D builtins (${CMAKE_BUILD_TYPE})"
-        USES_TERMINAL
-    )
-    add_dependencies(mullion ensure-proton ensure-llvm-mingw ensure-llvm-x86)
-endif()
+add_custom_target(mullion
+    COMMAND ${FLAGON_BUILD_ENV} "${CMAKE_COMMAND}" ${FLAGON_SCRIPT_ARGS}
+            -P "${_cmake_scripts}/BuildMullion.cmake"
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    COMMENT "Building and installing Mullion Direct3D builtins (${CMAKE_BUILD_TYPE})"
+    USES_TERMINAL
+)
+add_dependencies(mullion ensure-proton ensure-llvm-mingw ensure-llvm-x86)
 
 # --- Submodules (top-level only: never pull Mullion's 3.5 GB tests/engines/unity-graphics) ---
 add_custom_target(submodule

@@ -41,7 +41,6 @@ vars=$(grep -oE '"(WINE|PROTON|ROSETTA|SDL|DXVK|VKD3D|GST|MVK|MTL)[A-Z0-9_]*"[[:
 # than an associative array: macOS ships bash 3.2, which has none.)
 external_reason() {
     case "$1" in
-        DYLD_FALLBACK_LIBRARY_PATH)  echo "dyld itself" ;;
         ROSETTA_ADVERTISE_AVX)       echo "Rosetta 2, read before the Wine executable starts" ;;
         *)                           echo "" ;;
     esac
@@ -69,7 +68,7 @@ done
 
 # The same trap in reverse: a script that unsets a variable to build a control
 # arm proves nothing if the variable has no reader. Catch those too.
-for f in "$PROJECT_DIR"/scripts/*.sh "$PROJECT_DIR"/scripts/lib/*.sh; do
+for f in "$PROJECT_DIR"/tests/*.sh "$PROJECT_DIR"/tests/*/*.sh; do
     [ -f "$f" ] || continue
     while read -r v; do
         [ -n "$v" ] || continue

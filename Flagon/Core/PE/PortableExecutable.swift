@@ -33,15 +33,8 @@ public struct PEFile: Hashable, Equatable, Sendable {
     public let url: URL
     /// COFF File Header (Object and Image)
     public let coffFileHeader: COFFFileHeader
-    /// The Optional Header
-    public let optionalHeader: OptionalHeader?
     /// The Section Table (Section Headers)
     public let sections: [Section]
-
-    public init?(url: URL?) throws {
-        guard let url else { return nil }
-        try self.init(url: url)
-    }
 
     public init(url: URL) throws {
         self.url = url
@@ -66,13 +59,7 @@ public struct PEFile: Hashable, Equatable, Sendable {
         let coffFileHeader = COFFFileHeader(handle: fileHandle, offset: offset)
         offset += 24  // Size of COFFHeader
         self.coffFileHeader = coffFileHeader
-
-        if coffFileHeader.sizeOfOptionalHeader > 0 {
-            self.optionalHeader = OptionalHeader(handle: fileHandle, offset: offset)
-            offset += UInt64(coffFileHeader.sizeOfOptionalHeader)
-        } else {
-            self.optionalHeader = nil
-        }
+        offset += UInt64(coffFileHeader.sizeOfOptionalHeader)
 
         var sections: [Section] = []
         for _ in 0..<coffFileHeader.numberOfSections {

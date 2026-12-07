@@ -8,11 +8,22 @@
   "configurePresets": [
     {
       "name": "default",
-      "displayName": "Flagon Release (Ninja)",
+      "displayName": "Flagon Release (Ninja, no tests)",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/cmake",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release"
+        "CMAKE_BUILD_TYPE": "Release",
+        "FLAGON_BUILD_TESTS": "OFF"
+      }
+    },
+    {
+      "name": "test",
+      "displayName": "Flagon Release + Tests (Ninja)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/cmake-test",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "FLAGON_BUILD_TESTS": "ON"
       }
     },
     {
@@ -21,16 +32,18 @@
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/cmake-relwithdebinfo",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "FLAGON_BUILD_TESTS": "OFF"
       }
     },
     {
       "name": "debug",
-      "displayName": "Flagon Debug (Ninja)",
+      "displayName": "Flagon Debug + Tests (Ninja)",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/cmake-debug",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug"
+        "CMAKE_BUILD_TYPE": "Debug",
+        "FLAGON_BUILD_TESTS": "ON"
       }
     }
   ],
@@ -55,15 +68,15 @@
       "targets": ["mullion"]
     },
     {
-      "name": "media",
-      "configurePreset": "default",
-      "targets": ["flagon-media", "flagon-wmqueue", "flagon-media-tests"]
+      "name": "tests",
+      "configurePreset": "test",
+      "targets": ["flagon-http-tests", "flagon-media-tests"]
     }
   ],
   "testPresets": [
     {
       "name": "default",
-      "configurePreset": "default",
+      "configurePreset": "test",
       "output": {
         "outputOnFailure": true
       }

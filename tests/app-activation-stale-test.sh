@@ -6,7 +6,7 @@
 # Requires Accessibility and Screen Recording permission; unavailable focus
 # control or an unobserved round trip is an error, never a passing test.
 set -euo pipefail
-source "$(dirname "${BASH_SOURCE[0]}")/../scripts/lib/common.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 
 WORK=$(mktemp -d /private/tmp/flagon-focus-stale.XXXXXX)
 mkdir "$WORK/prefix"

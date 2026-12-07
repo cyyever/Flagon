@@ -68,7 +68,7 @@ struct PinView: View {
                         image
                             .resizable()
                             .interpolation(.high)
-                            .aspectRatio(contentMode: .fit)
+                            .scaledToFit()
                             .frame(width: 46, height: 46)
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             .scaleEffect(isLaunching ? 0.92 : 1.0)
@@ -109,7 +109,7 @@ struct PinView: View {
             .overlay(alignment: .topTrailing) {
                 if isLaunching {
                     Text("\(Int((bottle.launchingProgress * 100).rounded()))%")
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .font(FlagonTheme.titleFont(size: 10).monospacedDigit())
                         .foregroundStyle(gold)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2.5)
@@ -187,7 +187,7 @@ struct PinView: View {
                         .fill(FlagonTheme.cardFill(for: colorScheme).opacity(0.92))
                         .overlay {
                             Label("Run with \(name)", systemImage: "arrow.down.doc")
-                                .font(.caption.weight(.semibold))
+                                .font(FlagonTheme.titleFont(size: 11))
                                 .foregroundStyle(gold)
                                 .padding(.horizontal, 10)
                         }
@@ -229,35 +229,7 @@ struct PinView: View {
             }
         }
         .contextMenu {
-            if isRunning {
-                Button("Stop \(name)", systemImage: "stop.fill", role: .destructive) {
-                    try? Wine.killBottle(bottle: bottle)
-                    bottle.updateRunningPrograms([])
-                }
-                .labelStyle(.titleAndIcon)
-
-                Divider()
-            }
-
-            ProgramMenuView(program: program, path: $path)
-
-            Divider()
-
-            Button("Run File with \(name)…", systemImage: "doc.badge.plus") {
-                runCompanionFileFromPanel()
-            }
-            .labelStyle(.titleAndIcon)
-
-            Divider()
-
-            Button("button.rename", systemImage: "pencil.line") {
-                showRenameSheet.toggle()
-            }
-            .labelStyle(.titleAndIcon)
-            Button("button.showInFinder", systemImage: "folder") {
-                NSWorkspace.shared.activateFileViewerSelecting([program.url])
-            }
-            .labelStyle(.titleAndIcon)
+            contextMenuItems
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
@@ -295,6 +267,42 @@ struct PinView: View {
                 bottle.settings.pins[index].name = name
             }
         }
+    }
+
+}
+
+private extension PinView {
+    @ViewBuilder
+    var contextMenuItems: some View {
+        if isRunning {
+            Button("Stop \(name)", systemImage: "stop.fill", role: .destructive) {
+                Wine.killBottle(bottle: bottle)
+                bottle.updateRunningPrograms([])
+            }
+            .labelStyle(.titleAndIcon)
+
+            Divider()
+        }
+
+        ProgramMenuView(program: program, path: $path)
+
+        Divider()
+
+        Button("Run File with \(name)…", systemImage: "doc.badge.plus") {
+            runCompanionFileFromPanel()
+        }
+        .labelStyle(.titleAndIcon)
+
+        Divider()
+
+        Button("button.rename", systemImage: "pencil.line") {
+            showRenameSheet.toggle()
+        }
+        .labelStyle(.titleAndIcon)
+        Button("button.showInFinder", systemImage: "folder") {
+            NSWorkspace.shared.activateFileViewerSelecting([program.url])
+        }
+        .labelStyle(.titleAndIcon)
     }
 
     private func runCompanionFileFromPanel() {

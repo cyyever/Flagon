@@ -16,19 +16,17 @@
 //  If not, see https://www.gnu.org/licenses/.
 //
 
-import Combine
 import Foundation
 import os.log
 
 // swiftlint:disable:next todo
 // TODO: Should not be unchecked!
-public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, Comparable, @unchecked Sendable {
+public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, @unchecked Sendable {
     public let url: URL
     private let metadataURL: URL
     @Published public var settings: BottleSettings {
         didSet { saveSettings() }
     }
-    @Published public var inFlight: Bool = false
     @Published public var isAvailable: Bool = false
     @Published public var launchingPrograms: Set<URL> = []
     @Published public var runningPrograms: Set<URL> = []
@@ -105,10 +103,9 @@ public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, 
         }
     }
 
-    public init(bottleUrl: URL, inFlight: Bool = false, isAvailable: Bool = false) {
+    public init(bottleUrl: URL, isAvailable: Bool = false) {
         let metadataURL = bottleUrl.appending(path: "Metadata").appendingPathExtension("plist")
         self.url = bottleUrl
-        self.inFlight = inFlight
         self.isAvailable = isAvailable
         self.metadataURL = metadataURL
 
@@ -174,23 +171,5 @@ public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, 
 
     public var id: URL {
         self.url
-    }
-
-    // MARK: - Comparable
-
-    public static func < (lhs: Bottle, rhs: Bottle) -> Bool {
-        lhs.settings.name.lowercased() < rhs.settings.name.lowercased()
-    }
-}
-
-public extension Sequence where Iterator.Element == Program {
-    /// Filter all pinned programs
-    var pinned: [Program] {
-        return self.filter({ $0.pinned })
-    }
-
-    /// Filter all unpinned programs
-    var unpinned: [Program] {
-        return self.filter({ !$0.pinned })
     }
 }

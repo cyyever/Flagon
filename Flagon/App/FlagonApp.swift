@@ -27,6 +27,7 @@ struct FlagonApp: App {
     var body: some Scene {
         WindowGroup("Flagon") {
             ContentView(showSetup: $showSetup)
+                .font(FlagonTheme.titleFont(size: 13, weight: .regular))
                 .frame(minWidth: 520, minHeight: 380)
                 .tint(FlagonTheme.goldAccent)
                 .environmentObject(BottleVM.shared)
@@ -68,6 +69,7 @@ struct FlagonApp: App {
         }
         Settings {
             SettingsView()
+                .font(FlagonTheme.titleFont(size: 13, weight: .regular))
         }
     }
 
@@ -77,9 +79,11 @@ struct FlagonApp: App {
         paragraph.lineSpacing = 3
 
         let credits = NSMutableAttributedString(
-            string: "\"Don't leave your golden flagon staring at the moon with nothing inside.\"\n— Li Bai (trans. Arthur Cooper)\n\n",
+            string:
+                "\"Don't leave your golden flagon staring at the moon with nothing inside.\"\n"
+                + "— Li Bai (trans. Arthur Cooper)\n\n",
             attributes: [
-                .font: NSFont.systemFont(ofSize: 11, weight: .regular),
+                .font: FlagonTheme.captionNSFont(size: 11),
                 .foregroundColor: NSColor.secondaryLabelColor,
                 .paragraphStyle: paragraph,
             ]
@@ -88,7 +92,7 @@ struct FlagonApp: App {
             NSAttributedString(
                 string: "Originally derived from Whisky (GPLv3) by Isaac Marovitz & contributors",
                 attributes: [
-                    .font: NSFont.systemFont(ofSize: 10),
+                    .font: FlagonTheme.captionNSFont(size: 10),
                     .foregroundColor: NSColor.tertiaryLabelColor,
                     .paragraphStyle: paragraph,
                 ]
@@ -107,11 +111,7 @@ struct FlagonApp: App {
 
     static func killBottles() {
         for bottle in BottleVM.shared.bottles {
-            do {
-                try Wine.killBottle(bottle: bottle)
-            } catch {
-                print("Failed to kill bottle: \(error)")
-            }
+            Wine.killBottle(bottle: bottle)
         }
     }
 

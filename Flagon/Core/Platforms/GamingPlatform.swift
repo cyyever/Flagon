@@ -18,8 +18,8 @@
 
 import CryptoKit
 import Foundation
+import OSLog
 import Synchronization
-import os.log
 
 /// A PC gaming storefront whose official installer Flagon can fetch and run into
 /// a bottle, so the user does not have to hunt down the right `Setup.exe`.
@@ -156,12 +156,32 @@ private enum NativeHttpBridge {
             cancelled.withLock { $0 }
         }
 
+        func reportProgress(downloaded: Int64, total: Int64) {
+            guard let onStatus else { return }
+            let speedSuffix = formattedSpeed(downloaded: downloaded).map { " · \($0)" } ?? ""
+            if total > 0 {
+                let doneMB = Double(downloaded) / (1024 * 1024)
+                let totalMB = Double(total) / (1024 * 1024)
+                let fraction = min(1.0, max(0.0, Double(downloaded) / Double(total)))
+                onStatus(
+                    String(format: "%.0f / %.0f MB%@", doneMB, totalMB, speedSuffix),
+                    fraction
+                )
+            } else {
+                let doneMB = Double(downloaded) / (1024 * 1024)
+                onStatus(
+                    String(format: "%.1f MB%@", doneMB, speedSuffix),
+                    nil
+                )
+            }
+        }
+
         func formattedSpeed(downloaded: Int64) -> String? {
             let rate: Double = speed.withLock { state in
                 let now = CFAbsoluteTimeGetCurrent()
-                let dt = now - state.lastTime
-                if dt >= 0.25 && downloaded >= state.lastBytes {
-                    let instant = Double(downloaded - state.lastBytes) / dt
+                let elapsed = now - state.lastTime
+                if elapsed >= 0.25 && downloaded >= state.lastBytes {
+                    let instant = Double(downloaded - state.lastBytes) / elapsed
                     state.emaBytesPerSec =
                         state.emaBytesPerSec > 0
                         ? state.emaBytesPerSec * 0.65 + instant * 0.35
@@ -201,23 +221,7 @@ private enum NativeHttpBridge {
                     opts.on_progress = { downloaded, total, userData in
                         guard let userData else { return }
                         let ctx = Unmanaged<CallbackBox>.fromOpaque(userData).takeUnretainedValue()
-                        guard let onStatus = ctx.onStatus else { return }
-                        let speedSuffix = ctx.formattedSpeed(downloaded: downloaded).map { " · \($0)" } ?? ""
-                        if total > 0 {
-                            let doneMB = Double(downloaded) / (1024 * 1024)
-                            let totalMB = Double(total) / (1024 * 1024)
-                            let fraction = min(1.0, max(0.0, Double(downloaded) / Double(total)))
-                            onStatus(
-                                String(format: "%.0f / %.0f MB%@", doneMB, totalMB, speedSuffix),
-                                fraction
-                            )
-                        } else {
-                            let doneMB = Double(downloaded) / (1024 * 1024)
-                            onStatus(
-                                String(format: "%.1f MB%@", doneMB, speedSuffix),
-                                nil
-                            )
-                        }
+                        ctx.reportProgress(downloaded: downloaded, total: total)
                     }
                     opts.is_cancelled = { userData in
                         guard let userData else { return false }
@@ -370,7 +374,7 @@ public enum WineMonoInstaller {
     private static let filename = "wine-mono-\(version)-x86.msi"
     private static let downloadURL = URL(
         string: "https://dl.winehq.org/wine/wine-mono/\(version)/\(filename)"
-    )!
+    )
 
     public static func isInstalled(in bottle: Bottle) -> Bool {
         let monoDir = bottle.url
@@ -403,14 +407,16 @@ public enum WineMonoInstaller {
         try FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
         let dest = cacheDir.appending(path: filename)
 
-        if FileManager.default.fileExists(atPath: dest.path(percentEncoded: false)),
-            matchesSHA256(dest, expectedHex: sha256Hex)
-        {
+        let cached =
+            FileManager.default.fileExists(atPath: dest.path(percentEncoded: false))
+            && matchesSHA256(dest, expectedHex: sha256Hex)
+        if cached {
             Logger.wineKit.info("Reusing cached Wine Mono MSI at \(dest.path)")
             return dest
         }
         try? FileManager.default.removeItem(at: dest)
 
+        guard let downloadURL else { throw URLError(.badURL) }
         Logger.wineKit.info("Downloading Wine Mono \(version) from \(downloadURL)")
         try await NativeHttpBridge.download(
             from: downloadURL, to: dest, displayName: "Wine Mono \(version)", onStatus: onStatus

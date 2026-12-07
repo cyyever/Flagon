@@ -2,7 +2,7 @@
 # Run silent audio exit regressions in a disposable bottle. WINEMSYNC=0 tests server waits.
 # FLAGON_WINE=/absolute/path/to/build/wine selects an uninstalled Wine build.
 set -euo pipefail
-source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib/common.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 
 WORK=$(mktemp -d /private/tmp/flagon-audio-exit.XXXXXX)
 mkdir "$WORK/prefix"

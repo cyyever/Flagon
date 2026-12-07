@@ -78,21 +78,17 @@ final class BottleVM: ObservableObject, @unchecked Sendable {
 
     /// Transparently creates and initializes a new isolated backing environment.
     func createIsolatedBottle(named name: String) async throws -> Bottle {
-        let baseDir =
-            UserDefaults.standard.url(forKey: "defaultBottleLocation")
-            ?? BottleData.defaultBottleDir
-        let newBottleDir = baseDir.appending(path: UUID().uuidString)
+        let newBottleDir = BottleData.defaultBottleDir.appending(path: UUID().uuidString)
 
         try FileManager.default.createDirectory(
             atPath: newBottleDir.path(percentEncoded: false),
             withIntermediateDirectories: true
         )
-        let bottle = Bottle(bottleUrl: newBottleDir, inFlight: true)
+        let bottle = Bottle(bottleUrl: newBottleDir)
         bottle.settings.name = name
         return await MainActor.run {
             self.bottlesList.paths.append(newBottleDir)
             bottle.isAvailable = true
-            bottle.inFlight = false
             self.loadBottles()
             return self.bottles.first(where: { $0.url == newBottleDir }) ?? bottle
         }

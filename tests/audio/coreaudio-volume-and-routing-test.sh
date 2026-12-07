@@ -10,7 +10,7 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-source "$PROJECT_DIR/scripts/lib/common.sh"
+source "$PROJECT_DIR/tests/lib/common.sh"
 
 WINE="$INSTALL_DIR/Wine/bin/wine64"
 SERVER="${WINESERVER:-$INSTALL_DIR/Wine/bin/wineserver}"

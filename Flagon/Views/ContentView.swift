@@ -102,7 +102,7 @@ struct ContentView: View {
             .navigationTitle("")
             .toolbar {
                 ToolbarItem(placement: .navigation) {
-                    if Locale.preferredLanguages.first?.hasPrefix("zh") == true {
+                    if FlagonTheme.language.hasPrefix("zh") {
                         Text(verbatim: "金樽")
                             .font(FlagonTheme.sealFont(size: 21))
                             .tracking(4)
@@ -110,7 +110,7 @@ struct ContentView: View {
                             .padding(.leading, 4)
                     } else {
                         Text(verbatim: "Flagon")
-                            .font(.custom("Copperplate-Bold", size: 17))
+                            .font(FlagonTheme.titleFont(size: 17))
                             .tracking(3.6)
                             .foregroundStyle(gold)
                             .padding(.leading, 4)
@@ -139,7 +139,7 @@ struct ContentView: View {
             if let installError { Text(installError) }
         }
         .sheet(isPresented: $showSetup) {
-            SetupView(showSetup: $showSetup, firstTime: false)
+            SetupView(showSetup: $showSetup)
         }
         .handlesExternalEvents(preferring: [], allowing: ["*"])
         .onOpenURL { url in
@@ -147,7 +147,7 @@ struct ContentView: View {
         }
         .task {
             bottleVM.loadBottles()
-            if !WineInstaller.isWineInstalled() {
+            if !WineInstaller.isWineInstalled() || !Rosetta2.isRosettaInstalled {
                 showSetup = true
             } else {
                 let bottles = bottleVM.bottles
@@ -172,6 +172,9 @@ struct ContentView: View {
         }
     }
 
+}
+
+private extension ContentView {
     private var addProgramCard: some View {
         Menu {
             Section("menu.installPlatform") {
@@ -311,10 +314,10 @@ struct ContentView: View {
                     Text("main.wineSkew.title")
                         .fontWeight(.medium)
                     Text("main.wineSkew.detail")
-                        .font(.caption)
+                        .font(FlagonTheme.captionFont())
                         .foregroundStyle(.secondary)
                     Text(verbatim: "\(skew.installedDescription) ≠ \(skew.expected)")
-                        .font(.caption.monospaced())
+                        .font(FlagonTheme.titleFont(size: 11, weight: .regular))
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -375,7 +378,7 @@ private struct PendingInstallCard: View {
         .overlay(alignment: .topTrailing) {
             if let progress {
                 Text("\(Int((progress * 100).rounded()))%")
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .font(FlagonTheme.titleFont(size: 10).monospacedDigit())
                     .foregroundStyle(gold)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2.5)
@@ -458,7 +461,7 @@ private struct SharedAppGroupView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label(groupTitle, systemImage: "link")
-                .font(.system(size: 12, weight: .medium, design: .serif))
+                .font(FlagonTheme.titleFont(size: 12, weight: .medium))
                 .foregroundStyle(FlagonTheme.gold(for: colorScheme).opacity(0.85))
 
             LazyVGrid(columns: gridLayout, alignment: .leading, spacing: 14) {

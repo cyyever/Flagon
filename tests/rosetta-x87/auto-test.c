@@ -45,9 +45,13 @@ int main(void) {
   test_mix_loop(dst_ref, src, 64, 0.375f);
 
   /* 2. Automatically scan & accelerate our own loaded PE module! */
+  HMODULE module = NULL;
+  assert(GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                               GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (const char *)(uintptr_t)test_reverb_step, &module));
   struct x87jit_module_stats stats = {0};
   enum x87jit_result r =
-      x87jit_accelerate_module(GetModuleHandleA(NULL), NULL, &stats);
+      x87jit_accelerate_module(module, NULL, &stats);
   assert(r == X87JIT_OK);
   assert(stats.candidates_found >= 2 && stats.functions_patched >= 2);
   /* Verify entry point of test_reverb_step and test_mix_loop got E9 jmp */

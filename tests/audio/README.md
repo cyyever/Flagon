@@ -2,7 +2,8 @@
 
 Wine's audio reaches macOS through `winecoreaudio.drv` under `mmdevapi`, with
 `dsound` layered on top — which is what games import. These probe that stack
-directly; the DirectShow side (movies, `quartz`) is in `tests/gstreamer/`.
+directly; the FFmpeg-backed DirectShow and Media Foundation probes are in
+`tests/media/`.
 
 ## audio-device-name-test.c — enumeration and defaults
 
@@ -35,8 +36,8 @@ name it built earlier — so every enumeration added a layer.
 *enumeration*, not per plug event, so anything that opens the audio stack
 advances it — which is how a machine nobody was stressing reached 97 layers.
 
-**Result: +22 bytes per enumeration before `patches/proton-wine/0017`, +0
-after** (2026-08-20).
+**Historical result: +22 bytes per enumeration before the fix, +0 after**
+(2026-08-20). The fix now lives in `vendor/proton-wine/dlls/mmdevapi/devenum.c`.
 
 Three things it refuses to do, each of which would have made it pass while
 measuring nothing: it SKIPs unless the bottle actually has a
@@ -50,11 +51,6 @@ It checks the registry rather than the API because the corruption is what gets
 registry is written. **That makes it unsafe to run against a bottle with a game
 in it** — pass the bottle explicitly if you have more than one.
 
-## Upstream
-
-The bug is in WineHQ master, not something this fork introduced: `devenum.c`
-there still seeds `load_devices_from_reg` from `DEVPKEY_Device_FriendlyName`
-and still derives the name with `swprintf(… L"%ls (%ls)" …)`, and no `DriverId`
-exists anywhere in the file. `patches/proton-wine/0017` applies to upstream
-master unmodified (two hunks, −170 line offset), so it is submittable to
-wine-devel as is — not to Valve's fork, which takes no external PRs.
+The original bug combined a registry friendly name with a newly constructed
+friendly name on each enumeration. The current fork stores the driver identity
+separately; rerun the probe to check that behavior after updating Wine.

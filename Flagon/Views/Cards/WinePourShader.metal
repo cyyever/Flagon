@@ -4,13 +4,11 @@
 //
 //  Hardware-accelerated Metal shader for "金樽斟满琉璃杯" (Gilded-Bronze Flagon pouring
 //  golden amber wine into a translucent Crystal-Jade Cup until brimming full).
-//  Renders three coordinated passes via `u.mode`:
+//  Renders two coordinated passes via `u.mode`:
 //    0 = cardBackground : Subtle rising amber-gold ambient wine wave behind card content
 //    1 = cardForeground : Tilted gilded-bronze Flagon ("金樽") at top-left pouring a parabolic
 //                         golden wine arc into a translucent Crystal-Jade Goblet ("琉璃玉杯")
 //                         at bottom-right that fills smoothly from 0% to 100% with caustics & bubbles
-//    2 = banner         : Wide horizontal download/install banner with golden wine wave fill
-//                         and tilted 金樽 pouring into a filling 琉璃玉杯
 //
 
 #include <metal_stdlib>
@@ -21,12 +19,6 @@ static inline float hash11(float p) {
     p *= p + 33.33f;
     p *= p + p;
     return fract(p);
-}
-
-static inline float hash21(float2 p) {
-    p = fract(p * float2(123.34f, 456.21f));
-    p += dot(p, p + 45.32f);
-    return fract(p.x * p.y);
 }
 
 // Straight-color alpha-over composite into premultiplied accumulator.

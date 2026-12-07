@@ -1,10 +1,12 @@
 # Pure CMake bundle assembler for Flagon.app (zero Xcode, zero bash, zero jq, zero PlistBuddy).
 # Required -D variables:
-#   REPO_ROOT, BIN_PATH, INFO_PLIST_IN, APP_BUNDLE, PROJECT_VERSION, FLAGON_SWIFT_DEPLOYMENT_TARGET
+#   REPO_ROOT, BIN_PATH, INFO_PLIST_IN, APP_BUNDLE, PROJECT_VERSION, FLAGON_SWIFT_DEPLOYMENT_TARGET,
+#   FLAGON_WINE_DIGEST_FILE
 
 cmake_minimum_required(VERSION 3.30)
 
-foreach(_v REPO_ROOT BIN_PATH INFO_PLIST_IN APP_BUNDLE PROJECT_VERSION FLAGON_SWIFT_DEPLOYMENT_TARGET)
+foreach(_v REPO_ROOT BIN_PATH INFO_PLIST_IN APP_BUNDLE PROJECT_VERSION FLAGON_SWIFT_DEPLOYMENT_TARGET
+           FLAGON_WINE_DIGEST_FILE)
     if(NOT DEFINED ${_v} OR "${${_v}}" STREQUAL "")
         message(FATAL_ERROR "AssembleApp.cmake: missing required -D${_v}=...")
     endif()
@@ -42,13 +44,13 @@ endfunction()
 set(_icns_entries
     "69637034:16R64x1.png"   # icp4 (16x16)
     "69633131:16@2x.png"     # ic11 (32x32)
-    "69637035:32R64x1.png"   # icp5 (32x32)
+    "69637035:16@2x.png"     # icp5 (32x32)
     "69633132:32@2x.png"     # ic12 (64x64)
     "69633037:128R128x1.png" # ic07 (128x128)
     "69633133:128@2x.png"    # ic13 (256x256)
-    "69633038:256R256x1.png" # ic08 (256x256)
+    "69633038:128@2x.png"    # ic08 (256x256)
     "69633134:256@2x.png"    # ic14 (512x512)
-    "69633039:512R512x1.png" # ic09 (512x512)
+    "69633039:256@2x.png"    # ic09 (512x512)
     "69633130:512@2x.png"    # ic10 (1024x1024)
 )
 
@@ -79,8 +81,10 @@ if(NOT _rc EQUAL 0)
     message(FATAL_ERROR "Failed to pack AppIcon.icns (xxd exit ${_rc})")
 endif()
 
-# 3. Runtime font & Metal shader source (compiled at runtime via MTLDevice.makeLibrary(source:))
-file(COPY_FILE "${FLAGON_RES}/Assets.xcassets/FlagonSeal.dataset/FlagonSeal.ttf" "${RES_DIR}/FlagonSeal.ttf")
+# 3. Bundled font subsets with their license, and runtime-compiled Metal shader source.
+file(REMOVE "${RES_DIR}/FlagonSeal.ttf")
+file(REMOVE_RECURSE "${RES_DIR}/Fonts")
+file(COPY "${FLAGON_RES}/Fonts" DESTINATION "${RES_DIR}")
 file(COPY_FILE "${REPO_ROOT}/Flagon/Views/Cards/WinePourShader.metal" "${RES_DIR}/WinePourShader.metal")
 
 # 4. Compile Localizable.xcstrings JSON -> binary plist <lang>.lproj/Localizable.strings
@@ -143,12 +147,8 @@ endif()
 
 string(TIMESTAMP FLAGON_BUILD_DATE "%Y-%m-%dT%H:%M:%SZ" UTC)
 
-execute_process(
-    COMMAND "${GIT_EXECUTABLE}" -C "${REPO_ROOT}/vendor/proton-wine" rev-parse --short=16 HEAD
-    OUTPUT_VARIABLE FLAGON_WINE_PATCH_DIGEST
-    OUTPUT_STRIP_TRAILING_WHITESPACE
-    ERROR_QUIET
-)
+file(READ "${FLAGON_WINE_DIGEST_FILE}" FLAGON_WINE_PATCH_DIGEST)
+string(STRIP "${FLAGON_WINE_PATCH_DIGEST}" FLAGON_WINE_PATCH_DIGEST)
 
 configure_file("${INFO_PLIST_IN}" "${CONTENTS}/Info.plist" @ONLY)
 

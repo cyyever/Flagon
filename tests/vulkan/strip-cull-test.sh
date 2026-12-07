@@ -23,12 +23,14 @@ set -uo pipefail
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 VKH="$PROJECT_DIR/vendor/x86-deps/include"
 VKL="$PROJECT_DIR/vendor/x86-deps/lib"
+SDK="$(xcrun --show-sdk-path)"
 ICD="$PROJECT_DIR/vendor/kosmickrisp/kosmickrisp_icd.x86_64.json"
 SRC="$PROJECT_DIR/tests/vulkan/vk-strip-cull-test.c"
 EXE="$PROJECT_DIR/tests/vulkan/vk-strip-cull-test"
 
 [ -f "$VKH/vulkan/vulkan.h" ] || { echo "SKIP: no x86 vulkan-headers (make x86-deps)"; exit 0; }
 [ -f "$ICD" ] || { echo "SKIP: no KosmicKrisp ICD (cmake --build build/cmake --target kosmickrisp)"; exit 0; }
+[ -f "$VKL/libvulkan.a" ] || { echo "SKIP: no static Vulkan loader (cmake --build build/cmake --target x86-deps)"; exit 0; }
 command -v glslangValidator >/dev/null || { echo "SKIP: glslangValidator not found (brew install glslang)"; exit 0; }
 
 # Regenerate every shader header (quad.vert -> quad_vert.h, quad_attr.vert ->
@@ -47,6 +49,8 @@ done
 needs_build=0
 [ ! -x "$EXE" ] && needs_build=1
 [ "$SRC" -nt "$EXE" ] && needs_build=1
+[ "$VKL/libvulkan.a" -nt "$EXE" ] && needs_build=1
+[ "${BASH_SOURCE[0]}" -nt "$EXE" ] && needs_build=1
 for hdr in "$PROJECT_DIR"/tests/vulkan/quad*.h; do
     [ -e "$hdr" ] && [ "$hdr" -nt "$EXE" ] && needs_build=1
 done
@@ -59,8 +63,8 @@ else
 fi
 
 if [ "$needs_build" = 1 ]; then
-    "$CC" -arch x86_64 -O1 "${SAN_FLAGS[@]}" -I"$VKH" -I"$PROJECT_DIR/tests/vulkan" -o "$EXE" "$SRC" \
-        -L"$VKL" -lvulkan -Wl,-rpath,"$VKL" || exit 1
+    "$CC" -arch x86_64 -isysroot "$SDK" -std=gnu23 -O1 "${SAN_FLAGS[@]}" -I"$VKH" -I"$PROJECT_DIR/tests/vulkan" -o "$EXE" "$SRC" \
+        "$VKL/libvulkan.a" -framework CoreFoundation || exit 1
 fi
 
 VVL_DIR="$PROJECT_DIR/vendor/vulkan-validation"
@@ -76,5 +80,4 @@ ASAN_OPTIONS="detect_leaks=0:detect_stack_use_after_return=1:strict_string_check
 UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" \
 METAL_DEVICE_WRAPPER_TYPE=1 \
 MTL_DEBUG_LAYER=1 \
-"${VVL_ENV[@]}" \
-VK_DRIVER_FILES="$ICD" arch -x86_64 "$EXE"
+env ${VVL_ENV[@]+"${VVL_ENV[@]}"} VK_DRIVER_FILES="$ICD" arch -x86_64 "$EXE"

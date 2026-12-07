@@ -8,13 +8,8 @@
 include("${CMAKE_CURRENT_LIST_DIR}/Common.cmake")
 
 set(_llvm_bin "${LLVM_HOST_BIN}")
-if(FLAGON_IS_MACOS)
-    set(ENV{PATH} "${_llvm_bin}:${BREW_PREFIX}/bin:/usr/bin:/bin:/usr/sbin:/sbin")
-    set(_mingw_root "${BREW_PREFIX}/opt/mingw-w64")
-else()
-    set(ENV{PATH} "${_llvm_bin}:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin")
-    set(_mingw_root "${BREW_PREFIX}/mingw-w64")
-endif()
+set(ENV{PATH} "${_llvm_bin}:${BREW_PREFIX}/bin:/usr/bin:/bin:/usr/sbin:/sbin")
+set(_mingw_root "${BREW_PREFIX}/opt/mingw-w64")
 
 flagon_require_tools(cmake ninja)
 
@@ -118,7 +113,7 @@ function(_write_pe_wrapper name bin triple mode)
     endif()
     set(_script "#!/bin/sh
 CCACHE_BIN=\"\"
-if [ \"\${FLAGON_CCACHE:-1}\" != \"0\" ] && [ -z \"\${CCACHE_DISABLE:-}\" ]; then
+if [ -z \"\${CCACHE_DISABLE:-}\" ]; then
     CCACHE_BIN=\"\$(command -v ccache 2>/dev/null || true)\"
 fi
 set -- \\

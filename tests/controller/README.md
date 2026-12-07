@@ -14,9 +14,8 @@ off the GameController framework fixes input end-to-end:
 SDL_JOYSTICK_MFI=0
 ```
 
-Flagon sets this in both `constructWineEnvironment` and
-`constructWineServerEnvironment` (winedevice.exe, which hosts winebus.sys,
-inherits its unix env from wineserver). With it, SDL's HIDAPI driver reads
+The Proton fork sets this default in `dlls/winebus.sys/bus_sdl.c`, so it also
+applies when Wine is launched outside Flagon. With it, SDL's HIDAPI driver reads
 the Bluetooth HID reports directly (name shows as "Xbox One S Controller",
 vs the IOKit path's "Xbox Wireless Controller") and rumble output reports
 stay available. Revisit when a GA macOS fixes the framework.
@@ -39,8 +38,10 @@ A different fault with the same symptom, and not a controller bug at all:
 Wine on macOS never delivered `WM_ACTIVATEAPP`, so a game that re-Acquires its
 DirectInput device on focus change never did. `input-after-switch-test.c`
 polls XInput and DirectInput side by side to show which layer stopped;
-`tests/app-activation-test.sh` is the one that reproduces the cause, without a
-human at the keyboard. Fixed by `patches/proton-wine/0016`.
+`tests/app-activation-stale-test.sh` checks that delayed deactivation events
+do not override restored focus. It uses a disposable bottle and requires
+macOS Accessibility and Screen Recording access. The fixes live in the
+`vendor/proton-wine` fork.
 
 ## Hardware notes
 

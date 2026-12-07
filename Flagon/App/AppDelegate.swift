@@ -59,10 +59,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private static let expectedUrl = URL(fileURLWithPath: "/Applications/Flagon.app")
 
     private static var insideAppsFolder: Bool {
-        if let url = appUrl {
-            return url.path.contains("Xcode") || url.path.contains(expectedUrl.path)
-        }
-        return false
+        appUrl?.path.contains(expectedUrl.path) ?? false
     }
 
     @MainActor

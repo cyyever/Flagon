@@ -10,9 +10,70 @@
 #include <cstdlib>
 #include <cstring>
 
+#ifdef X87JIT_NTDLL_STATIC
+extern "C" {
+void *x87jit_os_malloc(size_t n);
+void *x87jit_os_calloc(size_t count, size_t size);
+void x87jit_os_free(void *p);
+void *x87jit_os_vm_alloc(size_t size);
+void x87jit_os_vm_free(void *ptr);
+int x87jit_os_vm_protect(void *ptr, size_t size, uint32_t prot, uint32_t *old_prot);
+int x87jit_os_flush_icache(void *ptr, size_t size);
+int x87jit_os_vm_query_readable(uintptr_t addr, size_t *avail);
+}
+#define X87JIT_MALLOC(n) x87jit_os_malloc(n)
+#define X87JIT_CALLOC(c, s) x87jit_os_calloc(c, s)
+#define X87JIT_FREE(p) x87jit_os_free(p)
+static constexpr uint32_t kPageExecuteRead = 0x20u;
+static constexpr uint32_t kPageExecuteReadWrite = 0x40u;
+#else
 #ifdef __i386__
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+static constexpr uint32_t kPageExecuteRead = PAGE_EXECUTE_READ;
+static constexpr uint32_t kPageExecuteReadWrite = PAGE_EXECUTE_READWRITE;
+static void *x87jit_os_vm_alloc(size_t size) {
+  return VirtualAlloc(nullptr, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+}
+static void x87jit_os_vm_free(void *ptr) { VirtualFree(ptr, 0, MEM_RELEASE); }
+static bool x87jit_os_vm_protect(void *ptr, size_t size, uint32_t prot, uint32_t *old_prot) {
+  DWORD old = 0;
+  const bool ok = VirtualProtect(ptr, size, prot, &old) != 0;
+  if (old_prot)
+    *old_prot = old;
+  return ok;
+}
+static bool x87jit_os_flush_icache(void *ptr, size_t size) {
+  return FlushInstructionCache(GetCurrentProcess(), ptr, size) != 0;
+}
+static bool x87jit_os_vm_query_readable(uintptr_t addr, size_t *avail) {
+  MEMORY_BASIC_INFORMATION mbi{};
+  if (VirtualQuery(reinterpret_cast<LPCVOID>(addr), &mbi, sizeof(mbi)) != sizeof(mbi))
+    return false;
+  if (mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) != 0)
+    return false;
+  switch (mbi.Protect & 0xffu) {
+  case PAGE_READONLY:
+  case PAGE_READWRITE:
+  case PAGE_WRITECOPY:
+  case PAGE_EXECUTE_READ:
+  case PAGE_EXECUTE_READWRITE:
+  case PAGE_EXECUTE_WRITECOPY:
+    break;
+  default:
+    return false;
+  }
+  const uintptr_t region_end =
+      reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
+  if (region_end <= addr)
+    return false;
+  *avail = region_end - addr;
+  return true;
+}
+#endif
+#define X87JIT_MALLOC(n) std::malloc(n)
+#define X87JIT_CALLOC(c, s) std::calloc(c, s)
+#define X87JIT_FREE(p) std::free(p)
 #endif
 
 namespace {
@@ -129,7 +190,7 @@ extern "C" size_t x87jit_scan_pe(x87jit_read_fn reader, void *ctx,
   }
 
   auto *table = static_cast<TargetSlot *>(
-      std::calloc(kHashSlots, sizeof(TargetSlot)));
+      X87JIT_CALLOC(kHashSlots, sizeof(TargetSlot)));
   if (!table)
     return 0;
 
@@ -156,7 +217,7 @@ extern "C" size_t x87jit_scan_pe(x87jit_read_fn reader, void *ctx,
       continue;
     const uint32_t sec_va = image_base + rva;
 
-    auto *sec_buf = static_cast<uint8_t *>(std::malloc(sec_len));
+    auto *sec_buf = static_cast<uint8_t *>(X87JIT_MALLOC(sec_len));
     if (!sec_buf)
       break;
     // Read section in 64KB chunks so partial reads still succeed cleanly.
@@ -169,7 +230,7 @@ extern "C" size_t x87jit_scan_pe(x87jit_read_fn reader, void *ctx,
       read_ok += chunk;
     }
     if (read_ok < 16) {
-      std::free(sec_buf);
+      X87JIT_FREE(sec_buf);
       continue;
     }
 
@@ -243,10 +304,10 @@ extern "C" size_t x87jit_scan_pe(x87jit_read_fn reader, void *ctx,
       }
     }
 
-    std::free(sec_buf);
+    X87JIT_FREE(sec_buf);
   }
 
-  std::free(table);
+  X87JIT_FREE(table);
 
   // Sort highest-value x87 candidates first (deterministic tie-break by address).
   std::sort(out, out + found, candidate_better);
@@ -255,22 +316,6 @@ extern "C" size_t x87jit_scan_pe(x87jit_read_fn reader, void *ctx,
 
 #ifdef __i386__
 namespace {
-
-bool is_readable_protect(DWORD prot) noexcept {
-  if ((prot & (PAGE_GUARD | PAGE_NOACCESS)) != 0)
-    return false;
-  switch (prot & 0xffu) {
-  case PAGE_READONLY:
-  case PAGE_READWRITE:
-  case PAGE_WRITECOPY:
-  case PAGE_EXECUTE_READ:
-  case PAGE_EXECUTE_READWRITE:
-  case PAGE_EXECUTE_WRITECOPY:
-    return true;
-  default:
-    return false;
-  }
-}
 
 bool read_local_mem(void *, uint32_t addr, void *out, size_t size) noexcept {
   if (size == 0)
@@ -281,17 +326,9 @@ bool read_local_mem(void *, uint32_t addr, void *out, size_t size) noexcept {
   uint32_t cur = addr;
   size_t rem = size;
   while (rem > 0) {
-    MEMORY_BASIC_INFORMATION mbi{};
-    if (VirtualQuery(reinterpret_cast<LPCVOID>(static_cast<uintptr_t>(cur)),
-                     &mbi, sizeof(mbi)) != sizeof(mbi))
+    size_t avail = 0;
+    if (!x87jit_os_vm_query_readable(static_cast<uintptr_t>(cur), &avail))
       return false;
-    if (mbi.State != MEM_COMMIT || !is_readable_protect(mbi.Protect))
-      return false;
-    const uintptr_t region_end =
-        reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
-    if (region_end <= static_cast<uintptr_t>(cur))
-      return false;
-    const size_t avail = region_end - static_cast<uintptr_t>(cur);
     const size_t chunk = rem < avail ? rem : avail;
     std::memcpy(dst, reinterpret_cast<const void *>(static_cast<uintptr_t>(cur)),
                 chunk);
@@ -315,7 +352,7 @@ x87jit_accelerate_module(void *module_base,
 
   constexpr size_t kMaxAuto = 512;
   auto *cands = static_cast<x87jit_candidate *>(
-      std::calloc(kMaxAuto, sizeof(x87jit_candidate)));
+      X87JIT_CALLOC(kMaxAuto, sizeof(x87jit_candidate)));
   if (!cands)
     return X87JIT_NO_MEMORY;
 
@@ -326,16 +363,15 @@ x87jit_accelerate_module(void *module_base,
   if (stats)
     stats->candidates_found = static_cast<uint32_t>(n);
   if (n == 0) {
-    std::free(cands);
+    X87JIT_FREE(cands);
     return X87JIT_OK;
   }
 
   // Allocate a single W^X slab for all translated functions + fallback trampolines.
   constexpr size_t kSlabSize = 2u * 1024u * 1024u;
-  auto *slab = static_cast<uint8_t *>(
-      VirtualAlloc(nullptr, kSlabSize, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+  auto *slab = static_cast<uint8_t *>(x87jit_os_vm_alloc(kSlabSize));
   if (!slab) {
-    std::free(cands);
+    X87JIT_FREE(cands);
     return X87JIT_NO_MEMORY;
   }
 
@@ -345,10 +381,10 @@ x87jit_accelerate_module(void *module_base,
     uint32_t stolen_bytes;
   };
   auto *patches = static_cast<PendingPatch *>(
-      std::calloc(n, sizeof(PendingPatch)));
+      X87JIT_CALLOC(n, sizeof(PendingPatch)));
   if (!patches) {
-    VirtualFree(slab, 0, MEM_RELEASE);
-    std::free(cands);
+    x87jit_os_vm_free(slab);
+    X87JIT_FREE(cands);
     return X87JIT_NO_MEMORY;
   }
 
@@ -402,13 +438,13 @@ x87jit_accelerate_module(void *module_base,
     patches[patch_count++] = PendingPatch{c.address, jit_va, c.stolen_bytes};
   }
 
-  DWORD old = 0;
+  uint32_t old = 0;
   if (patch_count == 0 ||
-      !VirtualProtect(slab, kSlabSize, PAGE_EXECUTE_READ, &old) ||
-      !FlushInstructionCache(GetCurrentProcess(), slab, cursor)) {
-    std::free(patches);
-    VirtualFree(slab, 0, MEM_RELEASE);
-    std::free(cands);
+      !x87jit_os_vm_protect(slab, kSlabSize, kPageExecuteRead, &old) ||
+      !x87jit_os_flush_icache(slab, cursor)) {
+    X87JIT_FREE(patches);
+    x87jit_os_vm_free(slab);
+    X87JIT_FREE(cands);
     return patch_count == 0 ? X87JIT_OK : X87JIT_PUBLISH_FAILED;
   }
 
@@ -416,8 +452,8 @@ x87jit_accelerate_module(void *module_base,
   for (size_t i = 0; i < patch_count; ++i) {
     auto *entry = reinterpret_cast<uint8_t *>(
         static_cast<uintptr_t>(patches[i].orig_va));
-    DWORD orig_prot = 0, ignored = 0;
-    if (!VirtualProtect(entry, 8, PAGE_EXECUTE_READWRITE, &orig_prot))
+    uint32_t orig_prot = 0, ignored = 0;
+    if (!x87jit_os_vm_protect(entry, 8, kPageExecuteReadWrite, &orig_prot))
       continue;
     uint64_t expected = 0;
     std::memcpy(&expected, entry, 8);
@@ -428,13 +464,11 @@ x87jit_accelerate_module(void *module_base,
     std::memcpy(patched_bytes + 1, &rel, 4);
     uint64_t desired = 0;
     std::memcpy(&desired, patched_bytes, 8);
-    const bool ok =
-        InterlockedCompareExchange64(
-            reinterpret_cast<volatile LONG64 *>(entry),
-            static_cast<LONG64>(desired),
-            static_cast<LONG64>(expected)) == static_cast<LONG64>(expected);
-    FlushInstructionCache(GetCurrentProcess(), entry, 8);
-    VirtualProtect(entry, 8, orig_prot, &ignored);
+    const bool ok = __atomic_compare_exchange_n(
+        reinterpret_cast<uint64_t *>(entry), &expected, desired, false,
+        __ATOMIC_SEQ_CST, __ATOMIC_RELAXED);
+    x87jit_os_flush_icache(entry, 8);
+    x87jit_os_vm_protect(entry, 8, orig_prot, &ignored);
     if (ok)
       ++patched;
   }
@@ -443,8 +477,8 @@ x87jit_accelerate_module(void *module_base,
     stats->functions_patched = patched;
     stats->code_bytes_used = cursor;
   }
-  std::free(patches);
-  std::free(cands);
+  X87JIT_FREE(patches);
+  X87JIT_FREE(cands);
   return X87JIT_OK;
 }
 #endif
