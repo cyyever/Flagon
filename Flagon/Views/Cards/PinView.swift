@@ -21,8 +21,8 @@ import UniformTypeIdentifiers
 
 struct PinView: View {
     @ObservedObject var bottle: Bottle
-    @ObservedObject var program: Program
-    @State var pin: PinnedProgram  // swiftlint:disable:this private_swiftui_state
+    @StateObject private var program: Program
+    let pin: PinnedProgram
     @Binding var path: NavigationPath
     @Environment(\.colorScheme) private var colorScheme
 
@@ -33,6 +33,13 @@ struct PinView: View {
     @State private var launchStartDate: Date = .now
     @State private var isHovered = false
     @State private var isDropTargeted = false
+
+    init(bottle: Bottle, programURL: URL, pin: PinnedProgram, path: Binding<NavigationPath>) {
+        self.bottle = bottle
+        self.pin = pin
+        self._path = path
+        self._program = StateObject(wrappedValue: Program(url: programURL, bottle: bottle))
+    }
 
     private var gold: Color { FlagonTheme.gold(for: colorScheme) }
 

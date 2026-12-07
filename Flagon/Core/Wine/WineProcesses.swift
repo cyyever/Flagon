@@ -108,6 +108,7 @@ enum WineProcesses {
     /// PIDs whose argv contains any of `patterns` (case-insensitive).
     static func matching(patterns: [String]) -> [pid_t] {
         let needles = patterns.map { $0.lowercased() }
+        guard !needles.isEmpty else { return [] }
         return all().filter { pid in
             guard let argv = argvAndEnv(pid)?.argv.lowercased() else { return false }
             return needles.contains { argv.contains($0) }
@@ -121,8 +122,12 @@ enum WineProcesses {
     /// (`C:\…\GalaxyClient.exe`), which contains no bottle prefix at all, so an
     /// argv test can only ever be a no-op that reads like a scope check.
     static func matching(patterns: [String], in bottle: Bottle) -> [pid_t] {
-        let scoped = Set(withWorkingDirectory(under: bottle.url.path(percentEncoded: false)))
-        return matching(patterns: patterns).filter { scoped.contains($0) }
+        let needles = patterns.map { $0.lowercased() }
+        guard !needles.isEmpty else { return [] }
+        return withWorkingDirectory(under: bottle.url.path(percentEncoded: false)).filter { pid in
+            guard let argv = argvAndEnv(pid)?.argv.lowercased() else { return false }
+            return needles.contains { argv.contains($0) }
+        }
     }
 
     /// PIDs of the wineserver(s) whose `WINEPREFIX` environment is `prefix` — matched on
@@ -130,9 +135,12 @@ enum WineProcesses {
     /// reached without touching another bottle's.
     static func wineservers(forPrefix prefix: String) -> [pid_t] {
         guard let expectedPrefix = canonicalPrefix(prefix) else { return [] }
+        var pathBuffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
         return all().filter { pid in
             guard let info = argvAndEnv(pid) else { return false }
-            return executablePath(pid).map { URL(fileURLWithPath: $0).lastPathComponent == "wineserver" } == true
+            return executablePath(pid, buffer: &pathBuffer).map {
+                URL(fileURLWithPath: $0).lastPathComponent == "wineserver"
+            } == true
                 && info.env["WINEPREFIX"].flatMap(canonicalPrefix) == expectedPrefix
         }
     }
@@ -179,15 +187,15 @@ enum WineProcesses {
         let written = proc_listpids(
             UInt32(PROC_ALL_PIDS), 0, &pids, Int32(capacity * MemoryLayout<pid_t>.size))
         guard written > 0 else { return [] }
+        // Reuse the path storage across the process snapshot.
+        var pathBuffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
         return pids.prefix(Int(written) / MemoryLayout<pid_t>.size).filter { pid in
-            guard pid > 0, let path = executablePath(pid) else { return false }
+            guard pid > 0, let path = executablePath(pid, buffer: &pathBuffer) else { return false }
             return runtimeExecutables.contains(path)
         }
     }
 
-    private static func executablePath(_ pid: pid_t) -> String? {
-        // PROC_PIDPATHINFO_MAXSIZE is a C expression macro not imported by Swift.
-        var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+    private static func executablePath(_ pid: pid_t, buffer: inout [CChar]) -> String? {
         guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return nil }
         guard
             let path = buffer.withUnsafeBufferPointer({ raw -> String? in

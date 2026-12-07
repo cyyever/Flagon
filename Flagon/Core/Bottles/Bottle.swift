@@ -89,17 +89,18 @@ public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, 
 
     public struct PinnedProgramEntry: Identifiable {
         public let pin: PinnedProgram
-        public let program: Program
+        public let url: URL
         public let id: String
     }
 
-    /// All pins, each with a `Program` built for its pinned executable.
+    /// Available pins without loading program settings or parsing executables.
+    /// Each card owns its program model for the lifetime of that card.
     public var pinnedPrograms: [PinnedProgramEntry] {
         return settings.pins.compactMap { pin in
             guard let url = pin.url,
                 FileManager.default.fileExists(atPath: url.path(percentEncoded: false))
             else { return nil }
-            return PinnedProgramEntry(pin: pin, program: Program(url: url, bottle: self), id: "\(pin.name)//\(url)")
+            return PinnedProgramEntry(pin: pin, url: url, id: "\(pin.name)//\(url)")
         }
     }
 

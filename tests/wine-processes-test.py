@@ -43,6 +43,7 @@ struct Bottle { let url: URL; let settings: Settings }
             "all": WineProcesses.all(),
             "directories": WineProcesses.all().map { [String($0), WineProcesses.workingDirectory($0) ?? "unavailable"] },
             "matching": WineProcesses.matching(patterns: ["Steam.exe"]),
+            "scopedMatching": bottles.map { WineProcesses.matching(patterns: ["Steam.exe"], in: $0) },
             "cwd": bottles.map { WineProcesses.withWorkingDirectory(under: $0.url.path) },
             "servers": bottles.map { WineProcesses.wineservers(forPrefix: $0.url.path) },
             "pinned": bottles.map { !(pinned[$0.url] ?? []).isEmpty },
@@ -94,6 +95,7 @@ struct Bottle { let url: URL; let settings: Settings }
             assert result['servers'] == [[], [server_pid]], result
             assert result['pinned'] == [False, True], result
             assert result['matching'] == [wine_pid], result
+            assert result['scopedMatching'] == [[], []], result
             print('PASS native process and foreign Wine excluded despite matching cwd, argv and WINEPREFIX')
             print('PASS WINEPREFIX matches the whole value, including spaces and sibling suffixes')
 
@@ -103,6 +105,7 @@ struct Bottle { let url: URL; let settings: Settings }
             assert result['cwd'] == [[local_pid], []], result
             assert result['servers'] == [[local_server], [server_pid]], result
             assert result['pinned'] == [True, True], result
+            assert result['scopedMatching'] == [[local_pid], []], result
             print('PASS managed Wine remains visible through cwd and exact environment membership')
         finally:
             for process in processes:

@@ -67,6 +67,7 @@ struct ContentView: View {
                         LazyVGrid(columns: gridLayout, alignment: .leading, spacing: 16) {
                             ForEach(standaloneBottles) { bottle in
                                 StandaloneAppCard(bottle: bottle, path: $path)
+                                    .id(ObjectIdentifier(bottle))
                             }
                             if let pending = pendingInstall {
                                 PendingInstallCard(
@@ -84,6 +85,7 @@ struct ContentView: View {
 
                         ForEach(groupedBottles) { bottle in
                             SharedAppGroupView(bottle: bottle, gridLayout: gridLayout, path: $path)
+                                .id(ObjectIdentifier(bottle))
                         }
                     }
                     .padding(24)
@@ -393,10 +395,11 @@ private struct StandaloneAppCard: View {
         if let pinnedProgram = bottle.pinnedPrograms.first {
             PinView(
                 bottle: bottle,
-                program: pinnedProgram.program,
+                programURL: pinnedProgram.url,
                 pin: pinnedProgram.pin,
                 path: $path
             )
+            .id(pinnedProgram.id)
             .onChange(of: bottle.settings.pins.count) {
                 BottleVM.shared.objectWillChange.send()
             }
@@ -424,7 +427,7 @@ private struct SharedAppGroupView: View {
                 ForEach(bottle.pinnedPrograms, id: \.id) { pinnedProgram in
                     PinView(
                         bottle: bottle,
-                        program: pinnedProgram.program,
+                        programURL: pinnedProgram.url,
                         pin: pinnedProgram.pin,
                         path: $path
                     )
