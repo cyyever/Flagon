@@ -9,7 +9,7 @@
  *   3. winegstreamer.dll is NEVER loaded (GetModuleHandleA("winegstreamer.dll") == NULL).
  *
  * Compile:
- *   CCACHE_DISABLE=1 vendor/llvm-mingw23/bin/x86_64-w64-mingw32-clang \
+ *   CCACHE_DISABLE=1 vendor/llvm23/bin/x86_64-w64-mingw32-clang \
  *       -O2 -Wall scripts/dshow-ffmpeg-test.c -o /tmp/dshow-ffmpeg-test.exe \
  *       -lole32 -loleaut32 -lstrmiids -luuid
  */

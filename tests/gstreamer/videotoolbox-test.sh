@@ -22,8 +22,8 @@ unset PKG_CONFIG_PATH
 pkg-config --define-variable=prefix="$prefix" --cflags --libs \
     gstreamer-app-1.0 gstreamer-video-1.0 > "$run_dir/flags.rsp"
 SDK="$(xcrun --show-sdk-path)"
-if [ -x "$PROJECT_DIR/vendor/llvm23-host/bin/clang" ]; then
-    HOST_CC="$PROJECT_DIR/vendor/llvm23-host/bin/clang"
+if [ -x "$PROJECT_DIR/vendor/llvm23/bin/clang" ]; then
+    HOST_CC="$PROJECT_DIR/vendor/llvm23/bin/clang"
     cat > "$run_dir/lsan.supp" <<'SUPP'
 # GLib/GObject static type-class registration & macOS AppKit/CoreGraphics singletons
 leak:g_type_class_get
@@ -47,7 +47,7 @@ VT_UBSAN_OPTS="print_stacktrace=1:halt_on_error=1"
     -fsanitize=thread \
     -framework Cocoa @"$run_dir/flags.rsp" \
     "$PROJECT_DIR/tests/gstreamer/videotoolbox-test.m" -o "$run_dir/probe-tsan"
-if [ -x "$PROJECT_DIR/vendor/llvm23-host/bin/clang" ]; then
+if [ -x "$PROJECT_DIR/vendor/llvm23/bin/clang" ]; then
     "$HOST_CC" -arch x86_64 -isysroot "$SDK" -std=gnu23 -O1 -g -fno-omit-frame-pointer -ftrivial-auto-var-init=zero \
         -fsanitize=type \
         -framework Cocoa @"$run_dir/flags.rsp" \

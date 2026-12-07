@@ -6,14 +6,14 @@ set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WINE_ROOT="${WINE_ROOT:-$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries/Wine}"
-MINGW_CC="$PROJECT_DIR/vendor/llvm-mingw23/bin/x86_64-w64-mingw32-clang"
+MINGW_CC="$PROJECT_DIR/vendor/llvm23/bin/x86_64-w64-mingw32-clang"
 
 if [ ! -x "$WINE_ROOT/bin/wine" ]; then
     echo "ERROR: Wine not found at $WINE_ROOT/bin/wine" >&2
     exit 1
 fi
 if [ ! -x "$MINGW_CC" ]; then
-    echo "ERROR: llvm-mingw23 not found at $MINGW_CC" >&2
+    echo "ERROR: vendor/llvm23 PE compiler not found at $MINGW_CC" >&2
     exit 1
 fi
 

@@ -15,7 +15,7 @@ PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WINE_ROOT="${WHISKY_WINE_ROOT:-$HOME/Library/Application Support/com.isaacmarovitz.Whisky/Libraries/Wine}"
 
 OBJDUMP=""
-for cand in "$PROJECT_DIR/vendor/llvm23-host/bin/llvm-objdump" "$(command -v llvm-objdump 2>/dev/null || true)" /usr/bin/objdump; do
+for cand in "$PROJECT_DIR/vendor/llvm23/bin/llvm-objdump" "$(command -v llvm-objdump 2>/dev/null || true)" /usr/bin/objdump; do
     if [ -n "$cand" ] && [ -x "$cand" ]; then
         OBJDUMP="$cand"
         break

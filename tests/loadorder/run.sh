@@ -35,8 +35,8 @@ export DYLD_FALLBACK_LIBRARY_PATH="$INSTALL_DIR/Wine/lib"
 
 export PATH="/opt/homebrew/bin:/usr/bin:/bin"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
-if [ -x "$PROJECT_DIR/vendor/llvm-mingw23/bin/x86_64-w64-mingw32-clang" ]; then
-    PE_CC="$PROJECT_DIR/vendor/llvm-mingw23/bin/x86_64-w64-mingw32-clang"
+if [ -x "$PROJECT_DIR/vendor/llvm23/bin/x86_64-w64-mingw32-clang" ]; then
+    PE_CC="$PROJECT_DIR/vendor/llvm23/bin/x86_64-w64-mingw32-clang"
     PE_UBSAN_FLAGS=(-fsanitize=undefined -fsanitize-trap=undefined)
 elif command -v x86_64-w64-mingw32-gcc >/dev/null; then
     PE_CC="x86_64-w64-mingw32-gcc"

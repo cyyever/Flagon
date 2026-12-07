@@ -11,7 +11,7 @@
  *      - QI IMediaObject + IPropertyBag, decode WMAv2 -> 16-bit PCM, check DMO_OUTPUT_DATA_BUFFERF_INCOMPLETE
  *
  * Build:
- *   vendor/llvm-mingw23/bin/x86_64-w64-mingw32-clang -O2 -Wall \
+ *   vendor/llvm23/bin/x86_64-w64-mingw32-clang -O2 -Wall \
  *       scripts/mft-ffmpeg-audio-decoder-test.c -o /tmp/mft-ffmpeg-audio-decoder-test.exe \
  *       -lole32 -lmfplat -lmfuuid -lmsdmo -lwmcodecdspuuid -lm
  */

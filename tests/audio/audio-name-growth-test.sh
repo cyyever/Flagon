@@ -33,8 +33,8 @@ PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WHISKY_LIB="$INSTALL_DIR/Wine"
 PROBE="$PROJECT_DIR/tests/audio/audio-device-name-test32.exe"
 SRC="$PROJECT_DIR/tests/audio/audio-device-name-test.c"
-if [ -x "$PROJECT_DIR/vendor/llvm-mingw23/bin/i686-w64-mingw32-clang" ]; then
-    CC="$PROJECT_DIR/vendor/llvm-mingw23/bin/i686-w64-mingw32-clang"
+if [ -x "$PROJECT_DIR/vendor/llvm23/bin/i686-w64-mingw32-clang" ]; then
+    CC="$PROJECT_DIR/vendor/llvm23/bin/i686-w64-mingw32-clang"
 else
     CC=i686-w64-mingw32-gcc
 fi

@@ -23,7 +23,7 @@ KK_ICD="$PROJECT_DIR/vendor/kosmickrisp/kosmickrisp_icd.x86_64.json"
 [ -f "$VK_LIB_DIR/libvulkan.1.dylib" ] || { echo "SKIP: Vulkan loader not found at $VK_LIB_DIR"; exit 0; }
 
 SDK="$(xcrun --show-sdk-path)"
-CC="$PROJECT_DIR/vendor/llvm23-host/bin/clang"
+CC="$PROJECT_DIR/vendor/llvm23/bin/clang"
 [ -x "$CC" ] || CC="$(xcrun --find clang)"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/whisky-kk-cache-test.XXXXXX")"

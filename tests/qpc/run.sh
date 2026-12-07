@@ -12,7 +12,7 @@ export PATH="$wine_root/bin:$PATH"
 status=0
 trap '"$wine_root/bin/wineserver" -k >/dev/null 2>&1 || true' EXIT
 for arch in i686 x86_64; do
-    cc="$project/vendor/llvm-mingw23/bin/$arch-w64-mingw32-clang"
+    cc="$project/vendor/llvm23/bin/$arch-w64-mingw32-clang"
     "$cc" -O2 -Wl,--allow-multiple-definition -D__WINESRC__ -D__WINE_PE_BUILD \
         -I"$project/vendor/proton-wine/build/include" \
         -I"$project/vendor/proton-wine/include" -I"$project/vendor/proton-wine/include/msvcrt" \

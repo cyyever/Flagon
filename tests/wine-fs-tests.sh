@@ -5,14 +5,14 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 WINE_DIR="${WINE_DIR:-$HOME/Library/Application Support/dev.cyyever.Flagon/Libraries/Wine}"
-CC="$ROOT_DIR/vendor/llvm-mingw23/bin/x86_64-w64-mingw32-clang"
+CC="$ROOT_DIR/vendor/llvm23/bin/x86_64-w64-mingw32-clang"
 
 if [ ! -x "$WINE_DIR/bin/wine" ]; then
   echo "error: Wine not installed at $WINE_DIR" >&2
   exit 1
 fi
 if [ ! -x "$CC" ]; then
-  echo "error: llvm-mingw23 compiler not found at $CC" >&2
+  echo "error: vendor/llvm23 PE compiler not found at $CC" >&2
   exit 1
 fi
 

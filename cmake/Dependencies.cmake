@@ -8,7 +8,7 @@
 include(ExternalProject)
 
 set(FLAGON_DOWNLOADS_DIR    "${CMAKE_SOURCE_DIR}/build/downloads")
-set(FLAGON_LLVM_MINGW_STAMP "${FLAGON_VENDOR_DIR}/llvm-mingw23/.built")
+set(FLAGON_LLVM_MINGW_STAMP "${FLAGON_LLVM_HOST_DIR}/.mingw-built")
 set(FLAGON_X86_DEPS_STAMP   "${FLAGON_X86_DEPS}/.built")
 set(FLAGON_FFMPEG_STAMP     "${FLAGON_FFMPEG_DIR}/lib/libavcodec.a")
 set(FLAGON_HOST_CURL_DIR    "${FLAGON_VENDOR_DIR}/host-curl")
@@ -564,7 +564,7 @@ add_custom_target(llvm-mingw
             -P "${_cmake_scripts}/BuildLlvmMingw.cmake"
     DEPENDS ensure-llvm-host
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-    COMMENT "Building LLVM 23 Windows PE cross-toolchain (vendor/llvm-mingw23)"
+    COMMENT "Building LLVM 23 Windows PE sysroots and ABI v2 runtimes (vendor/llvm23)"
     USES_TERMINAL
 )
 _flagon_ensure_target(llvm-mingw "${FLAGON_LLVM_MINGW_STAMP}")
@@ -701,7 +701,7 @@ if(FLAGON_IS_MACOS)
         EXCLUDE_FROM_ALL TRUE
     )
 
-    # 5c. spirv-llvm-translator: LLVMSPIRVLib built against fork vendor/llvm23-host (for Mesa mesa_clc)
+    # 5c. spirv-llvm-translator: LLVMSPIRVLib built against fork vendor/llvm23 (for Mesa mesa_clc)
     set(FLAGON_SPIRV_LLVM_STAMP "${FLAGON_LLVM_HOST_DIR}/lib/pkgconfig/LLVMSPIRVLib.pc")
     ExternalProject_Add(ep_spirv_llvm_headers
         PREFIX "${_ep_root}/spirv-llvm-headers"

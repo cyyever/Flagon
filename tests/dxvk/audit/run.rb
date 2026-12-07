@@ -20,7 +20,7 @@ parts['capture'] = section(root, file, /ProcessVertices\(.*?EmitCs\((\[this,.*?\
 Dir.mktmpdir('dxvk-audit') do |tmp|
   parts.each { |name, code| File.write(File.join(tmp, name + '.inc'), code) }
   exe = File.join(tmp, 'probe')
-  cc = ENV.fetch('CXX', File.expand_path('../../../vendor/llvm23-host/bin/clang++', __dir__))
+  cc = ENV.fetch('CXX', File.expand_path('../../../vendor/llvm23/bin/clang++', __dir__))
   abort 'compile failed' unless system(cc, '-std=c++26', '-I'+tmp, '-I'+root+'/src', '-I'+root+'/include/native/windows',
     '-I'+root+'/include/native/directx', File.join(__dir__, 'probe.cpp'), '-o', exe)
   exit(system(exe) ? 0 : 1)

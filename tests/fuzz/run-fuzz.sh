@@ -11,7 +11,7 @@ PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 MAX_TIME="${1:-3}"
 MAX_RUNS="${2:-50000}"
 
-LLVM_CC="$PROJECT_DIR/vendor/llvm23-host/bin/clang"
+LLVM_CC="$PROJECT_DIR/vendor/llvm23/bin/clang"
 if [ ! -x "$LLVM_CC" ]; then
     echo "SKIP: Fork LLVM clang not found at $LLVM_CC (required for libFuzzer)"
     exit 0

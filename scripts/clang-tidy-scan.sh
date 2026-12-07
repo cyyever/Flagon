@@ -18,7 +18,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 
 # The vendored cyyever/llvm-project fork carries clang-tidy / run-clang-tidy.
-export PATH="$PROJECT_DIR/vendor/llvm23-host/bin:$PATH"
+export PATH="$PROJECT_DIR/vendor/llvm23/bin:$PATH"
 require_tools clang-tidy run-clang-tidy
 
 cd "$PROJECT_DIR"

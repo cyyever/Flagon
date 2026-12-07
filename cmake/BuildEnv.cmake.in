@@ -14,7 +14,7 @@ set(X86_DEPS                "@FLAGON_X86_DEPS@")
 set(FFMPEG_DIR              "@FLAGON_FFMPEG_DIR@")
 set(LLVM_HOST_DIR           "@FLAGON_LLVM_HOST_DIR@")
 set(LLVM_HOST_BIN           "@FLAGON_LLVM_HOST_BIN@")
-set(LLVM_MINGW_DIR          "@FLAGON_VENDOR_DIR@/llvm-mingw23")
+set(LLVM_MINGW_DIR          "@FLAGON_LLVM_HOST_DIR@")
 set(LLVM_MINGW_BIN          "@FLAGON_LLVM_MINGW_BIN@")
 set(CLANG23_BIN             "@FLAGON_CLANG23_WRAPPER_DIR@")
 

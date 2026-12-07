@@ -27,8 +27,8 @@ WS="${WINESERVER:-$WINE_PREFIX_BIN/wineserver}"
 
 PE_CC64=""
 PE_CC32=""
-if [ -x "$PROJECT_DIR/vendor/llvm-mingw23/bin/x86_64-w64-mingw32-clang" ]; then
-    PE_CC64="$PROJECT_DIR/vendor/llvm-mingw23/bin/x86_64-w64-mingw32-clang"
+if [ -x "$PROJECT_DIR/vendor/llvm23/bin/x86_64-w64-mingw32-clang" ]; then
+    PE_CC64="$PROJECT_DIR/vendor/llvm23/bin/x86_64-w64-mingw32-clang"
     PE_FLAGS=(-std=gnu23 -O2 -Wall -Wextra -ftrivial-auto-var-init=zero -fsanitize=undefined -fsanitize-trap=undefined)
 elif command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
     PE_CC64="$(command -v x86_64-w64-mingw32-gcc)"
@@ -38,8 +38,8 @@ else
     exit 0
 fi
 
-if [ -x "$PROJECT_DIR/vendor/llvm-mingw23/bin/i686-w64-mingw32-clang" ]; then
-    PE_CC32="$PROJECT_DIR/vendor/llvm-mingw23/bin/i686-w64-mingw32-clang"
+if [ -x "$PROJECT_DIR/vendor/llvm23/bin/i686-w64-mingw32-clang" ]; then
+    PE_CC32="$PROJECT_DIR/vendor/llvm23/bin/i686-w64-mingw32-clang"
 elif command -v i686-w64-mingw32-gcc >/dev/null 2>&1; then
     PE_CC32="$(command -v i686-w64-mingw32-gcc)"
 fi
@@ -62,7 +62,7 @@ trap cleanup EXIT
 
 echo "=== 1. Build silent CoreAudio Process Tap probe & Wine acoustic PEs ==="
 SDK="$(xcrun --show-sdk-path)"
-HOST_CC="$PROJECT_DIR/vendor/llvm23-host/bin/clang"
+HOST_CC="$PROJECT_DIR/vendor/llvm23/bin/clang"
 [ -x "$HOST_CC" ] || HOST_CC="$(xcrun --find clang)"
 "$HOST_CC" -isysroot "$SDK" -std=gnu23 -fobjc-arc -O2 -Wall -Wextra -ftrivial-auto-var-init=zero \
     -framework CoreAudio -framework Foundation \

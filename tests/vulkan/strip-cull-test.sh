@@ -50,8 +50,8 @@ needs_build=0
 for hdr in "$PROJECT_DIR"/tests/vulkan/quad*.h; do
     [ -e "$hdr" ] && [ "$hdr" -nt "$EXE" ] && needs_build=1
 done
-if [ -x "$PROJECT_DIR/vendor/llvm23-host/bin/clang" ]; then
-    CC="$PROJECT_DIR/vendor/llvm23-host/bin/clang"
+if [ -x "$PROJECT_DIR/vendor/llvm23/bin/clang" ]; then
+    CC="$PROJECT_DIR/vendor/llvm23/bin/clang"
     SAN_FLAGS=(-g -fno-omit-frame-pointer -fsanitize=address,undefined,nullability,local-bounds,float-divide-by-zero)
 else
     CC=clang

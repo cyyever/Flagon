@@ -63,7 +63,7 @@ Flagon bundles a self-contained runtime with static third-party libraries (zero 
 | **[Mesa (KosmicKrisp)](https://gitlab.freedesktop.org/mesa/mesa)** | `vendor/mesa` | Vulkan-on-Metal ICD (`libvulkan_kosmickrisp.dylib`) | `MIT` (with `Apache-2.0` / `BSL-1.0` / `SGI-B-2.0` components) |
 | **[SDL2](https://github.com/libsdl-org/SDL)** | `vendor/sdl2` (`release-2.32.x`) | Statically linked gamepad / HID backend for Wine `winebus.so` | `Zlib` |
 | **[curl](https://github.com/curl/curl)** | `vendor/curl` (`8.23.0`) | Statically linked arm64 HTTP/HTTPS transfer engine for `runtime/http` (`libflagon_http.a`) | `curl` (MIT/X-derivative) |
-| **[LLVM Project](https://github.com/cyyever/llvm-project)** | `vendor/llvm-project` (LLVM 23.1.8, C++26) | Windows PE cross-linker/runtimes (`llvm-mingw23`) and x86_64 static LLVM libs for Mullion's shader compiler | `Apache-2.0 WITH LLVM-exception` |
+| **[LLVM Project](https://github.com/cyyever/llvm-project)** | `vendor/llvm-project` (LLVM 23.1.8, C++26) | Unified host Clang/LLD + Windows PE cross-toolchain with libc++ ABI v2 (`vendor/llvm23`) and x86_64 static LLVM libs for Mullion's shader compiler | `Apache-2.0 WITH LLVM-exception` |
 
 ### Built / Fetched Runtime & Build Dependencies (`cmake/scripts/`)
 
@@ -76,7 +76,7 @@ Flagon bundles a self-contained runtime with static third-party libraries (zero 
 | **[libtasn1](https://www.gnu.org/software/libtasn1/)** | `4.21.0` | ASN.1 DER/BER parser statically linked for GnuTLS | `LGPL-2.1-or-later` |
 | **[FreeType](https://freetype.org)** | `2.15.0` | Font rasterizer statically linked into Wine `win32u.so` and `dwrite.so` | `FTL OR GPL-2.0-or-later` |
 | **[Vulkan-Headers & Vulkan-Loader](https://github.com/KhronosGroup/Vulkan-Loader)** | `vulkan-sdk-1.4.363.0` | x86_64 Vulkan ICD loader (`libvulkan.1.dylib`) for Wine `winevulkan.so` | `Apache-2.0` |
-| **[mingw-w64](https://www.mingw-w64.org)** | Host build dep | Windows API headers & UCRT import libraries staged into `llvm-mingw23` (build-time only; GCC runtimes stripped) | `ZPL-2.1` |
+| **[mingw-w64](https://www.mingw-w64.org)** | Host build dep | Windows API headers & UCRT import libraries staged into `vendor/llvm23` (build-time only; GCC runtimes stripped) | `ZPL-2.1` |
 | **[Wine Mono](https://wiki.winehq.org/Mono)** | `10.4.1` | On-demand `.NET` runtime downloaded from WineHQ (SHA-256 verified) only for platforms that require `.NET` (e.g. GOG Galaxy) | `MIT` / `LGPL-2.1` / `GPL-2.0` (upstream bundle) |
 
 ### Typography & Assets

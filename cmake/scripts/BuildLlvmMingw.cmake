@@ -1,8 +1,8 @@
-# Build a 100% pure LLVM 23 Windows PE cross-toolchain into vendor/llvm-mingw23/
+# Build a 100% pure LLVM 23 Windows PE cross-toolchain into the unified vendor/llvm23/ prefix
 # (zero MinGW GCC / libstdc++ / libgcc / Homebrew LLVM dependencies):
-#   - Host compiler, lld, and LLVM binutils: vendor/llvm23-host (cyyever/llvm-project fork)
+#   - Host compiler, lld, and LLVM binutils: vendor/llvm23 (cyyever/llvm-project fork)
 #   - UCRT headers & Win32/CRT import libs: staged from mingw-w64 (GCC runtimes stripped)
-#   - compiler-rt builtins + static libunwind + libcxxabi + libc++ (Win32 threads, UCRT)
+#   - compiler-rt builtins + static libunwind + libcxxabi + libc++ ABI v2 (Win32 threads, UCRT)
 # Replaces scripts/build-llvm-mingw.sh.
 
 include("${CMAKE_CURRENT_LIST_DIR}/Common.cmake")
@@ -34,7 +34,7 @@ flagon_check_submodule_pin("vendor/llvm-project" "LLVM")
 
 set(_prefix     "${LLVM_MINGW_DIR}")
 set(_build_root "${BUILD_ROOT_DIR}/llvm-mingw23-build")
-set(_stamp      "${_prefix}/.built")
+set(_stamp      "${_prefix}/.mingw-built")
 
 execute_process(
     COMMAND "${_llvm_bin}/clang" -print-resource-dir
@@ -48,32 +48,29 @@ endif()
 get_filename_component(_clang_major "${_clang_res_dir}" NAME)
 set(_res_out "${_prefix}/lib/clang/${_clang_major}")
 
-# Clean build root & prefix on rebuild so no stale GCC/old-version artifacts survive.
-file(REMOVE_RECURSE "${_build_root}" "${_prefix}")
+# Clean only PE sysroots & Windows compiler-rt inside the unified prefix (never wipe host clang/lld!).
+file(REMOVE_RECURSE
+    "${_build_root}"
+    "${_prefix}/x86_64-w64-mingw32"
+    "${_prefix}/i686-w64-mingw32"
+    "${_res_out}/lib/windows"
+    "${_stamp}"
+)
 file(MAKE_DIRECTORY "${_build_root}" "${_prefix}/bin" "${_res_out}/lib")
-file(CREATE_LINK "${_clang_res_dir}/include" "${_res_out}/include" SYMBOLIC)
-if(IS_DIRECTORY "${_clang_res_dir}/share")
-    file(CREATE_LINK "${_clang_res_dir}/share" "${_res_out}/share" SYMBOLIC)
-endif()
 
 set(ENV{CCACHE_DISABLE} "1")
 
 # ---------------------------------------------------------------------------
-# Stage 1: Link fork lld 23 + LLVM binutils + stage clean UCRT mingw-w64 sysroots
+# Stage 1: Verify fork lld 23 + LLVM binutils & stage clean UCRT mingw-w64 sysroots
 # ---------------------------------------------------------------------------
-message(STATUS "=== [1/3] Linking fork lld 23 & staging clean UCRT mingw-w64 sysroots ===")
-file(CREATE_LINK "${_llvm_bin}/lld" "${_prefix}/bin/lld" SYMBOLIC)
-foreach(_link_name ld.lld lld-link ld64.lld wasm-ld)
-    file(CREATE_LINK "lld" "${_prefix}/bin/${_link_name}" SYMBOLIC)
-endforeach()
-flagon_run(COMMAND "${_prefix}/bin/ld.lld" --version)
+message(STATUS "=== [1/3] Staging clean UCRT mingw-w64 sysroots into unified ${_prefix} ===")
+flagon_run(COMMAND "${_llvm_bin}/ld.lld" --version)
 
 foreach(_tool llvm-ar llvm-ranlib llvm-strip llvm-windres llvm-dlltool
               llvm-nm llvm-objcopy llvm-objdump llvm-readobj llvm-rc)
     if(NOT EXISTS "${_llvm_bin}/${_tool}")
         message(FATAL_ERROR "${_llvm_bin}/${_tool} not found.")
     endif()
-    file(CREATE_LINK "${_llvm_bin}/${_tool}" "${_prefix}/bin/${_tool}" SYMBOLIC)
 endforeach()
 
 function(_stage_sysroot triple tc)
@@ -272,6 +269,7 @@ function(_build_runtimes triple arch_flags)
             -DLIBCXX_ENABLE_STATIC=ON
             -DLIBCXX_ENABLE_STATIC_ABI_LIBRARY=ON
             -DLIBCXX_ENABLE_ABI_LINKER_SCRIPT=OFF
+            -DLIBCXX_ABI_UNSTABLE=ON
             -DLIBCXX_CXX_ABI=libcxxabi
             -DLIBCXX_HAS_WIN32_THREAD_API=ON
             -DLIBCXX_INCLUDE_BENCHMARKS=OFF
@@ -293,6 +291,7 @@ file(WRITE "${_smoke_dir}/test.cpp" "#include <immintrin.h>
 #include <stdexcept>
 #include <string>
 #include <thread>
+static_assert(_LIBCPP_ABI_VERSION == 2, \"Expected libc++ ABI v2 for static Windows PE runtimes\");
 
 __attribute__((noinline)) static int avx2_sum() {
     alignas(32) int a[8] = {1, 2, 3, 4, 5, 6, 7, 8};

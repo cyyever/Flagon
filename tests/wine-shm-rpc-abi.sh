@@ -9,8 +9,8 @@ PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WINE_INC="$PROJECT_DIR/vendor/proton-wine/include"
 [ -f "$WINE_INC/wine/shm_rpc_abi.h" ] || { echo "SKIP: vendor/proton-wine shm_rpc_abi.h not present"; exit 0; }
 
-if [ -x "$PROJECT_DIR/vendor/llvm23-host/bin/clang" ]; then
-    CC="$PROJECT_DIR/vendor/llvm23-host/bin/clang"
+if [ -x "$PROJECT_DIR/vendor/llvm23/bin/clang" ]; then
+    CC="$PROJECT_DIR/vendor/llvm23/bin/clang"
     HAS_LLVM=1
 else
     CC="$(xcrun --find clang)"

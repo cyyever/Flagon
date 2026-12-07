@@ -13,7 +13,7 @@
  *      WSAEOPNOTSUPP (10045).
  *
  * Build (x86_64 llvm-mingw):
- *   vendor/llvm-mingw23/bin/x86_64-w64-mingw32-clang -O2 \
+ *   vendor/llvm23/bin/x86_64-w64-mingw32-clang -O2 \
  *       -o /tmp/ws2_32-macos-10045-test.exe scripts/ws2_32-macos-10045-test.c \
  *       -lws2_32
  *

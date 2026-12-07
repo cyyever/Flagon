@@ -11,7 +11,7 @@ clang -O2 -ObjC -I"$ROOT" -I"$ROOT/vendor/mullion/src/winemetal" -I"$ROOT/vendor
     -framework Foundation -framework CoreFoundation -framework CoreMedia -framework CoreVideo -framework VideoToolbox -framework Metal -framework IOSurface \
     -o /tmp/d3d11va-bench-host
 
-"$ROOT/vendor/llvm-mingw23/bin/x86_64-w64-mingw32-clang++" -O2 \
+"$ROOT/vendor/llvm23/bin/x86_64-w64-mingw32-clang++" -O2 \
     "$ROOT/tests/d3d11va/d3d11va-wine-bench.cpp" -ld3d11 -ldxgi \
     -o /tmp/d3d11va-wine-bench.exe
 

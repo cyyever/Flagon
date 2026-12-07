@@ -55,7 +55,7 @@ require_tools() {
 
 whisky_clang23_macos_dir() {
     local llvm_bin sdk out_dir
-    llvm_bin="$PROJECT_DIR/vendor/llvm23-host/bin"
+    llvm_bin="$PROJECT_DIR/vendor/llvm23/bin"
     [ -x "$llvm_bin/clang" ] && [ -x "$llvm_bin/clang++" ] || {
         echo "ERROR: Fork LLVM 23 clang not found at $llvm_bin (run 'cmake --build build/cmake --target llvm-host')." >&2
         return 1
@@ -98,8 +98,8 @@ EOF
 }
 
 whisky_llvm_mingw_dir() {
-    local prefix="$PROJECT_DIR/vendor/llvm-mingw23"
-    if [ ! -f "$prefix/.built" ] || [ ! -x "$prefix/bin/x86_64-w64-mingw32-clang" ] || [ ! -x "$prefix/bin/i686-w64-mingw32-clang" ]; then
+    local prefix="$PROJECT_DIR/vendor/llvm23"
+    if [ ! -f "$prefix/.mingw-built" ] || [ ! -x "$prefix/bin/x86_64-w64-mingw32-clang" ] || [ ! -x "$prefix/bin/i686-w64-mingw32-clang" ]; then
         echo "ERROR: pure LLVM 23 Windows PE toolchain not built at $prefix." >&2
         echo "       Run 'cmake --build build/cmake --target llvm-mingw' first." >&2
         return 1

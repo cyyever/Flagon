@@ -15,7 +15,7 @@
  *      - Verifies non-zero decoded RGB32 pixels
  *
  * Build:
- *   vendor/llvm-mingw23/bin/x86_64-w64-mingw32-clang -Wall -Wextra -O2 \
+ *   vendor/llvm23/bin/x86_64-w64-mingw32-clang -Wall -Wextra -O2 \
  *       scripts/mft-ffmpeg-video-decoder-test.c -o /tmp/mft-ffmpeg-video-decoder-test.exe \
  *       -lole32 -lmfplat -lmfuuid -lmsdmo -lwmcodecdspuuid -lstrmiids -ldmoguids -lm
  */

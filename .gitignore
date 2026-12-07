@@ -99,11 +99,10 @@ vendor/kosmickrisp/
 vendor/vulkan-validation/
 vendor/mullion-build-x86_64/
 vendor/mullion-install-x86_64/
-vendor/llvm23-host/
+vendor/llvm23/
 vendor/llvm23-build-host/
 vendor/llvm23-x86_64/
 vendor/llvm23-build-x86_64/
-vendor/llvm-mingw23/
 tests/d3d12/.build/
 tests/loadorder/.build/
 

@@ -35,8 +35,8 @@ trap cleanup EXIT
 
 echo "=== 1. Host unit test: volume_scale.h (ASan+UBSan+LSan+RTSan+TySan) ==="
 SDK="$(xcrun --show-sdk-path)"
-if [ -x "$PROJECT_DIR/vendor/llvm23-host/bin/clang" ]; then
-    HOST_CC="$PROJECT_DIR/vendor/llvm23-host/bin/clang"
+if [ -x "$PROJECT_DIR/vendor/llvm23/bin/clang" ]; then
+    HOST_CC="$PROJECT_DIR/vendor/llvm23/bin/clang"
     ASAN_OPTS="detect_leaks=1:detect_stack_use_after_return=1:strict_string_checks=1:check_initialization_order=1:strict_init_order=1:halt_on_error=1:exitcode=77"
     LLVM_EXTRA_SAN=1
 else
@@ -80,8 +80,8 @@ fi
 
 echo ""
 echo "=== 2. Compile live WASAPI test PE (UBSan trap) ==="
-if [ -x "$PROJECT_DIR/vendor/llvm-mingw23/bin/x86_64-w64-mingw32-clang" ]; then
-    PE_CC="$PROJECT_DIR/vendor/llvm-mingw23/bin/x86_64-w64-mingw32-clang"
+if [ -x "$PROJECT_DIR/vendor/llvm23/bin/x86_64-w64-mingw32-clang" ]; then
+    PE_CC="$PROJECT_DIR/vendor/llvm23/bin/x86_64-w64-mingw32-clang"
     PE_UBSAN_FLAGS=(-fsanitize=undefined -fsanitize-trap=undefined)
 else
     PE_CC="x86_64-w64-mingw32-gcc"

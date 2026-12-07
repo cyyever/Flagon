@@ -7,7 +7,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DXVK="$ROOT/vendor/dxvk"
 [ "$#" -eq 0 ] || { echo "Usage: $0" >&2; exit 2; }
-CXX="${CXX:-$ROOT/vendor/llvm23-host/bin/clang++}"
+CXX="${CXX:-$ROOT/vendor/llvm23/bin/clang++}"
 [ -x "$CXX" ] || { echo "ERROR: LLVM clang++ required" >&2; exit 1; }
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/dxvk-repro.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT

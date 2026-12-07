@@ -71,7 +71,7 @@ function(flagon_require_clang23_wrappers)
 endfunction()
 
 function(flagon_require_llvm_mingw)
-    if(NOT EXISTS "${LLVM_MINGW_DIR}/.built" OR NOT EXISTS "${LLVM_MINGW_BIN}/x86_64-w64-mingw32-clang")
+    if(NOT EXISTS "${LLVM_MINGW_DIR}/.mingw-built" OR NOT EXISTS "${LLVM_MINGW_BIN}/x86_64-w64-mingw32-clang")
         message(FATAL_ERROR "Pure LLVM 23 PE toolchain missing at ${LLVM_MINGW_DIR}; run 'cmake --build build/cmake --target llvm-mingw'.")
     endif()
 endfunction()

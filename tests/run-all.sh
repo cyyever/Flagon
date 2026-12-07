@@ -39,15 +39,15 @@ trap cleanup_all EXIT
 
 PE_CC64=""
 PE_CC32=""
-if [ -x "$PROJECT_DIR/vendor/llvm-mingw23/bin/x86_64-w64-mingw32-clang" ]; then
-    PE_CC64="$PROJECT_DIR/vendor/llvm-mingw23/bin/x86_64-w64-mingw32-clang"
+if [ -x "$PROJECT_DIR/vendor/llvm23/bin/x86_64-w64-mingw32-clang" ]; then
+    PE_CC64="$PROJECT_DIR/vendor/llvm23/bin/x86_64-w64-mingw32-clang"
     PE_OPT_FLAGS=(-std=gnu23 -O1 -g -Wall -Wextra -ftrivial-auto-var-init=zero -fsanitize=undefined -fsanitize-trap=undefined)
 elif command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
     PE_CC64="$(command -v x86_64-w64-mingw32-gcc)"
     PE_OPT_FLAGS=(-std=gnu23 -O1 -g -Wall -Wextra -ftrivial-auto-var-init=zero -fsanitize=undefined -fsanitize-undefined-trap-on-error)
 fi
-if [ -x "$PROJECT_DIR/vendor/llvm-mingw23/bin/i686-w64-mingw32-clang" ]; then
-    PE_CC32="$PROJECT_DIR/vendor/llvm-mingw23/bin/i686-w64-mingw32-clang"
+if [ -x "$PROJECT_DIR/vendor/llvm23/bin/i686-w64-mingw32-clang" ]; then
+    PE_CC32="$PROJECT_DIR/vendor/llvm23/bin/i686-w64-mingw32-clang"
 elif command -v i686-w64-mingw32-gcc >/dev/null 2>&1; then
     PE_CC32="$(command -v i686-w64-mingw32-gcc)"
 fi
@@ -55,8 +55,8 @@ if [ -d "$PROJECT_DIR/vendor/proton-wine/build/include" ] && [ -x "$WINE" ]; the
     TMPDIR_SAN="$(mktemp -d /tmp/whisky-reg-san.XXXXXX)"
     SDK="$(xcrun --show-sdk-path)"
     LSAN_FLAG=0
-    if [ -x "$PROJECT_DIR/vendor/llvm23-host/bin/clang" ]; then
-        SAN_CC="$PROJECT_DIR/vendor/llvm23-host/bin/clang"
+    if [ -x "$PROJECT_DIR/vendor/llvm23/bin/clang" ]; then
+        SAN_CC="$PROJECT_DIR/vendor/llvm23/bin/clang"
         LSAN_FLAG=1
         echo "=== [SANITIZERS] Building arm64 wineserver with LLVM ASan + UBSan + LSan ==="
     else

@@ -9,9 +9,9 @@ PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MULLION="$PROJECT_DIR/vendor/mullion"
 [ -d "$MULLION/tests/host" ] || { echo "SKIP: vendor/mullion not present"; exit 0; }
 
-if [ -x "$PROJECT_DIR/vendor/llvm23-host/bin/clang++" ]; then
-    CXX="$PROJECT_DIR/vendor/llvm23-host/bin/clang++"
-    CC="$PROJECT_DIR/vendor/llvm23-host/bin/clang"
+if [ -x "$PROJECT_DIR/vendor/llvm23/bin/clang++" ]; then
+    CXX="$PROJECT_DIR/vendor/llvm23/bin/clang++"
+    CC="$PROJECT_DIR/vendor/llvm23/bin/clang"
     HAS_LLVM=1
 else
     CXX="$(xcrun --find clang++)"

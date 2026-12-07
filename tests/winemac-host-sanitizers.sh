@@ -4,8 +4,8 @@
 set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SOURCE="${WHISKY_WINEMAC_SOURCE:-$PROJECT_DIR/vendor/proton-wine/dlls/winemac.drv}"
-CC="${CC:-$PROJECT_DIR/vendor/llvm23-host/bin/clang}"
-CXX="${CXX:-$PROJECT_DIR/vendor/llvm23-host/bin/clang++}"
+CC="${CC:-$PROJECT_DIR/vendor/llvm23/bin/clang}"
+CXX="${CXX:-$PROJECT_DIR/vendor/llvm23/bin/clang++}"
 WORK=$(mktemp -d /private/tmp/whisky-winemac-san.XXXXXX)
 echo "Winemac sanitizer results: $WORK"
 python3 "$PROJECT_DIR/tests/winemac/extract.py" "$SOURCE" "$WORK"
@@ -15,7 +15,7 @@ BASE=(-O1 -g -fno-omit-frame-pointer -DOSATOMIC_USE_INLINED=1
       -I"$WORK" -I"$PROJECT_DIR/tests/winemac" -I"$SOURCE")
 export ASAN_OPTIONS="halt_on_error=1:detect_stack_use_after_return=1"
 export UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1"
-export TSAN_OPTIONS="halt_on_error=1:external_symbolizer_path=$PROJECT_DIR/vendor/llvm23-host/bin/llvm-symbolizer"
+export TSAN_OPTIONS="halt_on_error=1:external_symbolizer_path=$PROJECT_DIR/vendor/llvm23/bin/llvm-symbolizer"
 for san in address,undefined thread; do
     FLAGS=(-fsanitize="$san" -fno-sanitize-recover=all)
     "$CC" -std=gnu23 "${BASE[@]}" "${FLAGS[@]}" -c \

@@ -11,10 +11,10 @@ set(FLAGON_SCRIPTS_DIR     "${CMAKE_SOURCE_DIR}/scripts")
 set(FLAGON_VENDOR_DIR      "${CMAKE_SOURCE_DIR}/vendor")
 set(FLAGON_X86_DEPS        "${FLAGON_VENDOR_DIR}/x86-deps")
 set(FLAGON_FFMPEG_DIR      "${FLAGON_VENDOR_DIR}/ffmpeg-x86")
-set(FLAGON_LLVM_HOST_DIR   "${FLAGON_VENDOR_DIR}/llvm23-host")
+set(FLAGON_LLVM_HOST_DIR   "${FLAGON_VENDOR_DIR}/llvm23")
 set(FLAGON_LLVM_HOST_BIN   "${FLAGON_LLVM_HOST_DIR}/bin")
 set(FLAGON_LLVM_HOST_STAMP "${FLAGON_LLVM_HOST_DIR}/.built")
-set(FLAGON_LLVM_MINGW_BIN  "${FLAGON_VENDOR_DIR}/llvm-mingw23/bin")
+set(FLAGON_LLVM_MINGW_BIN  "${FLAGON_LLVM_HOST_BIN}")
 
 # Unified x86-64-v3 / Haswell ISA baseline shared by macOS Rosetta 2 and FreeBSD x86_64.
 set(FLAGON_X86_64_ARCH_FLAGS "-march=x86-64-v3" "-mprefer-vector-width=128")
@@ -136,7 +136,7 @@ if(FLAGON_IS_MACOS)
     find_program(FLAGON_AR              NAMES ar       PATHS /Library/Developer/CommandLineTools/usr/bin /usr/bin REQUIRED)
     find_program(FLAGON_MAKE_EXECUTABLE NAMES make     PATHS /Library/Developer/CommandLineTools/usr/bin /usr/bin REQUIRED)
 
-    # Bootstrap compiler for building vendor/llvm23-host from vendor/llvm-project (CLT only, zero Homebrew LLVM).
+    # Bootstrap compiler for building vendor/llvm23 from vendor/llvm-project (CLT only, zero Homebrew LLVM).
     find_program(FLAGON_BOOTSTRAP_CC  NAMES clang   PATHS /Library/Developer/CommandLineTools/usr/bin /usr/bin NO_DEFAULT_PATH REQUIRED)
     find_program(FLAGON_BOOTSTRAP_CXX NAMES clang++ PATHS /Library/Developer/CommandLineTools/usr/bin /usr/bin NO_DEFAULT_PATH REQUIRED)
 

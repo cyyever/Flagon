@@ -38,7 +38,7 @@ WIDTH=640; HEIGHT=480
 # (x86_64 under Rosetta) puts on screen, and to be a like-for-like control.
 echo "=== building ==="
 SDK="$(xcrun --show-sdk-path)"
-HOST_CC="$PWD/vendor/llvm23-host/bin/clang"
+HOST_CC="$PWD/vendor/llvm23/bin/clang"
 [ -x "$HOST_CC" ] || HOST_CC="$(xcrun --find clang)"
 "$HOST_CC" -arch x86_64 -isysroot "$SDK" -std=gnu23 -g -fno-omit-frame-pointer -ftrivial-auto-var-init=zero -fsanitize=address,undefined -fobjc-arc -framework Cocoa \
       -o "$NATIVE" "$TESTS/window-visibility-native.m" || exit 2

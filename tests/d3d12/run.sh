@@ -8,8 +8,8 @@ source "$SCRIPT_DIR/../../scripts/lib/common.sh"
 MULLION_STAGE="$PROJECT_DIR/vendor/mullion-install-x86_64"
 export PATH="/opt/homebrew/bin:/usr/bin:/bin"
 require_tools timeout
-if [ -x "$PROJECT_DIR/vendor/llvm-mingw23/bin/x86_64-w64-mingw32-clang" ]; then
-    PE_CC="$PROJECT_DIR/vendor/llvm-mingw23/bin/x86_64-w64-mingw32-clang"
+if [ -x "$PROJECT_DIR/vendor/llvm23/bin/x86_64-w64-mingw32-clang" ]; then
+    PE_CC="$PROJECT_DIR/vendor/llvm23/bin/x86_64-w64-mingw32-clang"
     PE_UBSAN_FLAGS=(-fsanitize=undefined -fsanitize-trap=undefined)
 else
     require_tools x86_64-w64-mingw32-gcc

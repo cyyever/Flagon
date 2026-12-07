@@ -19,8 +19,8 @@ SYNC_SRC="$PROJECT_DIR/vendor/proton-wine/dlls/ntdll/tests/sync.c"
 [ -f "$SYNC_SRC" ] || { echo "SKIP: Proton ntdll sync test source not found at $SYNC_SRC"; exit 0; }
 
 PE_CC64=""
-if [ -x "$PROJECT_DIR/vendor/llvm-mingw23/bin/x86_64-w64-mingw32-clang" ]; then
-    PE_CC64="$PROJECT_DIR/vendor/llvm-mingw23/bin/x86_64-w64-mingw32-clang"
+if [ -x "$PROJECT_DIR/vendor/llvm23/bin/x86_64-w64-mingw32-clang" ]; then
+    PE_CC64="$PROJECT_DIR/vendor/llvm23/bin/x86_64-w64-mingw32-clang"
 elif command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
     PE_CC64="$(command -v x86_64-w64-mingw32-gcc)"
 else

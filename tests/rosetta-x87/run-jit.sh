@@ -8,7 +8,7 @@ source "$PROJECT_DIR/scripts/lib/common.sh"
 source "$PROJECT_DIR/tests/lib/bottles.sh"
 src="$PROJECT_DIR/tests/rosetta-x87"
 jit="$PROJECT_DIR/runtime/x87-jit"
-mingw_cc="$PROJECT_DIR/vendor/llvm-mingw23/bin/i686-w64-mingw32-clang"
+mingw_cc="$PROJECT_DIR/vendor/llvm23/bin/i686-w64-mingw32-clang"
 out=$(mktemp -d "${TMPDIR:-/private/tmp}/whisky-x87-jit.XXXXXX")
 echo "Artifacts: $out"
 extra=()
