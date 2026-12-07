@@ -126,6 +126,8 @@ run_case "mesa-lru-allocation" python3 "$PROJECT_DIR/tests/mesa-lru-allocation-t
 run_case "winemac-host-sanitizers" bash "$PROJECT_DIR/tests/winemac-host-sanitizers.sh"
 run_case "msync-host-sanitizers" bash "$PROJECT_DIR/tests/msync-host-sanitizers.sh"
 run_case "wine-pem-import" python3 "$PROJECT_DIR/tests/wine-pem-import-test.py"
+run_case "native-wineserver-cache" python3 "$PROJECT_DIR/tests/native-wineserver-cache-test.py"
+run_case "proton-configure-cache" python3 "$PROJECT_DIR/tests/proton-configure-cache-test.py"
 run_case "dxvk-bug-repro" bash "$PROJECT_DIR/tests/dxvk-bug-repro.sh"
 run_case "dxvk-audit" ruby "$PROJECT_DIR/tests/dxvk/audit/run.rb"
 run_case "kosmickrisp-shader-cache" bash "$PROJECT_DIR/tests/vulkan/shader-cache-test.sh"

@@ -188,38 +188,8 @@ if(EXISTS "${_wine_inf}")
     endif()
 endif()
 
-# Build wineserver as native arm64 in parallel via Ninja using fork Clang 23.
-message(STATUS "=== Building native arm64 wineserver (fork Clang 23, ${BUILD_JOBS} job(s)) ===")
-set(_ws_obj "${_wine_src}/build/server-arm64")
-file(REMOVE_RECURSE "${_ws_obj}")
-file(MAKE_DIRECTORY "${_ws_obj}")
-set(_ws_cc      "${CLANG23_BIN}/clang23-macos-arm64")
-set(_ws_prefix  "")
-if(USE_CCACHE)
-    set(_ws_prefix "ccache ")
-endif()
-set(_ws_cflags  "-std=gnu23 ${WINE_UNIX_OPT_FLAGS} -flto=thin -ftrivial-auto-var-init=zero -I\"${_wine_src}/build/server\" -I\"${_wine_src}/server\" -I\"${_wine_src}/build/include\" -I\"${_wine_src}/include\" -D__WINESRC__ -DWINE_UNIX_LIB -DBINDIR=\\\"/usr/local/bin\\\" -DDATADIR=\\\"/usr/local/share\\\" -fvisibility=hidden -fno-stack-protector -fno-strict-aliasing")
-set(_ws_ninja "rule cc\n  command = ${_ws_prefix}\"${_ws_cc}\" ${_ws_cflags} -c -o $out $in\n\nrule link\n  command = \"${_ws_cc}\" -flto=thin -Wl,-dead_strip -o $out $in\n\n")
-file(GLOB _ws_srcs "${_wine_src}/server/*.c")
-list(SORT _ws_srcs)
-set(_ws_objs "")
-foreach(_f IN LISTS _ws_srcs)
-    get_filename_component(_base "${_f}" NAME_WE)
-    set(_obj "${_base}.o")
-    string(APPEND _ws_ninja "build ${_obj}: cc ${_f}\n")
-    list(APPEND _ws_objs "${_obj}")
-endforeach()
-string(JOIN " " _ws_objs_str ${_ws_objs})
-string(APPEND _ws_ninja "\nbuild wineserver: link ${_ws_objs_str}\n")
-file(WRITE "${_ws_obj}/build.ninja" "${_ws_ninja}")
-flagon_run(COMMAND ninja -C "${_ws_obj}" -j "${BUILD_JOBS}" wineserver)
-execute_process(COMMAND ninja -C "${_ws_obj}" -t compdb cc
-    OUTPUT_FILE "${_ws_obj}/compile_commands.json" COMMAND_ERROR_IS_FATAL ANY)
-file(COPY_FILE "${_ws_obj}/wineserver" "${_wine_stage}/bin/wineserver")
-# Keep the actual arm64 compilation database for analysis, without retaining
-# the temporary object files or another copy of the server executable.
-list(TRANSFORM _ws_objs PREPEND "${_ws_obj}/")
-file(REMOVE ${_ws_objs} "${_ws_obj}/wineserver")
+# Keep the native server build cache separate from the staged runtime.
+include("${CMAKE_CURRENT_LIST_DIR}/BuildWineServer.cmake")
 
 # Remove Wine SDK/build-time tools not used at runtime.
 foreach(_sdk_tool widl winebuild winecpp winedump wineg++ winegcc winemaker wmc wrc function_grep.pl)

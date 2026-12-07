@@ -43,25 +43,37 @@ if(NOT PERL_EXECUTABLE)
     message(FATAL_ERROR "Perl interpreter not found at configure time.")
 endif()
 
-# Regenerate protocol, Vulkan and configure inputs only when configure is missing
-# or generator sources are newer (avoids unnecessary dirtying & rebuilds on incremental runs).
-set(_need_regen FALSE)
-if(NOT EXISTS "${_wine_src}/configure" OR NOT EXISTS "${_wine_src}/dlls/winevulkan/vulkan_thunks.c")
-    set(_need_regen TRUE)
-else()
-    foreach(_gen_in configure.ac server/protocol.def dlls/winevulkan/vk.xml)
-        if(EXISTS "${_wine_src}/${_gen_in}" AND "${_wine_src}/${_gen_in}" IS_NEWER_THAN "${_wine_src}/configure")
-            set(_need_regen TRUE)
-        endif()
-    endforeach()
+# Content fingerprints also catch m4/generator edits with preserved mtimes.
+file(GLOB_RECURSE _generator_macros "${_wine_src}/*.m4")
+set(_generator_inputs configure.ac VERSION server/protocol.def tools/make_requests
+    tools/make_specfiles dlls/winevulkan/make_vulkan dlls/winevulkan/vk.xml)
+set(_generator_signature "")
+foreach(_input IN LISTS _generator_inputs)
+    file(SHA256 "${_wine_src}/${_input}" _input_hash)
+    string(APPEND _generator_signature "${_input}=${_input_hash}\n")
+endforeach()
+list(SORT _generator_macros)
+foreach(_input IN LISTS _generator_macros)
+    file(SHA256 "${_input}" _input_hash)
+    string(APPEND _generator_signature "${_input}=${_input_hash}\n")
+endforeach()
+string(SHA256 _generator_signature "${_generator_signature}")
+set(_generator_stamp "${BUILD_ROOT_DIR}/proton-generated-inputs")
+set(_previous_generators "")
+if(EXISTS "${_generator_stamp}")
+    file(READ "${_generator_stamp}" _previous_generators)
 endif()
-if(_need_regen)
+if(NOT _previous_generators STREQUAL _generator_signature OR
+   NOT EXISTS "${_wine_src}/configure" OR
+   NOT EXISTS "${_wine_src}/include/config.h.in" OR
+   NOT EXISTS "${_wine_src}/dlls/winevulkan/vulkan_thunks.c")
     message(STATUS "=== Regenerating Wine build inputs (generator bootstrap) ===")
-    file(REMOVE "${_wine_src}/configure")
-    flagon_run(COMMAND ./tools/make_requests                                   WORKING_DIRECTORY "${_wine_src}")
-    flagon_run(COMMAND "${PYTHON3_EXECUTABLE}" dlls/winevulkan/make_vulkan     WORKING_DIRECTORY "${_wine_src}")
-    flagon_run(COMMAND ./tools/make_specfiles                                  WORKING_DIRECTORY "${_wine_src}")
-    flagon_run(COMMAND autoreconf -f                                           WORKING_DIRECTORY "${_wine_src}")
+    file(REMOVE "${_generator_stamp}" "${_wine_src}/configure")
+    flagon_run(COMMAND ./tools/make_requests                               WORKING_DIRECTORY "${_wine_src}")
+    flagon_run(COMMAND "${PYTHON3_EXECUTABLE}" dlls/winevulkan/make_vulkan WORKING_DIRECTORY "${_wine_src}")
+    flagon_run(COMMAND ./tools/make_specfiles                              WORKING_DIRECTORY "${_wine_src}")
+    flagon_run(COMMAND autoreconf -f                                       WORKING_DIRECTORY "${_wine_src}")
+    file(WRITE "${_generator_stamp}" "${_generator_signature}")
 endif()
 
 if(NOT EXISTS "${X86_DEPS}/.built")
@@ -145,9 +157,27 @@ set(_install_env_prefix /usr/bin/arch -x86_64 /usr/bin/env
 
 set(_pkg_cfg_dirs "${X86_DEPS}/lib/pkgconfig:${X86_DEPS}/share/pkgconfig:${FFMPEG_DIR}/lib/pkgconfig")
 
+# Persistent state contains digests only; do not write environment/argv values.
+set(_reset_options "")
+# Do not let make regenerate a stale Makefile with the old configure command
+# before cleaning; the complete explicit configure command runs immediately next.
+set(_reset_command ${_clean_env_prefix} "${_make_name}" -f Makefile -o Makefile clean)
+foreach(_arg IN LISTS _reset_command)
+    list(APPEND _reset_options "--reset-arg=${_arg}")
+endforeach()
 message(STATUS "=== Configuring Wine (x86_64) ===")
 flagon_run(
-    COMMAND ${_clean_env_prefix}
+    COMMAND "${PYTHON3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/ProtonConfigureCache.py"
+        --source "${_wine_src}"
+        --tree "${LLVM_MINGW_DIR}" --tree "${LLVM_HOST_DIR}" --tree "${CLANG23_BIN}"
+        --tree "${MACOS_SDK}" --tree "${X86_DEPS}" --tree "${FFMPEG_DIR}"
+        --tree "${_pkg_config}"
+        --tool-path "${_clean_path}"
+        --output "${_build_dir}/Makefile" --output "${_build_dir}/config.status"
+        --output "${_build_dir}/include/config.h"
+        --stamp "${_build_dir}/.flagon-configure.json" --cwd "${_build_dir}"
+        ${_reset_options}
+        -- ${_clean_env_prefix}
         "CC=${_cc_cmd}"
         "CXX=${_cxx_cmd}"
         "OBJC=${_cc_cmd}"
@@ -343,11 +373,21 @@ if(EXISTS "${_ntdll_32}" AND "${FLAGON_X87JIT_NTDLL_LIB}" IS_NEWER_THAN "${_ntdl
     file(REMOVE "${_ntdll_32}")
 endif()
 
+# Refresh makedep's header graph after ordinary source changes even when configure
+# is reused. This also handles newly added includes in existing translation units.
+flagon_run(COMMAND ${_clean_env_prefix} "${_make_name}" depend
+    WORKING_DIRECTORY "${_build_dir}")
+
 message(STATUS "=== Building Wine (x86_64) with ${BUILD_JOBS} core(s) ===")
 flagon_run(
     COMMAND ${_clean_env_prefix} "${_make_name}" "-j${BUILD_JOBS}"
     WORKING_DIRECTORY "${_build_dir}"
 )
+
+# makedep may legitimately refresh Makefile after a new include/source edge.
+# Retain its successful graph without accepting changes to configure outputs.
+flagon_run(COMMAND "${PYTHON3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/ProtonConfigureCache.py"
+    --record-makefile "${_build_dir}/.flagon-configure.json" "${_build_dir}/Makefile")
 
 message(STATUS "=== Installing to ${INSTALL_DIR} ===")
 file(MAKE_DIRECTORY "${INSTALL_DIR}")

@@ -59,7 +59,9 @@ add_custom_command(
         ${_wine_git_inputs}
         "${FLAGON_BUILD_ENV_FILE}"
         "${_cmake_scripts}/BuildProton.cmake"
+        "${_cmake_scripts}/ProtonConfigureCache.py"
         "${_cmake_scripts}/StageProton.cmake"
+        "${_cmake_scripts}/BuildWineServer.cmake"
         "${_cmake_scripts}/InstallWine.cmake"
         "${_cmake_scripts}/Common.cmake"
         "${_cmake_scripts}/SignWine.cmake"

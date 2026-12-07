@@ -148,6 +148,10 @@ _flagon_add_test(wine_shm_rpc_abi "proton;host"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/wine-shm-rpc-abi.sh")
 _flagon_add_test(wine_pem_import "proton;host"
     COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/wine-pem-import-test.py")
+_flagon_add_test(native_wineserver_cache "proton;host"
+    COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/native-wineserver-cache-test.py")
+_flagon_add_test(proton_configure_cache "proton;host"
+    COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/proton-configure-cache-test.py")
 _flagon_add_test(build_codegen_contract "proton;installed"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/build-codegen-contract-test.sh")
 _flagon_add_test(proton_ntdll_sync "proton;installed"
