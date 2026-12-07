@@ -38,3 +38,14 @@ for std in c++26; do
 
     echo "PASS: dxvk/util_regression ($std: ASan+UBSan + TSan)"
 done
+
+# Exercise the pinned subproject's own VLE cases, including the full-width
+# backport applied by BuildDxvk.cmake. A missing backport fails to link.
+VLE="$DXVK/subprojects/dxbc-spirv"
+"$CXX" "${BASE[@]}" -std=c++26 -I"$VLE" \
+    -fsanitize=address,undefined -fno-sanitize-recover=all \
+    "$PROJECT_DIR/tests/dxvk/vle_regression.cpp" "$VLE/tests/util/test_util_vle.cpp" \
+    -o "$WORK/vle"
+UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" \
+    ASAN_OPTIONS="halt_on_error=1" "$WORK/vle"
+echo "PASS: dxbc-spirv/VLE (ASan+UBSan)"

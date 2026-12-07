@@ -1,0 +1,60 @@
+From 78df4159375b8d9fe123298d2aa149087b6f562b Mon Sep 17 00:00:00 2001
+From: cyy <cyyever@outlook.com>
+Date: Mon, 7 Dec 2026 15:59:56 +0800
+Subject: [PATCH] util: avoid shifting by the symbol width in VLE headers
+
+---
+ tests/util/test_util_vle.cpp | 18 ++++++++++++++++++
+ util/util_vle.h              |  4 +++-
+ 2 files changed, 21 insertions(+), 1 deletion(-)
+
+diff --git a/tests/util/test_util_vle.cpp b/tests/util/test_util_vle.cpp
+index a1a16cb..d28fb2b 100644
+--- a/tests/util/test_util_vle.cpp
++++ b/tests/util/test_util_vle.cpp
+@@ -53,9 +53,27 @@ void testVariableLengthEncodingInvalid() {
+ }
+ 
+ 
++void testVariableLengthEncodingFullWidth() {
++  std::array<uint8_t, 9u> data = { };
++
++  for (uint64_t value : { 0x0080000000000000ull, 0x7fffffffffffffffull,
++                         0x8000000000000000ull, 0xff80000000000000ull }) {
++    ok(vle::encodedSize(value) == data.size());
++    ok(vle::encode(value, data.data(), data.size()) == data.size());
++    ok(data[0u] == 0xffu);
++
++    uint64_t decoded = 0u;
++    ok(vle::decode(decoded, data.data(), data.size()) == data.size());
++    ok(decoded == value);
++    ok(!vle::encode(value, data.data(), data.size() - 1u));
++  }
++}
++
++
+ void testVariableLengthEncoding() {
+   RUN_TEST(testVariableLengthEncodingBasic);
+   RUN_TEST(testVariableLengthEncodingInvalid);
++  RUN_TEST(testVariableLengthEncodingFullWidth);
+ }
+ 
+ }
+diff --git a/util/util_vle.h b/util/util_vle.h
+index f905975..22e8e99 100644
+--- a/util/util_vle.h
++++ b/util/util_vle.h
+@@ -39,7 +39,9 @@ inline size_t encode(uint64_t sym, uint8_t* data, size_t maxSize) {
+ 
+   /* Header token; the number of leading '1' bits is equivalent to the
+    * number of bytes that follow. */
+-  data[0u] = uint8_t(0xff00u >> len) | ((sym >> (8u * len)) & (0x7fu >> len));
++  data[0u] = uint8_t(0xff00u >> len);
++  if (len < 8u)
++    data[0u] |= (sym >> (8u * len)) & (0x7fu >> len);
+ 
+   for (size_t i = 1u; i <= len; i++)
+     data[i] = uint8_t(sym >> (8u * (len - i)));
+-- 
+2.54.0 (Apple Git-157)
+
