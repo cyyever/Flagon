@@ -22,7 +22,6 @@ import Foundation
 // Non-storage dependencies; the persisted models below are production sources.
 public struct PEFile { public init(url: URL) throws {} }
 struct GamingPlatform: Sendable { let name: String; let installedExecutablePaths: [String] }
-struct LegacyIndex: Encodable { let fileVersion = SemanticVersion(9, 0, 0); let paths: [URL] }
 
 @main @MainActor struct Probe {
     static let fm = FileManager.default
@@ -49,12 +48,11 @@ struct LegacyIndex: Encodable { let fileVersion = SemanticVersion(9, 0, 0); let 
         let root = URL(fileURLWithPath: CommandLine.arguments[1])
         let managed = root.appending(path: "Bottles")
         let index = root.appending(path: "BottleVM.plist")
-        let data = BottleData(directory: managed, legacyIndex: index)
+        let data = BottleData(directory: managed)
         check(data.loadBottles().isEmpty, "empty discovery")
         check(!fm.fileExists(atPath: managed.path) && !fm.fileExists(atPath: index.path), "discovery creates no storage")
         let prefix = managed.appending(path: "managed")
-        let external = root.appending(path: "external")
-        let unavailable = root.appending(path: "unmounted")
+        let external = root.appending(path: "Bottles-old")
         try fm.createDirectory(at: prefix, withIntermediateDirectories: true)
         try fm.createDirectory(at: external, withIntermediateDirectories: true)
         try Data().write(to: managed.appending(path: "not-a-prefix"))
@@ -63,33 +61,21 @@ struct LegacyIndex: Encodable { let fileVersion = SemanticVersion(9, 0, 0); let 
         let alias = managed.appending(path: "alias")
         try fm.createSymbolicLink(at: alias, withDestinationURL: prefix)
         let encoder = PropertyListEncoder()
-        try encoder.encode(LegacyIndex(paths: [prefix, external, unavailable])).write(to: index)
+        let untouchedIndex = Data("Old index is not used by current discovery".utf8)
+        try untouchedIndex.write(to: index)
         let before = try snapshot(root)
         let bottles = data.loadBottles()
-        check(bottles.count == 3, "managed discovery and external bookmarks deduplicate aliases")
-        check(bottles.filter(\.isAvailable).count == 2, "availability follows directories, without metadata")
+        check(bottles.count == 1, "only managed directories are discovered and aliases deduplicated")
+        check(bottles.filter(\.isAvailable).count == 1, "availability follows directories, without metadata")
         check(try snapshot(root) == before, "discovery and missing settings are read-only")
 
-        let discoveryRoot = root.appending(path: "discovery-regression")
-        let managedRoot = discoveryRoot.appending(path: "Bottles")
-        let deletedPrefix = managedRoot.appending(path: "deleted")
-        let livePrefix = managedRoot.appending(path: "live")
-        let neighboringPrefix = discoveryRoot.appending(path: "Bottles-old/unmounted")
-        let discoveryIndex = discoveryRoot.appending(path: "BottleVM.plist")
+        let deletedPrefix = managed.appending(path: "deleted")
         try fm.createDirectory(at: deletedPrefix, withIntermediateDirectories: true)
-        try fm.createDirectory(at: livePrefix, withIntermediateDirectories: true)
-        let legacyDeleted = managedRoot.appending(path: "../Bottles/deleted")
-        try encoder.encode(LegacyIndex(paths: [legacyDeleted, neighboringPrefix])).write(to: discoveryIndex)
-        let discovery = BottleData(directory: managedRoot, legacyIndex: discoveryIndex)
-        let previouslyDiscovered = discovery.loadBottles()
+        let previouslyDiscovered = data.loadBottles(reusing: bottles)
         try fm.removeItem(at: deletedPrefix)
-        let beforeRediscovery = try snapshot(discoveryRoot)
-        let rediscovered = discovery.loadBottles(reusing: previouslyDiscovered)
-        check(rediscovered.count == 2 && !rediscovered.contains { $0.url.standardizedFileURL.path == deletedPrefix.path },
-              "deleted managed directories are not revived by the legacy index")
-        check(rediscovered.contains { $0.url.path == neighboringPrefix.path && !$0.isAvailable },
-              "neighboring directory names remain external bookmarks for remount")
-        check(try snapshot(discoveryRoot) == beforeRediscovery, "rediscovery does not rewrite legacy bookmarks")
+        let rediscovered = data.loadBottles(reusing: previouslyDiscovered)
+        check(rediscovered.count == 1 && rediscovered[0] === bottles[0],
+              "deleted directories disappear while surviving live objects remain")
 
         guard let bottle = bottles.first(where: { $0.url.resolvingSymlinksInPath().path == prefix.path }) else { fatalError() }
         let beforeProgram = try snapshot(root)
@@ -111,26 +97,39 @@ struct LegacyIndex: Encodable { let fileVersion = SemanticVersion(9, 0, 0); let 
         settings.pins = [PinnedProgram(name: "Custom app name", url: exe),
                          PinnedProgram(name: "Duplicate", url: exe),
                          PinnedProgram(name: "Temporarily missing", url: prefix.appending(path: "Gone.exe"))]
-        var plist = try PropertyListSerialization.propertyList(from: encoder.encode(settings), format: nil) as! [String: Any]
-        plist["fileVersion"] = ["major": 99, "minor": 0, "patch": 0, "preRelease": "", "build": ""]
-        plist["futureSetting"] = "preserve on read"
-        try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: metadata)
+        let currentData = try encoder.encode(settings)
+        try currentData.write(to: metadata)
         let saved = try snapshot(root)
-        let future = Bottle(bottleUrl: prefix)
-        check(future.settings.name == "User name" && future.settings.pins.count == 3, "future schema preserves names and missing or duplicate pins")
-        check(future.pinnedPrograms.count == 1, "display hides missing pins and duplicates without deleting preferences")
-        check(try snapshot(root) == saved, "future schema viewing does not rewrite files")
+        let storedBottle = Bottle(bottleUrl: prefix)
+        check(storedBottle.settings.name == "User name" && storedBottle.settings.pins.count == 3, "current schema retains names and missing or duplicate pins")
+        check(storedBottle.pinnedPrograms.count == 1, "display hides missing pins and duplicates without deleting preferences")
+        check(try snapshot(root) == saved, "viewing current settings does not rewrite files")
+
+        var plist = try PropertyListSerialization.propertyList(from: currentData, format: nil) as! [String: Any]
+        plist["fileVersion"] = ["major": 99, "minor": 0, "patch": 0, "preRelease": "", "build": ""]
+        try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: metadata)
+        let unsupported = try snapshot(root)
+        check((try? BottleSettings.decode(from: metadata)) == nil, "unsupported schema is rejected")
+        _ = Bottle(bottleUrl: prefix)
+        check(try snapshot(root) == unsupported, "viewing unsupported settings does not overwrite data")
+        var missingField = try PropertyListSerialization.propertyList(from: currentData, format: nil) as! [String: Any]
+        missingField.removeValue(forKey: "info")
+        let incomplete = try PropertyListSerialization.data(fromPropertyList: missingField, format: .xml, options: 0)
+        check((try? PropertyListDecoder().decode(BottleSettings.self, from: incomplete)) == nil,
+              "missing required current-schema fields are rejected")
+        try currentData.write(to: metadata)
 
         let vm = BottleVM()
         vm.bottlesList = data
-        vm.bottles = [future]
-        future.beginLaunching(exe, status: "Starting", progress: 0.3)
+        vm.bottles = [storedBottle]
+        storedBottle.beginLaunching(exe, status: "Starting", progress: 0.3)
         vm.loadBottles()
-        check(vm.bottles.contains(where: { $0 === future }) && future.isLaunching(exe), "refresh reuses live bottle and launch state")
+        check(vm.bottles.contains(where: { $0 === storedBottle }) && storedBottle.isLaunching(exe), "refresh reuses live bottle and launch state")
         let newBottle = try await vm.createIsolatedBottle(named: "New user name")
         check(newBottle.url.deletingLastPathComponent().path == managed.path && newBottle.isAvailable, "explicit creation stays in injected managed directory")
         check(newBottle.settings.name == "New user name", "creation saves user name")
-        check(try Data(contentsOf: index) == encoder.encode(LegacyIndex(paths: [prefix, external, unavailable])), "creation leaves legacy index untouched")
+        check(try Data(contentsOf: index) == untouchedIndex && fm.fileExists(atPath: external.path),
+              "creation leaves unrelated index and external directories untouched")
 
         let refreshes = Task { @MainActor in
             for _ in 0..<96 {

@@ -17,22 +17,6 @@
 //
 
 import Foundation
-import OSLog
-
-/// Decode legacy fields independently, so one malformed value does not discard
-/// unrelated names or pins. Loading never persists the substituted defaults.
-private extension KeyedDecodingContainer {
-    /// The value for `key`, or `defaultValue` if the key is absent OR its stored
-    /// value is malformed/unrecognized. Never throws for a field-level problem.
-    func decodeResilient<T: Decodable>(_ type: T.Type, forKey key: Key, default defaultValue: T) -> T {
-        (try? decode(type, forKey: key)) ?? defaultValue
-    }
-
-    /// Optional value for `key`: `nil` when the key is absent or its value is malformed.
-    func decodeResilient<T: Decodable>(_ type: T.Type, forKey key: Key) -> T? {
-        try? decode(type, forKey: key)
-    }
-}
 
 public struct PinnedProgram: Codable, Hashable, Equatable {
     public var name: String
@@ -43,11 +27,6 @@ public struct PinnedProgram: Codable, Hashable, Equatable {
         self.url = url
     }
 
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.name = container.decodeResilient(String.self, forKey: .name, default: "")
-        self.url = container.decodeResilient(URL.self, forKey: .url)
-    }
 }
 
 public struct BottleInfo: Codable, Equatable {
@@ -56,11 +35,6 @@ public struct BottleInfo: Codable, Equatable {
 
     public init() {}
 
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.name = container.decodeResilient(String.self, forKey: .name, default: "Bottle")
-        self.pins = container.decodeResilient([PinnedProgram].self, forKey: .pins, default: [])
-    }
 }
 
 public struct BottleSettings: Codable, Equatable {
@@ -75,9 +49,12 @@ public struct BottleSettings: Codable, Equatable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.fileVersion = container.decodeResilient(
-            SemanticVersion.self, forKey: .fileVersion, default: Self.defaultFileVersion)
-        self.info = container.decodeResilient(BottleInfo.self, forKey: .info, default: BottleInfo())
+        self.fileVersion = try container.decode(SemanticVersion.self, forKey: .fileVersion)
+        guard fileVersion == Self.defaultFileVersion else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .fileVersion, in: container, debugDescription: "Unsupported bottle settings version")
+        }
+        self.info = try container.decode(BottleInfo.self, forKey: .info)
     }
 
     /// The name of this bottle
@@ -100,12 +77,7 @@ public struct BottleSettings: Codable, Equatable {
 
         let decoder = PropertyListDecoder()
         let data = try Data(contentsOf: metadataURL)
-        let settings = try decoder.decode(Self.self, from: data)
-        if settings.fileVersion != Self.defaultFileVersion {
-            Logger.wineKit.warning("Reading settings with unsupported file version `\(settings.fileVersion)`")
-        }
-
-        return settings
+        return try decoder.decode(Self.self, from: data)
     }
 
     func encode(to metadataUrl: URL) throws {

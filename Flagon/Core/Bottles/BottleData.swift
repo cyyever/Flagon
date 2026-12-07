@@ -24,50 +24,31 @@ public struct BottleData {
         .appending(path: "Containers")
         .appending(path: Bundle.flagonBundleIdentifier)
 
-    public static let bottleEntriesDir =
-        containerDir
-        .appending(path: "BottleVM")
-        .appendingPathExtension("plist")
-
     public static let defaultBottleDir =
         containerDir
         .appending(path: "Bottles")
 
-    private struct LegacyIndex: Decodable {
-        let paths: [URL]
-    }
-
     let directory: URL
-    private let legacyIndex: URL
 
-    public init(directory: URL = Self.defaultBottleDir, legacyIndex: URL = Self.bottleEntriesDir) {
+    public init(directory: URL = Self.defaultBottleDir) {
         self.directory = directory
-        self.legacyIndex = legacyIndex
     }
 
-    /// Discover managed directories and retain old external bookmarks without
-    /// rewriting the legacy index. Refreshing discovery preserves live models
-    /// and their in-memory preferences and launch state.
+    /// Discover managed directories while preserving live models and their
+    /// in-memory preferences and launch state.
     public func loadBottles(reusing existing: [Bottle] = []) -> [Bottle] {
         let managed = (try? FileManager.default.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]
         ))?.filter {
             (try? $0.resolvingSymlinksInPath().resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
         } ?? []
-        let legacy = (try? Data(contentsOf: legacyIndex)).flatMap {
-            try? PropertyListDecoder().decode(LegacyIndex.self, from: $0)
-        }?.paths ?? []
-        let managedComponents = directory.standardizedFileURL.resolvingSymlinksInPath().pathComponents
-        let external = legacy.filter {
-            !$0.standardizedFileURL.resolvingSymlinksInPath().pathComponents.starts(with: managedComponents)
-        }
         let known = Dictionary(
             existing.map { ($0.url.standardizedFileURL.resolvingSymlinksInPath().path, $0) },
             uniquingKeysWith: { first, _ in first }
         )
 
         var seen: Set<String> = []
-        return (managed.sorted { $0.path < $1.path } + external).compactMap { path in
+        return managed.sorted { $0.path < $1.path }.compactMap { path in
             guard path.isFileURL else { return nil }
             let identity = path.standardizedFileURL.resolvingSymlinksInPath().path
             guard seen.insert(identity).inserted else { return nil }
