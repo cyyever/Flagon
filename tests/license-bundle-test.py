@@ -5,6 +5,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -88,6 +89,89 @@ class LicenseTests(unittest.TestCase):
         self.write('licenses/third-party/SOURCES.json', json.dumps([self.snapshot]))
         with self.assertRaisesRegex(ValueError, 'outdated notices'):
             COLLECT.collect(self.output)
+
+    def assert_uncached_equivalent(self):
+        reference = self.output.with_name('uncached')
+        COLLECT.collect(reference, use_cache=False)
+        def contents(directory):
+            return {path.relative_to(directory): path.read_bytes()
+                    for path in directory.rglob('*') if path.is_file()}
+        self.assertEqual(contents(self.output), contents(reference))
+
+    def test_notice_cache_reuses_parsing_without_changing_output(self):
+        COLLECT.collect(self.output)
+        with mock.patch.object(COLLECT, 'notice_blocks', wraps=COLLECT.notice_blocks) as parse:
+            COLLECT.collect(self.output)
+            parse.assert_not_called()
+        self.assert_uncached_equivalent()
+
+    def test_notice_cache_reads_dirty_bytes_even_with_unchanged_mtime(self):
+        COLLECT.collect(self.output)
+        path = self.root / 'component/code.c'
+        original_time = path.stat()
+        path.write_text(path.read_text().replace('2026', '2027'))
+        os.utime(path, ns=(original_time.st_atime_ns, original_time.st_mtime_ns))
+        COLLECT.collect(self.output)
+        self.assertIn('Copyright 2027 Example',
+                      (self.output / 'Licenses/Example/SOURCE-NOTICES.txt').read_text())
+        versions = json.loads((self.output / 'SourceVersions.json').read_text())
+        self.assertTrue(versions['project']['modified'])
+        self.assert_uncached_equivalent()
+        self.commit(self.root)
+        COLLECT.collect(self.output)
+        versions = json.loads((self.output / 'SourceVersions.json').read_text())
+        self.assertEqual(versions['project']['revision'], self.call_git(self.root, 'rev-parse', 'HEAD'))
+        self.assertFalse(versions['project']['modified'])
+
+    def test_notice_cache_tracks_additions_deletions_and_scope_changes(self):
+        COLLECT.collect(self.output)
+        self.write('component/extra.c', '/* Copyright Additional Holder */\n')
+        self.call_git(self.root, 'add', 'component/extra.c')
+        COLLECT.collect(self.output)
+        notices = self.output / 'Licenses/Example/SOURCE-NOTICES.txt'
+        self.assertIn('Additional Holder', notices.read_text())
+        self.assert_uncached_equivalent()
+        with mock.patch.object(COLLECT, 'SOURCE_SCOPES', {'Example': ('code.c',)}):
+            COLLECT.collect(self.output)
+            self.assertNotIn('Additional Holder', notices.read_text())
+            self.assert_uncached_equivalent()
+        (self.root / 'component/code.c').unlink()
+        COLLECT.collect(self.output)
+        self.assertIn('Additional Holder', notices.read_text())
+        self.assertNotIn('Copyright 2026 Example', notices.read_text())
+        self.assert_uncached_equivalent()
+        self.call_git(self.root, 'rm', '-f', 'component/extra.c')
+        COLLECT.collect(self.output)
+        self.assertFalse(notices.exists())
+        self.assert_uncached_equivalent()
+
+    def test_notice_cache_invalidates_parser_version_and_regex(self):
+        COLLECT.collect(self.output)
+        with mock.patch.object(COLLECT, 'NOTICE_PARSER_VERSION', COLLECT.NOTICE_PARSER_VERSION + 1):
+            with mock.patch.object(COLLECT, 'notice_blocks', wraps=COLLECT.notice_blocks) as parse:
+                COLLECT.collect(self.output)
+                self.assertGreater(parse.call_count, 0)
+            self.assert_uncached_equivalent()
+        # A rule change must invalidate even if its version was not also bumped.
+        with mock.patch.object(COLLECT, 'LEGAL', COLLECT.re.compile('not-present')):
+            COLLECT.collect(self.output)
+            self.assertFalse((self.output / 'Licenses/Example/SOURCE-NOTICES.txt').exists())
+            self.assert_uncached_equivalent()
+
+    def test_damaged_notice_cache_is_rebuilt(self):
+        COLLECT.collect(self.output)
+        cache = self.output.with_name(self.output.name + '.notice-cache.json')
+        valid = json.loads(cache.read_text())
+        bad_blocks = json.loads(cache.read_text())
+        next(iter(bad_blocks['entries'].values()))['blocks'] = []
+        for damaged in (b'{truncated', b'[]', b'\xff',
+                        COLLECT.json_bytes(bad_blocks),
+                        COLLECT.json_bytes({'parser': valid['parser'], 'entries': []})):
+            with self.subTest(damaged=damaged[:80]):
+                cache.write_bytes(damaged)
+                COLLECT.collect(self.output)
+                self.assert_uncached_equivalent()
+                self.assertEqual(json.loads(cache.read_text()), valid)
 
     def test_modified_snapshot_rejected(self):
         self.write('licenses/third-party/Example-download/COPYING', 'changed terms')

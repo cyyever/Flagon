@@ -6,10 +6,12 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import tarfile
+import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -18,6 +20,10 @@ SOURCE_SUFFIXES = {'.c', '.h', '.cpp', '.hpp', '.cc', '.cxx', '.m', '.mm', '.s',
 COMMENT = re.compile(r'/\*.*?\*/|(?:^[ \t]*(?://|\#|;)[^\n]*\n)+', re.DOTALL | re.MULTILINE)
 LEGAL = re.compile(r'copyright|SPDX-License-Identifier|permission is hereby granted', re.IGNORECASE)
 NOTICE_NAME = re.compile(r'^(?:copying\w*|licen[cs]e|copyright|notice|authors)(?:[._-].*)?$', re.IGNORECASE)
+NOTICE_PREFIX_BYTES = 32768
+# Bump when notice_blocks decoding or extraction semantics change. Regex changes
+# also invalidate the cache automatically, independently of repository revision.
+NOTICE_PARSER_VERSION = 1
 
 # Each component must have its anchor notice. Additional notices retain upstream paths.
 COMPONENTS = {
@@ -88,6 +94,65 @@ def notice_blocks(data: bytes) -> list[str]:
     # Keep upstream comment blocks intact, including wrapped copyright holders and terms.
     text = data.decode('utf-8', errors='replace')
     return [match.group(0) for match in COMMENT.finditer(text) if LEGAL.search(match.group(0))]
+
+
+class NoticeCache:
+    """Cache parsing only; always read current source bytes and rebuild file scope."""
+
+    def __init__(self, path: Path | None):
+        self.path = path
+        self.parser = digest(json_bytes({'version': NOTICE_PARSER_VERSION,
+                                        'prefixBytes': NOTICE_PREFIX_BYTES,
+                                        'comment': [COMMENT.pattern, COMMENT.flags],
+                                        'legal': [LEGAL.pattern, LEGAL.flags]}))
+        self.entries = {}
+        self.used = {}
+        if path is not None:
+            try:
+                stored = json.loads(path.read_bytes())
+                if (isinstance(stored, dict) and stored.get('parser') == self.parser
+                        and isinstance(stored.get('entries'), dict)):
+                    self.entries = stored['entries']
+            except (OSError, ValueError):
+                pass  # A missing or damaged optimization cache is rebuilt.
+
+    def blocks(self, data: bytes) -> list[str]:
+        key = digest(data)
+        if key in self.used:
+            return self.used[key]['blocks']
+        entry = self.entries.get(key)
+        blocks = entry.get('blocks') if isinstance(entry, dict) else None
+        if (not isinstance(blocks, list) or not all(isinstance(block, str) for block in blocks)
+                or entry.get('checksum') != digest(json_bytes(blocks))):
+            blocks = notice_blocks(data)
+            entry = {'blocks': blocks, 'checksum': digest(json_bytes(blocks))}
+        self.used[key] = entry
+        return blocks
+
+    def save(self) -> None:
+        if self.path is None:
+            return
+        # Keep cache data outside the distributed notices and drop unused entries.
+        data = (json.dumps({'parser': self.parser, 'entries': self.used},
+                           sort_keys=True, ensure_ascii=False, separators=(',', ':')) + '\n').encode()
+        temporary = None
+        try:
+            if self.path.exists() and self.path.read_bytes() == data:
+                return
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=self.path.parent, prefix=self.path.name + '.',
+                                             delete=False) as handle:
+                temporary = Path(handle.name)
+                handle.write(data)
+            os.replace(temporary, self.path)
+        except OSError:
+            pass  # Read-only caches must not prevent generating complete notices.
+        finally:
+            if temporary is not None:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
 
 def notice_document(blocks: dict[str, list[str]]) -> bytes:
@@ -182,7 +247,8 @@ def source_versions(directory: Path | None = None, prefix: str = '') -> list[dic
     return sorted(result, key=lambda entry: entry['path'])
 
 
-def collect(destination: Path) -> None:
+def collect(destination: Path, *, use_cache: bool = True) -> None:
+    cache = NoticeCache(destination.with_name(destination.name + '.notice-cache.json') if use_cache else None)
     files = {'Licenses/Flagon/LICENSE': (ROOT / 'LICENSE').read_bytes(),
              'Licenses/Flagon/COPYING.NOTICE': (ROOT / 'COPYING.NOTICE').read_bytes(),
              'Licenses/README.txt': (ROOT / 'licenses/README.txt').read_bytes()}
@@ -204,7 +270,7 @@ def collect(destination: Path) -> None:
                     or (component in SOURCE_SCOPES and not name.startswith(SOURCE_SCOPES[component]))):
                 continue
             with path.open('rb') as handle:
-                for block in notice_blocks(handle.read(32768)):
+                for block in cache.blocks(handle.read(NOTICE_PREFIX_BYTES)):
                     blocks.setdefault(block, []).append(name)
         if blocks:
             files[f'Licenses/{component}/SOURCE-NOTICES.txt'] = notice_document(blocks)
@@ -293,6 +359,7 @@ not enabled in this build. No claim of a completed legal audit is made here.
     stamp = digest(json_bytes(records)) + '\n'
     files['licenses.stamp'] = stamp.encode()
     replace_tree(destination, files)
+    cache.save()
     print(f'Collected {len(records)} license/source files ({sum(map(len, files.values())):,} bytes)')
 
 
