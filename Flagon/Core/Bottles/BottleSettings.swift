@@ -19,17 +19,8 @@
 import Foundation
 import OSLog
 
-/// Decode-time resilience for the bottle-settings structs below.
-///
-/// Every settings field has a sensible default, and the loader is meant to fall
-/// back to it when a value can't be read. But `decodeIfPresent` only
-/// tolerates an *absent* key: a key that is *present but malformed* — a stale
-/// on-disk format, a removed enum case, a truncated write, a hand-edit — makes
-/// it throw. One field throwing fails the entire `init(from:)`, and the bottle
-/// loader reacts by resetting the WHOLE bottle to defaults and persisting that,
-/// silently wiping unrelated fields (name, pins, proxy). These helpers keep the
-/// blast radius to the single bad field: it falls back to its default while
-/// every other field decodes normally.
+/// Decode legacy fields independently, so one malformed value does not discard
+/// unrelated names or pins. Loading never persists the substituted defaults.
 private extension KeyedDecodingContainer {
     /// The value for `key`, or `defaultValue` if the key is absent OR its stored
     /// value is malformed/unrecognized. Never throws for a field-level problem.
@@ -46,24 +37,16 @@ private extension KeyedDecodingContainer {
 public struct PinnedProgram: Codable, Hashable, Equatable {
     public var name: String
     public var url: URL?
-    public var removable: Bool
 
     public init(name: String, url: URL) {
         self.name = name
         self.url = url
-        do {
-            let volume = try url.resourceValues(forKeys: [.volumeURLKey]).volume
-            self.removable = try !(volume?.resourceValues(forKeys: [.volumeIsInternalKey]).volumeIsInternal ?? false)
-        } catch {
-            self.removable = false
-        }
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.name = container.decodeResilient(String.self, forKey: .name, default: "")
         self.url = container.decodeResilient(URL.self, forKey: .url)
-        self.removable = container.decodeResilient(Bool.self, forKey: .removable, default: false)
     }
 }
 
@@ -112,20 +95,14 @@ public struct BottleSettings: Codable, Equatable {
     @discardableResult
     public static func decode(from metadataURL: URL) throws -> Self {
         guard FileManager.default.fileExists(atPath: metadataURL.path(percentEncoded: false)) else {
-            let settings = Self()
-            try settings.encode(to: metadataURL)
-            return settings
+            return Self()
         }
 
         let decoder = PropertyListDecoder()
         let data = try Data(contentsOf: metadataURL)
-        var settings = try decoder.decode(Self.self, from: data)
-
-        guard settings.fileVersion == Self.defaultFileVersion else {
-            Logger.wineKit.warning("Invalid file version `\(settings.fileVersion)`")
-            settings = Self()
-            try settings.encode(to: metadataURL)
-            return settings
+        let settings = try decoder.decode(Self.self, from: data)
+        if settings.fileVersion != Self.defaultFileVersion {
+            Logger.wineKit.warning("Reading settings with unsupported file version `\(settings.fileVersion)`")
         }
 
         return settings
@@ -135,6 +112,21 @@ public struct BottleSettings: Codable, Equatable {
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .xml
         let data = try encoder.encode(self)
-        try data.write(to: metadataUrl)
+        try writeSettingsPropertyList(data, to: metadataUrl, as: Self.self)
     }
+}
+
+/// Back up an unreadable plist only when the user explicitly changes settings.
+/// Loading a model never creates, repairs, or overwrites preference files.
+func writeSettingsPropertyList<Settings: Decodable>(
+    _ data: Data, to url: URL, as type: Settings.Type
+) throws {
+    if FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) {
+        let original = try Data(contentsOf: url)
+        if (try? PropertyListDecoder().decode(type, from: original)) == nil {
+            let backup = url.appendingPathExtension("corrupt-\(UUID().uuidString)")
+            try FileManager.default.copyItem(at: url, to: backup)
+        }
+    }
+    try data.write(to: url, options: .atomic)
 }

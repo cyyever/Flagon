@@ -33,8 +33,13 @@ import Foundation
 /// in a *different* bottle, and the caller then skips cleanup that the bottle in
 /// front of it needed.
 enum WineProcesses {
+    struct PinnedBottleSnapshot: Sendable, Equatable {
+        let url: URL
+        let pinnedURLs: [URL]
+    }
+
     private struct PinnedBottleTarget {
-        let bottle: Bottle
+        let url: URL
         let prefix: String
         let pins: [(url: URL, exeLower: String)]
     }
@@ -57,26 +62,45 @@ enum WineProcesses {
         })
     }()
 
-    /// Returns the standardized URLs of `bottle.settings.pins` whose executable is currently
-    /// running inside `bottle` (matched by `argv` filename + either `cwd` or `WINEPREFIX`
-    /// belonging to `bottle`). Uses a single `proc_listpids` pass across all supplied bottles.
-    static func runningPinnedURLs(for bottles: [Bottle]) -> [URL: Set<URL>] {
+    /// Copy model state before leaving the main actor. Resolving paths and
+    /// querying processes happen later, using only these immutable values.
+    @MainActor static func pinnedSnapshots(for bottles: [Bottle]) -> [PinnedBottleSnapshot] {
+        bottles.map { PinnedBottleSnapshot(url: $0.url, pinnedURLs: $0.settings.pins.compactMap(\.url)) }
+    }
+
+    @MainActor static func refreshPinnedPrograms(in bottles: [Bottle]) async {
+        let requests = pinnedSnapshots(for: bottles)
+        let results = await Task.detached(priority: .utility) {
+            runningPinnedURLs(for: requests)
+        }.value
+        guard !Task.isCancelled else { return }
+        for (bottle, request) in zip(bottles, requests) {
+            // A pin may change while the process query is running.
+            guard pinnedSnapshots(for: [bottle]).first == request else { continue }
+            bottle.updateRunningPrograms(results[request.url] ?? [])
+        }
+    }
+
+    /// Returns standardized pinned URLs running in each bottle, matched by argv
+    /// filename and either cwd or WINEPREFIX. One process pass covers all targets.
+    static func runningPinnedURLs(for snapshots: [PinnedBottleSnapshot]) -> [URL: Set<URL>] {
         let targets: [PinnedBottleTarget] =
-            bottles.compactMap { bottle in
-                let pins: [(URL, String)] = bottle.settings.pins.compactMap { pin in
-                    guard let url = pin.url else { return nil }
+            snapshots.compactMap { snapshot in
+                let pins: [(URL, String)] = snapshot.pinnedURLs.map { url in
                     return (url.standardizedFileURL, url.lastPathComponent.lowercased())
                 }
                 guard !pins.isEmpty else { return nil }
                 return PinnedBottleTarget(
-                    bottle: bottle, prefix: bottle.url.resolvingSymlinksInPath().standardizedFileURL.path, pins: pins
+                    url: snapshot.url,
+                    prefix: snapshot.url.resolvingSymlinksInPath().standardizedFileURL.path,
+                    pins: pins
                 )
             }
         guard !targets.isEmpty else { return [:] }
 
         var results: [URL: Set<URL>] = [:]
         for entry in targets {
-            results[entry.bottle.url] = []
+            results[entry.url] = []
         }
 
         let pids = all()
@@ -98,7 +122,7 @@ enum WineProcesses {
                 guard belongsToBottle else { continue }
 
                 for pin in entry.pins where argvLower.contains(pin.exeLower) {
-                    results[entry.bottle.url, default: []].insert(pin.url)
+                    results[entry.url, default: []].insert(pin.url)
                 }
             }
         }

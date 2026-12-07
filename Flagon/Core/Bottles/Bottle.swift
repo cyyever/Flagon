@@ -25,9 +25,13 @@ public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, 
     public let url: URL
     private let metadataURL: URL
     @Published public var settings: BottleSettings {
-        didSet { saveSettings() }
+        didSet {
+            if settings != oldValue { saveSettings() }
+        }
     }
-    @Published public var isAvailable: Bool = false
+    public var isAvailable: Bool {
+        (try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+    }
     @Published public var launchingPrograms: Set<URL> = []
     @Published public var runningPrograms: Set<URL> = []
     @Published public var launchingStatus: String?
@@ -96,18 +100,19 @@ public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, 
     /// Available pins without loading program settings or parsing executables.
     /// Each card owns its program model for the lifetime of that card.
     public var pinnedPrograms: [PinnedProgramEntry] {
+        var seen: Set<URL> = []
         return settings.pins.compactMap { pin in
             guard let url = pin.url,
+                seen.insert(url.standardizedFileURL).inserted,
                 FileManager.default.fileExists(atPath: url.path(percentEncoded: false))
             else { return nil }
             return PinnedProgramEntry(pin: pin, url: url, id: "\(pin.name)//\(url)")
         }
     }
 
-    public init(bottleUrl: URL, isAvailable: Bool = false) {
+    public init(bottleUrl: URL) {
         let metadataURL = bottleUrl.appending(path: "Metadata").appendingPathExtension("plist")
         self.url = bottleUrl
-        self.isAvailable = isAvailable
         self.metadataURL = metadataURL
 
         do {
@@ -116,32 +121,7 @@ public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, 
             Logger.wineKit.error(
                 "Failed to load settings for bottle `\(metadataURL.path(percentEncoded: false))`: \(error)"
             )
-            // Individual stale/malformed fields now fall back on their own (see
-            // `decodeResilient`), so reaching here means the file is corrupt as a
-            // whole (truncated, not a plist). Preserve it before the reset-to-
-            // defaults below gets persisted over it by the first settings change,
-            // so a transient/partial read can't silently erase the real settings.
-            let backup = metadataURL.appendingPathExtension("corrupt")
-            try? FileManager.default.removeItem(at: backup)
-            try? FileManager.default.copyItem(at: metadataURL, to: backup)
             self.settings = BottleSettings()
-        }
-
-        // Get rid of duplicates and pins that reference removed files
-        var found: Set<URL> = []
-        self.settings.pins = self.settings.pins.filter { pin in
-            guard let url = pin.url else { return false }
-            guard !found.contains(url) else { return false }
-            found.insert(url)
-            let urlPath = url.path(percentEncoded: false)
-            let volume: URL?
-            do {
-                volume = try url.resourceValues(forKeys: [.volumeURLKey]).volume
-            } catch {
-                volume = nil
-            }
-            let legallyRemoved = pin.removable && volume == nil
-            return FileManager.default.fileExists(atPath: urlPath) || legallyRemoved
         }
     }
 

@@ -22,6 +22,7 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @EnvironmentObject var bottleVM: BottleVM
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
     @Binding var showSetup: Bool
 
     @State private var path = NavigationPath()
@@ -143,19 +144,19 @@ struct ContentView: View {
         .onOpenURL { url in
             openExternalFile(url)
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { bottleVM.loadBottles() }
+        }
         .task {
             bottleVM.loadBottles()
             if !WineRuntime.isAvailable || !Rosetta2.isRosettaInstalled {
                 showSetup = true
             }
+        }
+        .task(id: scenePhase == .active ? bottleVM.bottles.map(ObjectIdentifier.init) : []) {
+            guard scenePhase == .active, !bottleVM.bottles.isEmpty else { return }
             while !Task.isCancelled {
-                let bottles = bottleVM.bottles
-                let snapshot = await Task.detached(priority: .utility) {
-                    WineProcesses.runningPinnedURLs(for: bottles)
-                }.value
-                for bottle in bottles {
-                    bottle.updateRunningPrograms(snapshot[bottle.url] ?? [])
-                }
+                await WineProcesses.refreshPinnedPrograms(in: bottleVM.bottles)
                 try? await Task.sleep(for: .seconds(2.5))
             }
         }

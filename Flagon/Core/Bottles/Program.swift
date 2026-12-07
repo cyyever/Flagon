@@ -31,18 +31,21 @@ public final class Program: ObservableObject, Equatable, Hashable, Identifiable,
     }
 
     @Published public var settings: ProgramSettings {
-        didSet { saveSettings() }
+        didSet {
+            if settings != oldValue { saveSettings() }
+        }
     }
 
-    @Published public var pinned: Bool {
-        didSet {
-            if pinned {
+    public var pinned: Bool {
+        get { bottle.settings.pins.contains(where: { $0.url == url }) }
+        set {
+            if newValue && !pinned {
                 bottle.settings.pins.append(
                     PinnedProgram(
                         name: name.replacingOccurrences(of: ".exe", with: ""),
                         url: url
                     ))
-            } else {
+            } else if !newValue && pinned {
                 bottle.settings.pins.removeAll(where: { $0.url == url })
             }
         }
@@ -54,7 +57,6 @@ public final class Program: ObservableObject, Equatable, Hashable, Identifiable,
         let name = url.lastPathComponent
         self.bottle = bottle
         self.url = url
-        self.pinned = bottle.settings.pins.contains(where: { $0.url == url })
 
         // Warning: This will break if two programs share the same name such as "Launch.exe"
         // Best to add some sort of UUID in the path or file
@@ -63,10 +65,6 @@ public final class Program: ObservableObject, Equatable, Hashable, Identifiable,
         self.settingsURL = settingsUrl
 
         do {
-            if !FileManager.default.fileExists(atPath: settingsFolder.path(percentEncoded: false)) {
-                try FileManager.default.createDirectory(at: settingsFolder, withIntermediateDirectories: true)
-            }
-
             self.settings = try ProgramSettings.decode(from: settingsUrl)
         } catch {
             Logger.wineKit.error("Failed to load settings for `\(name)`: \(error)")

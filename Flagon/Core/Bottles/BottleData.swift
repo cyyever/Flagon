@@ -18,7 +18,7 @@
 
 import Foundation
 
-public struct BottleData: Codable {
+public struct BottleData {
     public static let containerDir = FileManager.default.homeDirectoryForCurrentUser
         .appending(path: "Library")
         .appending(path: "Containers")
@@ -33,71 +33,45 @@ public struct BottleData: Codable {
         containerDir
         .appending(path: "Bottles")
 
-    static let currentVersion = SemanticVersion(1, 0, 0)
-
-    private var fileVersion: SemanticVersion
-    public var paths: [URL] = [] {
-        didSet {
-            encode()
-        }
+    private struct LegacyIndex: Decodable {
+        let paths: [URL]
     }
 
-    public init() {
-        fileVersion = Self.currentVersion
+    let directory: URL
+    private let legacyIndex: URL
 
-        if !decode() {
-            encode()
-        }
+    public init(directory: URL = Self.defaultBottleDir, legacyIndex: URL = Self.bottleEntriesDir) {
+        self.directory = directory
+        self.legacyIndex = legacyIndex
     }
 
-    public mutating func loadBottles() -> [Bottle] {
-        var bottles: [Bottle] = []
-
-        for path in paths {
-            let bottleMetadata =
-                path
-                .appending(path: "Metadata")
-                .appendingPathExtension("plist")
-                .path(percentEncoded: false)
-
-            if FileManager.default.fileExists(atPath: bottleMetadata) {
-                bottles.append(Bottle(bottleUrl: path, isAvailable: true))
-            } else {
-                bottles.append(Bottle(bottleUrl: path))
-            }
+    /// Discover managed directories and retain old external bookmarks without
+    /// rewriting the legacy index. Refreshing discovery preserves live models
+    /// and their in-memory preferences and launch state.
+    public func loadBottles(reusing existing: [Bottle] = []) -> [Bottle] {
+        let managed = (try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]
+        ))?.filter {
+            (try? $0.resolvingSymlinksInPath().resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+        } ?? []
+        let legacy = (try? Data(contentsOf: legacyIndex)).flatMap {
+            try? PropertyListDecoder().decode(LegacyIndex.self, from: $0)
+        }?.paths ?? []
+        let managedComponents = directory.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        let external = legacy.filter {
+            !$0.standardizedFileURL.resolvingSymlinksInPath().pathComponents.starts(with: managedComponents)
         }
+        let known = Dictionary(
+            existing.map { ($0.url.standardizedFileURL.resolvingSymlinksInPath().path, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
 
-        return bottles
-    }
-
-    @discardableResult
-    private mutating func decode() -> Bool {
-        let decoder = PropertyListDecoder()
-        do {
-            let data = try Data(contentsOf: Self.bottleEntriesDir)
-            self = try decoder.decode(Self.self, from: data)
-            if self.fileVersion != Self.currentVersion {
-                print("Invalid file version \(self.fileVersion)")
-                return false
-            }
-            return true
-        } catch {
-            return false
-        }
-    }
-
-    @discardableResult
-    private func encode() -> Bool {
-        let encoder = PropertyListEncoder()
-        encoder.outputFormat = .xml
-
-        do {
-            try FileManager.default.createDirectory(at: Self.containerDir, withIntermediateDirectories: true)
-            let data = try encoder.encode(self)
-            try data.write(to: Self.bottleEntriesDir)
-            return true
-        } catch {
-            return false
+        var seen: Set<String> = []
+        return (managed.sorted { $0.path < $1.path } + external).compactMap { path in
+            guard path.isFileURL else { return nil }
+            let identity = path.standardizedFileURL.resolvingSymlinksInPath().path
+            guard seen.insert(identity).inserted else { return nil }
+            return known[identity] ?? Bottle(bottleUrl: path.standardizedFileURL)
         }
     }
 }

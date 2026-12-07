@@ -29,16 +29,30 @@ def main():
         source = work / 'Probe.swift'
         source.write_text('''import Foundation
 struct Pin { let url: URL? }
-struct Settings { let pins: [Pin] }
-struct Bottle { let url: URL; let settings: Settings }
+struct Settings { var pins: [Pin] }
+final class Bottle {
+    let url: URL
+    var settings: Settings
+    var runningPrograms: Set<URL> = []
+    init(url: URL, settings: Settings) { self.url = url; self.settings = settings }
+    @MainActor func updateRunningPrograms(_ running: Set<URL>) { runningPrograms = running }
+}
 @main struct Probe {
-    static func main() throws {
+    @MainActor static func main() async throws {
         let bottles = CommandLine.arguments.dropFirst().map {
             Bottle(url: URL(fileURLWithPath: $0), settings: Settings(pins: [
                 Pin(url: URL(fileURLWithPath: $0).appending(path: "Steam.exe"))
             ]))
         }
-        let pinned = WineProcesses.runningPinnedURLs(for: bottles)
+        let requests = WineProcesses.pinnedSnapshots(for: bottles)
+        // Changing the models after capture must not change a background query.
+        for bottle in bottles { bottle.settings.pins = [] }
+        let pinned = await Task.detached { WineProcesses.runningPinnedURLs(for: requests) }.value
+        let changed = WineProcesses.runningPinnedURLs(for: WineProcesses.pinnedSnapshots(for: bottles))
+        for (bottle, request) in zip(bottles, requests) {
+            bottle.settings.pins = request.pinnedURLs.map { Pin(url: $0) }
+        }
+        await WineProcesses.refreshPinnedPrograms(in: bottles)
         let result: [String: Any] = [
             "all": WineProcesses.all(),
             "directories": WineProcesses.all().map { [String($0), WineProcesses.workingDirectory($0) ?? "unavailable"] },
@@ -47,6 +61,8 @@ struct Bottle { let url: URL; let settings: Settings }
             "cwd": bottles.map { WineProcesses.withWorkingDirectory(under: $0.url.path) },
             "servers": bottles.map { WineProcesses.wineservers(forPrefix: $0.url.path) },
             "pinned": bottles.map { !(pinned[$0.url] ?? []).isEmpty },
+            "changedPinned": bottles.map { !(changed[$0.url] ?? []).isEmpty },
+            "publishedPinned": bottles.map { !$0.runningPrograms.isEmpty },
         ]
         print(String(decoding: try JSONSerialization.data(withJSONObject: result), as: UTF8.self))
     }
@@ -94,10 +110,13 @@ struct Bottle { let url: URL; let settings: Settings }
             assert result['cwd'] == [[], []], result
             assert result['servers'] == [[], [server_pid]], result
             assert result['pinned'] == [False, True], result
+            assert result['changedPinned'] == [False, False], result
+            assert result['publishedPinned'] == result['pinned'], result
             assert result['matching'] == [wine_pid], result
             assert result['scopedMatching'] == [[], []], result
             print('PASS native process and foreign Wine excluded despite matching cwd, argv and WINEPREFIX')
             print('PASS WINEPREFIX matches the whole value, including spaces and sibling suffixes')
+            print('PASS background queries use immutable pin snapshots; refresh publishes current results')
 
             local_pid = start(wine, bottle, bottle, 'Steam.exe')
             local_server = start(server, work, bottle)
@@ -105,6 +124,8 @@ struct Bottle { let url: URL; let settings: Settings }
             assert result['cwd'] == [[local_pid], []], result
             assert result['servers'] == [[local_server], [server_pid]], result
             assert result['pinned'] == [True, True], result
+            assert result['changedPinned'] == [False, False], result
+            assert result['publishedPinned'] == result['pinned'], result
             assert result['scopedMatching'] == [[local_pid], []], result
             print('PASS managed Wine remains visible through cwd and exact environment membership')
         finally:

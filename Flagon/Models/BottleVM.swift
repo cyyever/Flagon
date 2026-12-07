@@ -28,7 +28,7 @@ final class BottleVM: ObservableObject, @unchecked Sendable {
 
     @MainActor
     func loadBottles() {
-        bottles = bottlesList.loadBottles()
+        bottles = bottlesList.loadBottles(reusing: bottles)
     }
 
     /// Finds the existing available environment whose directory contains `fileURL`.
@@ -77,8 +77,9 @@ final class BottleVM: ObservableObject, @unchecked Sendable {
     }
 
     /// Transparently creates and initializes a new isolated backing environment.
+    @MainActor
     func createIsolatedBottle(named name: String) async throws -> Bottle {
-        let newBottleDir = BottleData.defaultBottleDir.appending(path: UUID().uuidString)
+        let newBottleDir = bottlesList.directory.appending(path: UUID().uuidString)
 
         try FileManager.default.createDirectory(
             atPath: newBottleDir.path(percentEncoded: false),
@@ -86,11 +87,7 @@ final class BottleVM: ObservableObject, @unchecked Sendable {
         )
         let bottle = Bottle(bottleUrl: newBottleDir)
         bottle.settings.name = name
-        return await MainActor.run {
-            self.bottlesList.paths.append(newBottleDir)
-            bottle.isAvailable = true
-            self.loadBottles()
-            return self.bottles.first(where: { $0.url == newBottleDir }) ?? bottle
-        }
+        bottles = bottlesList.loadBottles(reusing: bottles + [bottle])
+        return bottle
     }
 }

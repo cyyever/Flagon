@@ -66,7 +66,7 @@ public enum Locales: String, Codable, CaseIterable {
     }
 }
 
-public struct ProgramSettings: Codable {
+public struct ProgramSettings: Codable, Equatable {
     public var locale: Locales = .auto
     public var environment: [String: String] = [:]
 
@@ -81,9 +81,7 @@ public struct ProgramSettings: Codable {
 
     static func decode(from settingsURL: URL) throws -> Self {
         guard FileManager.default.fileExists(atPath: settingsURL.path(percentEncoded: false)) else {
-            let settings = Self()
-            try settings.encode(to: settingsURL)
-            return settings
+            return Self()
         }
 
         let data = try Data(contentsOf: settingsURL)
@@ -91,9 +89,13 @@ public struct ProgramSettings: Codable {
     }
 
     func encode(to settingsURL: URL) throws {
+        let directory = settingsURL.deletingLastPathComponent()
+        if !FileManager.default.fileExists(atPath: directory.path(percentEncoded: false)) {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        }
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .xml
         let data = try encoder.encode(self)
-        try data.write(to: settingsURL)
+        try writeSettingsPropertyList(data, to: settingsURL, as: Self.self)
     }
 }
