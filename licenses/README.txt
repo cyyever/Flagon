@@ -7,6 +7,10 @@ copyright/license comment blocks from upstream source headers to retain notices
 that are not repeated in a top-level license file. The collection includes some
 optional upstream code; file-specific terms remain authoritative.
 
+Steam's native Microsoft D3DCompiler DLLs are external binaries. Their separate
+provenance notice and pinned package/DLL hashes are retained under D3DCompiler/
+in the app. They are not represented as GPL source or covered by Flagon's license.
+
 Git component notices come directly from the checked-out sources. Downloaded
 dependency notices are byte-for-byte snapshots under third-party/, extracted from
 the SHA-256-pinned source archives identified by third-party/SOURCES.json. This

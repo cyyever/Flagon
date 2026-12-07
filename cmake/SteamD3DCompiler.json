@@ -1,0 +1,23 @@
+{
+  "component": "Microsoft D3DCompiler 47 supplied with Steam",
+  "packages": [
+    {
+      "architecture": "i386-windows",
+      "machine": 332,
+      "manifestURL": "https://media.steampowered.com/client/steam_client_win32",
+      "archiveURL": "https://media.steampowered.com/client/bins_cef_win32.zip.1c1d9dc1d899e7c8d1cff9cb0fcc11b89e412b98",
+      "archiveSHA256": "fee14790d59463f31693ef95e10327824f5bdd95baf0aa8fae3b81aea98e794f",
+      "member": "bin/cef/cef.win7/d3dcompiler_47.dll",
+      "dllSHA256": "42779f90f5e18340d5246fc0bf46c5fba349ef0b4cdb3e862fc3accfe2813026"
+    },
+    {
+      "architecture": "x86_64-windows",
+      "machine": 34404,
+      "manifestURL": "https://media.steampowered.com/client/steam_client_win64",
+      "archiveURL": "https://media.steampowered.com/client/bins_cef_win64.zip.c5d42279d6cd6d180eafa9297eddcf77badc871a",
+      "archiveSHA256": "2e6056fc7f8f23b7703b2e5dd4fd4cfdaf17942349afc58094e1c00f250ddcee",
+      "member": "bin/cef/cef.win64/d3dcompiler_47.dll",
+      "dllSHA256": "2c004025f4c0d097996bdf074695bec0d151f05c124f229508d0d08218f19da0"
+    }
+  ]
+}

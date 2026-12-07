@@ -1,0 +1,13 @@
+Microsoft D3DCompiler 47 supplied with Steam
+==========================================
+
+The runtime uses the original Microsoft d3dcompiler_47.dll files from Valve's
+Steam client packages. These are separately licensed proprietary binaries, not
+Wine implementations or Flagon GPL source. Flagon does not modify their bytes
+or grant additional rights to them.
+
+PROVENANCE.json records the official package URLs, SHA-256 digests, archive
+members and extracted DLL digests used by this build. The binaries are obtained
+at build time and are not stored in Flagon's source repository.
+
+This provenance notice is not a Microsoft or Valve redistribution license.

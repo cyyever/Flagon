@@ -288,6 +288,10 @@ def collect(destination: Path, *, use_cache: bool = True) -> None:
                 raise ValueError(f"Notice snapshot changed: {dependency['component']}/{name}")
             files[f"Licenses/{dependency['component']}/{name}"] = data
     files['Licenses/DownloadedSources.json'] = json_bytes(dependencies)
+    compiler = json.loads((ROOT / 'cmake/SteamD3DCompiler.json').read_text())
+    files['Licenses/D3DCompiler/PROVENANCE.json'] = json_bytes(compiler)
+    files['Licenses/D3DCompiler/NOTICE.txt'] = (
+        ROOT / 'licenses/D3DCompiler-NOTICE.txt').read_bytes()
     revision = git(ROOT, 'rev-parse', 'HEAD')
     ffmpeg_ref = re.search(r'ExternalProject_Add\(ep_ffmpeg\s.*?GIT_TAG "([^"]+)"',
                           (ROOT / 'cmake/Dependencies.cmake').read_text(), re.DOTALL).group(1)
@@ -300,6 +304,7 @@ def collect(destination: Path, *, use_cache: bool = True) -> None:
                                                              '--untracked-files=normal'))}],
                 'downloadedDependencies': [{key: value for key, value in item.items() if key != 'files'}
                                            for item in dependencies],
+                'externalBinaries': [compiler],
                 'buildDefinitions': f'{PROJECT_URL}/blob/{revision}/cmake/Dependencies.cmake'}
     files['SourceVersions.json'] = json_bytes(metadata)
     source_text = f'''Flagon source code for this build

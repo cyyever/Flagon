@@ -73,6 +73,14 @@ modules and Wine data live in `Contents/Resources/Wine`. Vulkan discovers the
 bundled ICD directly, so moving Flagon.app does not depend on the source checkout
 or a user-wide driver registration. Bottles remain outside the app.
 
+Packaging downloads hash-pinned Steam client archives and extracts only the
+original 32/64-bit `d3dcompiler_47.dll` files. Wine installs these during prefix
+initialization, following its existing native-file protection rules. The GUI
+does not manage compiler copies or DLL overrides. Package
+URLs and both archive/DLL hashes are recorded in
+[`cmake/SteamD3DCompiler.json`](cmake/SteamD3DCompiler.json); verified build caches
+allow subsequent packaging without downloading the archives again.
+
 See [`CLAUDE.md`](CLAUDE.md) for architecture details and troubleshooting.
 
 Correctness analysis uses the actual CMake, Ninja, Wine and Meson compilation
@@ -115,6 +123,7 @@ Flagon bundles a self-contained runtime with static third-party libraries (zero 
 
 | Component | Version | Purpose | License |
 | :--- | :--- | :--- | :--- |
+| **Microsoft D3DCompiler** | Steam's pinned 32/64-bit `d3dcompiler_47.dll` | Native HLSL compiler | Proprietary binary; [provenance notice](licenses/D3DCompiler-NOTICE.txt) |
 | **[FFmpeg](https://ffmpeg.org)** | `n9.1` | Allowlist-pruned static x86_64 audio/video demuxer & decoder (built without `--enable-gpl` / `--enable-nonfree`) for Wine `winedmo` and `runtime/media` | `LGPL-2.1-or-later` |
 | **[GnuTLS](https://www.gnutls.org)** | `3.8.14` | TLS 1.3 & X.509 stack statically linked into Wine (`secur32`/`crypt32`/`bcrypt`) and host `libcurl.a` (with macOS NativeCA) | `LGPL-2.1-or-later` |
 | **[GMP](https://gmplib.org)** | `6.3.0` | Multi-precision arithmetic library statically linked for Nettle / GnuTLS | `LGPL-3.0-or-later OR GPL-2.0-or-later` |

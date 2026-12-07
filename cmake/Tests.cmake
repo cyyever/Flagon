@@ -152,6 +152,10 @@ _flagon_add_test(native_wineserver_cache "proton;host"
     COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/native-wineserver-cache-test.py")
 _flagon_add_test(proton_configure_cache "proton;host"
     COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/proton-configure-cache-test.py")
+_flagon_add_test(steam_d3dcompiler "proton;host;bundle"
+    COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/steam-d3dcompiler-test.py")
+_flagon_add_test(steam_d3dcompiler_runtime "proton;installed"
+    COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/steam-d3dcompiler-runtime-test.py")
 _flagon_add_test(build_codegen_contract "proton;installed"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/build-codegen-contract-test.sh")
 _flagon_add_test(proton_ntdll_sync "proton;installed"

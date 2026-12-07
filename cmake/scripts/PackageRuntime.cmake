@@ -4,6 +4,9 @@ include("${CMAKE_CURRENT_LIST_DIR}/Common.cmake")
 file(LOCK "${BUILD_ROOT_DIR}/proton-build.lock" GUARD PROCESS TIMEOUT 600)
 
 set(_wine "${INSTALL_DIR}/Wine")
+set(_compiler "${INSTALL_DIR}/SteamD3DCompiler")
+flagon_run(COMMAND "${PYTHON3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/FetchSteamCompiler.py"
+    --downloads "${DOWNLOADS_DIR}" --output "${_compiler}")
 set(_kk "${INSTALL_DIR}/KosmicKrisp")
 file(MAKE_DIRECTORY "${_kk}")
 foreach(_file libvulkan_kosmickrisp.dylib kosmickrisp_icd.x86_64.json)
@@ -29,7 +32,7 @@ set(_contents "${_stage}/Contents")
 # Overlay targets run incremental sub-builds each time. Hash the resulting inputs
 # so unchanged builds do not recopy/re-sign hundreds of PE files or the GUI app.
 file(GLOB_RECURSE _inputs LIST_DIRECTORIES false RELATIVE "${INSTALL_DIR}"
-    "${_wine}/*" "${_kk}/*")
+    "${_wine}/*" "${_kk}/*" "${_compiler}/*")
 list(SORT _inputs)
 set(_signature "${BUILD_TYPE}\n")
 foreach(_rel IN LISTS _inputs)
@@ -44,6 +47,8 @@ foreach(_script PackageRuntime.cmake GenerateRuntimeManifest.cmake)
     file(SHA256 "${CMAKE_CURRENT_LIST_DIR}/${_script}" _hash)
     string(APPEND _signature "${_script}:${_hash}\n")
 endforeach()
+file(SHA256 "${REPO_ROOT}/cmake/SteamD3DCompiler.json" _hash)
+string(APPEND _signature "SteamD3DCompiler.json:${_hash}\n")
 foreach(_component proton-wine mullion dxvk mesa)
     execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${VENDOR_DIR}/${_component}" rev-parse HEAD
         OUTPUT_VARIABLE _revision OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
@@ -73,6 +78,20 @@ file(COPY ${_unix_modules} DESTINATION "${_contents}/Frameworks")
 file(COPY_FILE "${_kk}/libvulkan_kosmickrisp.dylib" "${_contents}/Frameworks/libvulkan_kosmickrisp.dylib")
 file(COPY "${_wine}/lib/wine/i386-windows" "${_wine}/lib/wine/x86_64-windows"
     "${_wine}/share" DESTINATION "${_contents}/Resources/Wine")
+# Keep Microsoft's original bytes and PE signature. These are native DLLs:
+# never strip them or apply the Wine-builtin marker used by DXVK/Mullion.
+foreach(_arch i386-windows x86_64-windows)
+    file(COPY_FILE "${_compiler}/${_arch}/d3dcompiler_47.dll"
+        "${_contents}/Resources/Wine/${_arch}/d3dcompiler_47.dll")
+endforeach()
+file(COPY_FILE "${REPO_ROOT}/cmake/SteamD3DCompiler.json"
+    "${_contents}/Resources/SteamD3DCompiler.json")
+# wineboot detects runtime updates through wine.inf's timestamp. Include the
+# native package revision in its contents so a compiler change cannot be hidden
+# by the byte-identical-bundle fast path below; writing it refreshes that time.
+file(SHA256 "${REPO_ROOT}/cmake/SteamD3DCompiler.json" _compiler_revision)
+file(APPEND "${_contents}/Resources/Wine/share/wine/wine.inf"
+    "\n; Flagon Steam D3DCompiler 47 packages: ${_compiler_revision}\n")
 
 file(READ "${_kk}/kosmickrisp_icd.x86_64.json" _icd)
 string(JSON _icd SET "${_icd}" ICD library_path "\"../../../Frameworks/libvulkan_kosmickrisp.dylib\"")

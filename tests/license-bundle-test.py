@@ -32,6 +32,9 @@ class LicenseTests(unittest.TestCase):
         self.write('LICENSE', 'Exact project license\n')
         self.write('COPYING.NOTICE', 'Project notice\n')
         self.write('licenses/README.txt', 'Collection scope\n')
+        self.compiler = {'component': 'External binary', 'packages': [{'dllSHA256': 'pinned-digest'}]}
+        self.write('cmake/SteamD3DCompiler.json', json.dumps(self.compiler))
+        self.write('licenses/D3DCompiler-NOTICE.txt', 'External binary provenance notice\n')
         self.write('component/LICENSE', 'Exact upstream license\n')
         self.write('component/code.c', '/* Copyright 2026 Example\n * License terms kept intact.\n */\nint value;\n')
         self.write('cmake/Dependencies.cmake', 'set(_EXAMPLE_VER "1.0")\nset(_EXAMPLE_SHA "abc")\n'
@@ -80,6 +83,11 @@ class LicenseTests(unittest.TestCase):
         versions = json.loads((self.output / 'SourceVersions.json').read_text())
         self.assertEqual(versions['project']['revision'], self.call_git(self.root, 'rev-parse', 'HEAD'))
         self.assertEqual(versions['externalGitSources'][0]['ref'], 'test-tag')
+        self.assertEqual(versions['externalBinaries'], [self.compiler])
+        self.assertEqual(json.loads((self.output / 'Licenses/D3DCompiler/PROVENANCE.json').read_text()),
+                         self.compiler)
+        self.assertEqual((self.output / 'Licenses/D3DCompiler/NOTICE.txt').read_text(),
+                         'External binary provenance notice\n')
         times = {path: path.stat().st_mtime_ns for path in self.output.rglob('*') if path.is_file()}
         COLLECT.collect(self.output)
         self.assertTrue(all(path.stat().st_mtime_ns == time for path, time in times.items()))
