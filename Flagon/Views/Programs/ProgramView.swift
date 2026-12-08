@@ -22,7 +22,7 @@ struct ProgramView: View {
     @ObservedObject var program: Program
     @ObservedObject var bottle: Bottle
     @Environment(\.colorScheme) private var colorScheme
-    @State private var cachedIconImage: Image?
+    @PropertyState private var cachedIconImage: Image?
     @AppStorage("configSectionExapnded") private var configSectionExpanded: Bool = true
     @AppStorage("envArgsSectionExpanded") private var envArgsSectionExpanded: Bool = true
 

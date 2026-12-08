@@ -43,10 +43,10 @@ struct WinePourOverlay: View {
     /// Optional shared start timestamp so paired background + foreground layers stay phase-locked.
     var syncedStartDate: Date?
 
-    @State private var localStartDate: Date = .now
-    @State private var fromProgress: Double = 0
-    @State private var toProgress: Double = 0
-    @State private var progressChangedAt: Date = .now
+    @PropertyState private var localStartDate: Date = .now
+    @PropertyState private var fromProgress: Double = 0
+    @PropertyState private var toProgress: Double = 0
+    @PropertyState private var progressChangedAt: Date = .now
 
     private var effectiveStartDate: Date {
         syncedStartDate ?? localStartDate

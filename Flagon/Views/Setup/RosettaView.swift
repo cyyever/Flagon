@@ -20,8 +20,8 @@ import SwiftUI
 
 struct RosettaView: View {
     @Environment(\.colorScheme) private var colorScheme
-    @State private var installing: Bool = true
-    @State private var successful: Bool = true
+    @PropertyState private var installing: Bool = true
+    @PropertyState private var successful: Bool = true
     @Binding var showSetup: Bool
 
     var body: some View {

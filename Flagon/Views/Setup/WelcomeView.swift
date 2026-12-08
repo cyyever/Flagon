@@ -20,7 +20,7 @@ import SwiftUI
 
 struct WelcomeView: View {
     @Environment(\.colorScheme) private var colorScheme
-    @State private var rosettaInstalled: Bool = Rosetta2.isRosettaInstalled
+    @PropertyState private var rosettaInstalled: Bool = Rosetta2.isRosettaInstalled
     @Binding var showRosetta: Bool
     @Binding var showSetup: Bool
 

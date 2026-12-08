@@ -26,13 +26,13 @@ struct PinView: View {
     @Binding var path: NavigationPath
     @Environment(\.colorScheme) private var colorScheme
 
-    @State private var image: Image?
-    @State private var showRenameSheet = false
-    @State private var name: String = ""
-    @State private var pulse = false
-    @State private var launchStartDate: Date = .now
-    @State private var isHovered = false
-    @State private var isDropTargeted = false
+    @PropertyState private var image: Image?
+    @PropertyState private var showRenameSheet = false
+    @PropertyState private var name: String = ""
+    @PropertyState private var pulse = false
+    @PropertyState private var launchStartDate: Date = .now
+    @PropertyState private var isHovered = false
+    @PropertyState private var isDropTargeted = false
 
     init(bottle: Bottle, programURL: URL, pin: PinnedProgram, path: Binding<NavigationPath>) {
         self.bottle = bottle

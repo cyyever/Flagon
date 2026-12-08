@@ -105,17 +105,13 @@ else()
 endif()
 message(STATUS "macOS SDK (CLT): ${FLAGON_MACOS_SDK}")
 
-# SwiftUI on macOS 27.2 SDK requires libSwiftUIMacros.dylib which Apple currently omits
-# from Command Line Tools. Prefer CLT's MacOSX26.sdk for Swift when libSwiftUIMacros is
-# absent from CLT so building Flagon.app stays 100% Xcode-free.
+# Use the same SDK and deployment target for Swift and the native runtime.
+# Discover optional SwiftUI macro support only from Command Line Tools.
 set(FLAGON_SWIFT_SDK "${FLAGON_MACOS_SDK}")
 set(FLAGON_SWIFT_DEPLOYMENT_TARGET "${FLAGON_MACOS_DEPLOYMENT_TARGET}")
 set(FLAGON_SWIFT_PLUGIN_FLAGS "")
 if(EXISTS "/Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/libSwiftUIMacros.dylib")
     set(FLAGON_SWIFT_PLUGIN_FLAGS "-plugin-path" "/Library/Developer/CommandLineTools/usr/lib/swift/host/plugins")
-elseif(IS_DIRECTORY "/Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk/usr/include")
-    get_filename_component(FLAGON_SWIFT_SDK "/Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk" REALPATH)
-    set(FLAGON_SWIFT_DEPLOYMENT_TARGET "26.0")
 endif()
 message(STATUS "Swift SDK (CLT): ${FLAGON_SWIFT_SDK} (target macOS ${FLAGON_SWIFT_DEPLOYMENT_TARGET})")
 

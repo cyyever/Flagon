@@ -42,8 +42,8 @@ struct EnvironmentArgView: View {
     @Binding var isExpanded: Bool
 
     @FocusState var focus: Focusable?
-    @State private var environmentKeys: [Key] = []
-    @State private var movedToIllegalKey = false
+    @PropertyState private var environmentKeys: [Key] = []
+    @PropertyState private var movedToIllegalKey = false
 
     var body: some View {
         Section(isExpanded: $isExpanded) {
@@ -135,8 +135,8 @@ struct EnvironmentArgView: View {
 struct KeyItem: View {
     @FocusState var focus: Focusable?
     @Binding var environmentKeys: [Key]
-    @State var key: Key  // swiftlint:disable:this private_swiftui_state
-    @State private var hovered: Bool = false
+    @PropertyState var key: Key
+    @PropertyState private var hovered: Bool = false
 
     var body: some View {
         HStack {

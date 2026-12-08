@@ -25,10 +25,10 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Binding var showSetup: Bool
 
-    @State private var path = NavigationPath()
-    @State private var pendingInstall: PendingBottleInstall?
-    @State private var installError: String?
-    @State private var addCardHovered: Bool = false
+    @PropertyState private var path = NavigationPath()
+    @PropertyState private var pendingInstall: PendingBottleInstall?
+    @PropertyState private var installError: String?
+    @PropertyState private var addCardHovered: Bool = false
 
     private struct PendingBottleInstall: Equatable {
         let title: String
@@ -298,7 +298,7 @@ private extension ContentView {
 
 private struct PendingInstallCard: View {
     @Environment(\.colorScheme) private var colorScheme
-    @State private var pulse = false
+    @PropertyState private var pulse = false
 
     let title: String
     let symbol: String

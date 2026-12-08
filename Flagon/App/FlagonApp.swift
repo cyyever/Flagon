@@ -20,7 +20,7 @@ import SwiftUI
 
 @main
 struct FlagonApp: App {
-    @State private var showSetup: Bool = false
+    @PropertyState private var showSetup: Bool = false
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @Environment(\.openURL) var openURL
 

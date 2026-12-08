@@ -15,7 +15,7 @@ A clean, native macOS app for running Windows games and PC storefronts on Apple 
 ## Requirements
 
 - Apple Silicon (M-series)
-- macOS 26.0+ / 27.0+ (built with Command Line Tools)
+- macOS 27.0+
 - Rosetta 2 (`softwareupdate --install-rosetta`)
 
 ## Install
@@ -31,6 +31,11 @@ xattr -dr com.apple.quarantine /Applications/Flagon.app
 ## Build from Source
 
 Flagon uses CMake + Ninja and Apple Command Line Tools, without Xcode.app. Build tools include Homebrew `cmake`, `ninja`, `mingw-w64`, `meson`, `pkg-config`, `autoconf`, `automake`, and Python 3. LLVM 23 is built from the pinned source in `vendor/llvm-project`; `mingw-w64` supplies the Windows headers and import libraries.
+
+The GUI and native runtime use the same macOS SDK from Command Line Tools and
+target macOS 27. SwiftUI state uses the existing `SwiftUI.State` property wrapper
+through a type alias, avoiding the SDK's same-name macro and its plugin missing
+from Command Line Tools.
 
 ```bash
 git clone https://github.com/cyyever/Flagon.git

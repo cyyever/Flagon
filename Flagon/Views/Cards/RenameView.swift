@@ -22,13 +22,13 @@ struct RenameView: View {
     let title: Text
     var renameAction: (String) -> Void
 
-    @State private var name: String = ""
+    @PropertyState private var name: String = ""
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
 
     init(_ title: LocalizedStringKey, name: String, renameAction: @escaping (String) -> Void) {
         self.title = Text(title)
-        self._name = State(initialValue: name)
+        self._name = PropertyState(initialValue: name)
         self.renameAction = renameAction
     }
 

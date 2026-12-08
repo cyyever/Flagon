@@ -20,8 +20,8 @@ import OSLog
 import SwiftUI
 
 struct SetupView: View {
-    @State private var showRosetta: Bool = false
-    @State private var wineInstalled = WineRuntime.isAvailable
+    @PropertyState private var showRosetta: Bool = false
+    @PropertyState private var wineInstalled = WineRuntime.isAvailable
     @Binding var showSetup: Bool
 
     var body: some View {
