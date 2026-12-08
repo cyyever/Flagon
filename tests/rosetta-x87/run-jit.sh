@@ -4,6 +4,7 @@
 # Usage: bash tests/rosetta-x87/run-jit.sh [SSFIV.exe] [bottle]
 set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$PROJECT_DIR/tests/lib/sanitizers.sh"
 source "$PROJECT_DIR/tests/lib/common.sh"
 source "$PROJECT_DIR/tests/lib/bottles.sh"
 src="$PROJECT_DIR/tests/rosetta-x87"
@@ -20,7 +21,6 @@ if [ "$#" -gt 0 ]; then
     extra=(-DHAVE_ORIGINAL_FILTER -I"$out")
     shift
 fi
-select_bottles "$@"
 
 # Host ASan + UBSan tests for C++26 decoder and block translator (called from C)
 "$host_cxx" -isysroot "$SDKROOT" -std=c++26 -O1 -g -Wall -Wextra -Werror -fno-exceptions -fno-rtti \
@@ -37,6 +37,8 @@ select_bottles "$@"
     -fno-sanitize-recover=all -I"$jit" "$src/block-test.c" \
     "$out/block-host.o" -o "$out/block-host-test"
 "$out/block-host-test"
+
+select_bottles "$@"
 
 # Standalone C++26 i386 static library linked into pure C Wine tests
 cmake --preset test -S "$PROJECT_DIR"

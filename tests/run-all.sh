@@ -13,10 +13,14 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$PROJECT_DIR/tests/lib/sanitizers.sh"
 source "$PROJECT_DIR/tests/lib/common.sh"
 WINE_PREFIX_BIN="$(dirname "$FLAGON_WINE")"
 WINE="$FLAGON_WINE"
 WS="${WINESERVER:-$FLAGON_WINESERVER}"
+PRODUCT_RUNTIME_CONTENTS="$FLAGON_RUNTIME_CONTENTS"
+PRODUCT_WINE="$FLAGON_WINE"
+PRODUCT_WINESERVER="$FLAGON_WINESERVER"
 
 PASS=0
 FAIL=0
@@ -27,7 +31,7 @@ TMPDIR_PE=""
 TMPDIR_SAN=""
 cleanup_all() {
     if [ -n "$TMPDIR_PE" ]; then
-        WINEPREFIX="$TMPDIR_PE/prefix" "$WS" -k >/dev/null 2>&1 || true
+        WINEPREFIX="$TMPDIR_PE/prefix" "$WS" -k2 >/dev/null 2>&1 || true
         WINEPREFIX="$TMPDIR_PE/prefix" "$WS" -w >/dev/null 2>&1 || true
         rm -rf "$TMPDIR_PE"
     fi
@@ -54,15 +58,20 @@ fi
 if [ -d "$PROJECT_DIR/vendor/proton-wine/build/include" ] && [ -x "$WINE" ]; then
     TMPDIR_SAN="$(mktemp -d /tmp/flagon-reg-san.XXXXXX)"
     SDK="$(xcrun --show-sdk-path)"
-    LSAN_FLAG=0
-    if [ -x "$PROJECT_DIR/vendor/llvm23/bin/clang" ]; then
-        SAN_CC="$PROJECT_DIR/vendor/llvm23/bin/clang"
-        LSAN_FLAG=1
-        echo "=== [SANITIZERS] Building arm64 wineserver with LLVM ASan + UBSan + LSan ==="
-    else
-        SAN_CC="$(xcrun --find clang)"
-        echo "=== [SANITIZERS] Building arm64 wineserver with Apple Clang ASan + UBSan ==="
-    fi
+    # The bundle loader prefers its adjacent Helpers/wineserver to WINESERVER.
+    # Use a private runtime so every child prefix actually gets the instrumented
+    # server, including tests which clone the runtime or derive paths themselves.
+    cp -cR "${PRODUCT_RUNTIME_CONTENTS%/Contents}" "$TMPDIR_SAN/Game.app"
+    export FLAGON_RUNTIME_CONTENTS="$TMPDIR_SAN/Game.app/Contents"
+    export FLAGON_WINE="$FLAGON_RUNTIME_CONTENTS/MacOS/wine"
+    export FLAGON_WINESERVER="$FLAGON_RUNTIME_CONTENTS/Helpers/wineserver"
+    FLAGON_WINE_PE="$FLAGON_RUNTIME_CONTENTS/Resources/Wine"
+    FLAGON_WINE_NATIVE="$FLAGON_RUNTIME_CONTENTS/Frameworks"
+    WINE="$FLAGON_WINE"
+    WINE_PREFIX_BIN="$(dirname "$WINE")"
+    SAN_CC="$PROJECT_DIR/vendor/llvm23/bin/clang"
+    [ -x "$SAN_CC" ] || { echo "ERROR: vendor LLVM23 is required for ASan + UBSan + LSan" >&2; exit 1; }
+    echo "=== [SANITIZERS] Building arm64 wineserver with LLVM ASan + UBSan + LSan ==="
     mkdir -p "$TMPDIR_SAN/ws-obj"
     for f in "$PROJECT_DIR"/vendor/proton-wine/server/*.c; do
         base="$(basename "$f" .c)"
@@ -80,13 +89,23 @@ if [ -d "$PROJECT_DIR/vendor/proton-wine/build/include" ] && [ -x "$WINE" ]; the
         -o "$TMPDIR_SAN/wineserver-asan" "$TMPDIR_SAN/ws-obj"/*.o
     cat > "$TMPDIR_SAN/wineserver" <<EOF
 #!/bin/sh
-export ASAN_OPTIONS="detect_leaks=${LSAN_FLAG}:detect_stack_use_after_return=1:strict_string_checks=1:check_initialization_order=1:strict_init_order=1:halt_on_error=1:exitcode=77:log_path=${TMPDIR_SAN}/wineserver-asan.log"
-export UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1:log_path=${TMPDIR_SAN}/wineserver-ubsan.log"
-exec "${TMPDIR_SAN}/wineserver-asan" "\$@"
+export ASAN_OPTIONS="\${ASAN_OPTIONS:+\$ASAN_OPTIONS:}detect_leaks=1:leak_check_at_exit=1:detect_stack_use_after_return=1:strict_string_checks=1:check_initialization_order=1:strict_init_order=1:halt_on_error=1:exitcode=77:verbosity=1:log_path=${TMPDIR_SAN}/wineserver-sanitizer.log"
+export LSAN_OPTIONS="\${LSAN_OPTIONS:+\$LSAN_OPTIONS:}detect_leaks=1:leak_check_at_exit=1:exitcode=77:verbosity=1:log_path=${TMPDIR_SAN}/wineserver-sanitizer.log"
+export UBSAN_OPTIONS="\${UBSAN_OPTIONS:+\$UBSAN_OPTIONS:}detect_leaks=1:leak_check_at_exit=1:print_stacktrace=1:halt_on_error=1:exitcode=77:verbosity=1:log_path=${TMPDIR_SAN}/wineserver-sanitizer.log"
+exec /usr/bin/arch -arm64 /usr/bin/python3 "${PROJECT_DIR}/tests/lib/wineserver-sanitizer.py" "${TMPDIR_SAN}/wineserver-asan" "${TMPDIR_SAN}" "\$@"
 EOF
     chmod +x "$TMPDIR_SAN/wineserver"
-    WS="$TMPDIR_SAN/wineserver"
+    cp "$TMPDIR_SAN/wineserver" "$FLAGON_WINESERVER"
+    /usr/bin/codesign --force --sign - "$FLAGON_WINESERVER"
+    /usr/bin/codesign --force --sign - "$TMPDIR_SAN/Game.app"
+    WS="$FLAGON_WINESERVER"
     export WINESERVER="$WS"
+    # Exercise automatic server discovery without pre-starting a server. This
+    # also guarantees exit-check evidence even if later optional tests skip.
+    WINEPREFIX="$TMPDIR_SAN/preflight-prefix" WINEDEBUG=-all \
+        "$WINE" cmd /c exit 0 >"$TMPDIR_SAN/preflight.log" 2>&1
+    WINEPREFIX="$TMPDIR_SAN/preflight-prefix" "$WS" -k2 || true
+    WINEPREFIX="$TMPDIR_SAN/preflight-prefix" "$WS" -w
 fi
 
 # Always enable Metal API + GPU Shader Validation across all GPU tests.
@@ -142,14 +161,18 @@ else
 fi
 
 if [ -x "$WINE" ]; then
-    run_case "build-codegen-contract"        bash "$PROJECT_DIR/tests/build-codegen-contract-test.sh"
+    # Inspect the shipped Mach-O contract, not the test-only shell launcher.
+    run_case "build-codegen-contract" env FLAGON_RUNTIME_CONTENTS="$PRODUCT_RUNTIME_CONTENTS" \
+        FLAGON_WINE="$PRODUCT_WINE" FLAGON_WINESERVER="$PRODUCT_WINESERVER" \
+        bash "$PROJECT_DIR/tests/build-codegen-contract-test.sh"
     run_case "loadorder-builtins"            bash "$PROJECT_DIR/tests/loadorder/run.sh"
     run_case "wmvcore-media"                 python3 "$PROJECT_DIR/tests/wmvcore-media-test.py"
     run_case "steam-d3dcompiler-runtime"     python3 "$PROJECT_DIR/tests/steam-d3dcompiler-runtime-test.py"
     run_case "dsound-enumeration"            python3 "$PROJECT_DIR/tests/dsound-enumeration-test.py"
     run_case "audio-coreaudio-vol-route-ev"  bash "$PROJECT_DIR/tests/audio/coreaudio-volume-and-routing-test.sh"
     run_case "audio-coreaudio-acoustic-tap"  bash "$PROJECT_DIR/tests/audio/coreaudio-acoustic-tap-test.sh"
-    run_case "audio-name-growth"             bash "$PROJECT_DIR/tests/audio/audio-name-growth-test.sh"
+    echo "SKIP: audio-name-growth needs an explicitly selected bottle with an offline audio device; run it separately"
+    SKIP=$((SKIP + 1))
     if [ -f "$PROJECT_DIR/cmake/scripts/BuildMullion.cmake" ]; then
         run_case "d3d12-builtins"            bash "$PROJECT_DIR/tests/d3d12/run.sh"
     fi
@@ -197,7 +220,8 @@ if [ -x "$WINE" ]; then
             # 2) Server-side baseline (WINEMSYNC=0) in its own prefix
             WINEPREFIX="$srv_prefix" WINEMSYNC=0 WINEDEBUG=-all \
                 perl -e 'alarm 45; exec @ARGV' "$WINE" "$exe"
-            WINEPREFIX="$srv_prefix" "$WS" -k >/dev/null 2>&1 || true
+            WINEPREFIX="$srv_prefix" "$WS" -k2 >/dev/null 2>&1 || true
+            WINEPREFIX="$srv_prefix" "$WS" -w >/dev/null 2>&1 || true
             # 3) wineserver Mach port send-right leak check across 20 churn runs
             WINEPREFIX="$port_prefix" WINEMSYNC=1 WINEDEBUG=-all "$WS" -p=30
             WINEPREFIX="$port_prefix" WINEMSYNC=1 WINEDEBUG=-all "$WINE" "$exe" --port-churn >/dev/null
@@ -216,7 +240,8 @@ if [ -x "$WINE" ]; then
                     WINEPREFIX="$port_prefix" WINEMSYNC=1 WINEDEBUG=-all "$WINE" "$exe" --port-churn >/dev/null
                 done
                 ports_after=$(top -l 1 -stats pid,ports -pid "$ws_pid" 2>/dev/null | awk -v pid="$ws_pid" '$1==pid{gsub(/[^0-9]/,"",$2); print $2}')
-                WINEPREFIX="$port_prefix" "$WS" -k >/dev/null 2>&1 || true
+                WINEPREFIX="$port_prefix" "$WS" -k2 >/dev/null 2>&1 || true
+                WINEPREFIX="$port_prefix" "$WS" -w >/dev/null 2>&1 || true
                 if [ -n "$ports_before" ] && [ -n "$ports_after" ]; then
                     delta=$((ports_after - ports_before))
                     echo "wineserver Mach ports: before=$ports_before after_20_runs=$ports_after delta=$delta"
@@ -226,7 +251,8 @@ if [ -x "$WINE" ]; then
                     fi
                 fi
             else
-                WINEPREFIX="$port_prefix" "$WS" -k >/dev/null 2>&1 || true
+                WINEPREFIX="$port_prefix" "$WS" -k2 >/dev/null 2>&1 || true
+                WINEPREFIX="$port_prefix" "$WS" -w >/dev/null 2>&1 || true
             fi
         }
         run_case "msync-multi-wait-stress" run_msync_multi_wait_stress
@@ -342,7 +368,8 @@ if [ -x "$WINE" ]; then
             "$PE_CC64" "${PE_OPT_FLAGS[@]}" -o "$exe" "$PROJECT_DIR/tests/vulkan-dpi-swapchain-test.c"
             WINEPREFIX="$dpi_prefix" WINEDEBUG=-all "$WINE" reg add 'HKCU\Software\Wine\Mac Driver' /v RetinaMode /t REG_SZ /d y /f >/dev/null
             WINEPREFIX="$dpi_prefix" WINEDEBUG=-all "$WINE" reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d 192 /f >/dev/null
-            WINEPREFIX="$dpi_prefix" WINEDEBUG=-all "$WS" -k >/dev/null 2>&1 || true
+            WINEPREFIX="$dpi_prefix" WINEDEBUG=-all "$WS" -k2 >/dev/null 2>&1 || true
+            WINEPREFIX="$dpi_prefix" WINEDEBUG=-all "$WS" -w >/dev/null 2>&1 || true
             local rc=0
             # 1) DPI-unaware window: verify 0 VK_SUBOPTIMAL_KHR AND no fshack compute double-blit on macOS.
             WINEPREFIX="$dpi_prefix" WINEDEBUG=warn+vulkan \
@@ -369,7 +396,8 @@ if [ -x "$WINE" ]; then
                     rc=1
                 fi
             fi
-            WINEPREFIX="$dpi_prefix" "$WS" -k >/dev/null 2>&1 || true
+            WINEPREFIX="$dpi_prefix" "$WS" -k2 >/dev/null 2>&1 || true
+            WINEPREFIX="$dpi_prefix" "$WS" -w >/dev/null 2>&1 || true
             return "$rc"
         }
         run_case "vulkan-dpi-swapchain" run_vulkan_dpi_swapchain
@@ -412,30 +440,23 @@ fi
 if [ -n "$TMPDIR_SAN" ]; then
     # Stop the PE prefix's wineserver cleanly so LSan runs its exit-time leak check.
     if [ -n "$TMPDIR_PE" ]; then
-        WINEPREFIX="$TMPDIR_PE/prefix" "$WS" -k >/dev/null 2>&1 || true
+        WINEPREFIX="$TMPDIR_PE/prefix" "$WS" -k2 >/dev/null 2>&1 || true
         WINEPREFIX="$TMPDIR_PE/prefix" "$WS" -w >/dev/null 2>&1 || true
     fi
     audit_wineserver_sanitizers() {
         local san_fail=0
         local f
-        for f in "$TMPDIR_SAN"/wineserver-asan.log*; do
+        for f in "$TMPDIR_SAN"/wineserver-sanitizer.log*; do
             [ -f "$f" ] || continue
-            if grep -qE 'ERROR: (AddressSanitizer|LeakSanitizer)' "$f"; then
-                echo "FAIL: ASan/LSan reported errors in wineserver ($f):"
+            if grep -qE 'ERROR:|runtime error:|AddressSanitizer:DEADLYSIGNAL|CHECK failed|LeakSanitizer.*fatal error|detect_leaks is not supported' "$f"; then
+                echo "FAIL: ASan/UBSan/LSan reported errors in wineserver ($f):"
                 cat "$f"
                 san_fail=1
             fi
         done
-        for f in "$TMPDIR_SAN"/wineserver-ubsan.log*; do
-            [ -f "$f" ] || continue
-            if grep -q 'runtime error:' "$f"; then
-                echo "FAIL: UBSan runtime errors in wineserver ($f):"
-                cat "$f"
-                san_fail=1
-            fi
-        done
+        python3 "$PROJECT_DIR/tests/lib/wineserver-sanitizer.py" --audit "$TMPDIR_SAN" || san_fail=1
         if [ "$san_fail" -eq 0 ]; then
-            echo "PASS: wineserver ASan + UBSan + LSan logs clean across full test suite"
+            echo "PASS: wineserver ASan + UBSan + LSan logs clean"
         fi
         return "$san_fail"
     }
@@ -463,9 +484,14 @@ if [ -n "$TMPDIR_SAN" ]; then
         cat > "$tsan_dir/wineserver" <<EOF
 #!/bin/sh
 export TSAN_OPTIONS="halt_on_error=1:second_deadlock_stack=1:log_path=${tsan_dir}/wineserver-tsan.log"
-exec "${tsan_dir}/wineserver-tsan" "\$@"
+exec /usr/bin/arch -arm64 /usr/bin/python3 "${PROJECT_DIR}/tests/lib/wineserver-sanitizer.py" "${tsan_dir}/wineserver-tsan" "${tsan_dir}" "\$@"
 EOF
         chmod +x "$tsan_dir/wineserver"
+        # TSan is a separate runtime. Replace the clone's preferred helper for
+        # this stage, and restore the ASan launcher before leaving it.
+        cp "$tsan_dir/wineserver" "$FLAGON_WINESERVER" || return 1
+        /usr/bin/codesign --force --sign - "$FLAGON_WINESERVER" || return 1
+        /usr/bin/codesign --force --sign - "$TMPDIR_SAN/Game.app" || return 1
         local rc=0
         local tsan_pfx="$TMPDIR_PE/prefix"
         if [ -z "$TMPDIR_PE" ] || [ ! -d "$tsan_pfx" ]; then
@@ -493,9 +519,13 @@ EOF
                 rc=1
             fi
         done
+        python3 "$PROJECT_DIR/tests/lib/wineserver-sanitizer.py" --audit-tsan "$tsan_dir" || rc=1
         if [ "$rc" -eq 0 ]; then
             echo "PASS: wineserver TSan clean (0 data races across msync mixed-wait + multi-wait stress)"
         fi
+        cp "$TMPDIR_SAN/wineserver" "$FLAGON_WINESERVER" || return 1
+        /usr/bin/codesign --force --sign - "$FLAGON_WINESERVER" || return 1
+        /usr/bin/codesign --force --sign - "$TMPDIR_SAN/Game.app" || return 1
         return "$rc"
     }
     run_case "wineserver-tsan-msync" run_wineserver_tsan

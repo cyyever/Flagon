@@ -4,6 +4,7 @@
 #include <unistd.h>
 #include <stdatomic.h>
 #include <sched.h>
+#include <pthread.h>
 
 /* Test the real OnMainThread function. Only its Cocoa request dispatcher and
  * event-queue shell are substituted; the pipe/kqueue wakeup is real. This is
@@ -125,12 +126,28 @@ static void run(void)
             assert(result == 42);
         }
         puts("PASS: OnMainThread result publication, query pumping, and semaphore path");
-        exit(0);
     }
+}
+static atomic_bool finished;
+static void *worker(void *unused)
+{
+    run();
+    atomic_store_explicit(&finished, true, memory_order_release);
+    return NULL;
 }
 int main(void)
 {
     alarm(60);
-    [NSThread detachNewThreadWithBlock:^{ run(); }];
-    dispatch_main();
+    @autoreleasepool {
+        pthread_t thread;
+        int error = pthread_create(&thread, NULL, worker, NULL);
+        assert(error == 0);
+        // Service the real main queue, then let the worker drain its pool and
+        // thread-local Foundation state before the process's LSan exit check.
+        while (!atomic_load_explicit(&finished, memory_order_acquire))
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, true);
+        error = pthread_join(thread, NULL);
+        assert(error == 0);
+    }
+    return 0;
 }

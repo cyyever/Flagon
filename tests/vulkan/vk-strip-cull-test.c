@@ -223,6 +223,7 @@ int main(void) {
     vkGetPhysicalDeviceQueueFamilyProperties(phys, &qn, qf);
     qfam = UINT32_MAX;
     for (uint32_t i = 0; i < qn; i++) if (qf[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) { qfam = i; break; }
+    free(qf);
     if (qfam == UINT32_MAX) { printf("FAIL  no graphics queue\n"); return 1; }
 
     float prio = 1.0f;
@@ -876,6 +877,28 @@ int main(void) {
         }
     }
 
+    /* Tear down the fixture before the sanitizer exit check. Destroying a
+     * device does not release application-owned Vulkan child objects. */
+    VK(vkDeviceWaitIdle(dev));
+    vkDestroyCommandPool(dev, pool, NULL);
+    vkDestroyPipeline(dev, pipeA, NULL);
+    vkDestroyPipeline(dev, pipe, NULL);
+    vkDestroyPipelineLayout(dev, layout, NULL);
+    vkDestroyShaderModule(dev, stagesA[0].module, NULL);
+    vkDestroyShaderModule(dev, stages[0].module, NULL);
+    vkDestroyShaderModule(dev, stages[1].module, NULL);
+    vkUnmapMemory(dev, vmem);
+    vkDestroyBuffer(dev, vbuf, NULL);
+    vkFreeMemory(dev, vmem, NULL);
+    vkDestroyBuffer(dev, fanibuf, NULL);
+    vkFreeMemory(dev, fanmem, NULL);
+    vkDestroyBuffer(dev, ibuf, NULL);
+    vkFreeMemory(dev, imem2, NULL);
+    vkDestroyBuffer(dev, buf, NULL);
+    vkFreeMemory(dev, bmem, NULL);
+    free_rt(main_rt);
+    vkDestroyDevice(dev, NULL);
+    vkDestroyInstance(inst, NULL);
     printf("\n%d failed check(s)\n", failures);
     return failures;
 }

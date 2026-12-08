@@ -2,6 +2,7 @@
 """Run Wine's cookie parser and cache with allocation accounting and sanitizers."""
 
 import argparse
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -148,7 +149,13 @@ def main():
             '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
             '-I' + str(wine / 'include'), str(test), '-o', str(binary),
         ], check=True)
-        subprocess.run([str(binary)], check=True, timeout=15)
+        env = os.environ.copy()
+        # ASan reads common flags from all three variables, in this order.
+        for options in ("ASAN_OPTIONS", "LSAN_OPTIONS", "UBSAN_OPTIONS"):
+            env[options] = env.get(options, "") + ":detect_leaks=1:leak_check_at_exit=1:exitcode=77"
+            if options != "LSAN_OPTIONS":
+                env[options] += ":halt_on_error=1"
+        subprocess.run([str(binary)], env=env, check=True, timeout=15)
 
 
 if __name__ == '__main__':

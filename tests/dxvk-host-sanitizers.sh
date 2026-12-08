@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # tests/dxvk-host-sanitizers.sh — build and run host regression tests for DXVK's
-# src/util/ helpers under LLVM ASan+UBSan and TSan in C++26, required by
+# src/util/ helpers under LLVM ASan+UBSan+LSan and TSan in C++26, required by
 # the cyyever/dxvk fork.
 #
 # DXVK upstream has no unit tests and its CI never uses Clang or sanitizers, so
@@ -11,14 +11,12 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$PROJECT_DIR/tests/lib/sanitizers.sh"
 DXVK="$PROJECT_DIR/vendor/dxvk"
 [ -d "$DXVK/src/util" ] || { echo "SKIP: vendor/dxvk not present"; exit 0; }
 
-if [ -x "$PROJECT_DIR/vendor/llvm23/bin/clang++" ]; then
-    CXX="$PROJECT_DIR/vendor/llvm23/bin/clang++"
-else
-    CXX="$(xcrun --find clang++)"
-fi
+CXX="$PROJECT_DIR/vendor/llvm23/bin/clang++"
+[ -x "$CXX" ] || { echo "ERROR: vendor LLVM23 is required for ASan + UBSan + LSan" >&2; exit 1; }
 SDK="$(xcrun --show-sdk-path)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/flagon-dxvk-san.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
@@ -45,13 +43,13 @@ BASE=(-arch arm64 -isysroot "$SDK" -O1 -g -fno-omit-frame-pointer
 for std in c++26; do
     "$CXX" "${BASE[@]}" -std="$std" -fsanitize=address,undefined -fno-sanitize-recover=all \
         "$SRC" -o "$WORK/asan-$std"
-    UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" \
-        ASAN_OPTIONS="detect_stack_use_after_return=1:halt_on_error=1" "$WORK/asan-$std" >/dev/null
+    UBSAN_OPTIONS="${UBSAN_OPTIONS:+$UBSAN_OPTIONS:}print_stacktrace=1:halt_on_error=1" \
+        ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}detect_leaks=1:detect_stack_use_after_return=1:halt_on_error=1" "$WORK/asan-$std" >/dev/null
 
     "$CXX" "${BASE[@]}" -std="$std" -fsanitize=thread "$SRC" -o "$WORK/tsan-$std"
     TSAN_OPTIONS="halt_on_error=1" "$WORK/tsan-$std" >/dev/null
 
-    echo "PASS: dxvk/util_regression ($std: ASan+UBSan + TSan)"
+    echo "PASS: dxvk/util_regression ($std: ASan+UBSan+LSan + TSan)"
 done
 
 # Exercise the pinned subproject's own VLE cases, including the full-width
@@ -61,6 +59,6 @@ VLE="$DXVK/subprojects/dxbc-spirv"
     -fsanitize=address,undefined -fno-sanitize-recover=all \
     "$PROJECT_DIR/tests/dxvk/vle_regression.cpp" "$VLE/tests/util/test_util_vle.cpp" \
     -o "$WORK/vle"
-UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" \
-    ASAN_OPTIONS="halt_on_error=1" "$WORK/vle"
-echo "PASS: dxbc-spirv/VLE (ASan+UBSan)"
+UBSAN_OPTIONS="${UBSAN_OPTIONS:+$UBSAN_OPTIONS:}print_stacktrace=1:halt_on_error=1" \
+    ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}detect_leaks=1:halt_on_error=1" "$WORK/vle"
+echo "PASS: dxbc-spirv/VLE (ASan+UBSan+LSan)"

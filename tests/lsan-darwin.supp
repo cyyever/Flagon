@@ -1,0 +1,10 @@
+# macOS 27.2.1 (26B131) arm64 system caches, reproduced without project code:
+# NSFileManager contentsOfDirectoryAtPath leaves three 64-byte CarbonCore nodes.
+# 1000 empty dispatch_async blocks, followed by dispatch_sync and queue release,
+# leave 1000 cached 64-byte libdispatch continuation nodes. dispatch_apply also
+# leaves these nodes. Suppress only their allocator frames, not dispatch_async,
+# framework/library names, project callbacks, or allocations inside a block.
+# A caller-supplied LSAN_OPTIONS suppressions= file takes precedence over this
+# default list; leak detection and the exit check remain enabled.
+leak:_SCUniverseAllocateAndInitSegment
+leak:_dispatch_continuation_alloc_from_heap

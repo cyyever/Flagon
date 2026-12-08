@@ -5,6 +5,7 @@
 # not the surrounding GPU feature selection or command submission.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$ROOT/tests/lib/sanitizers.sh"
 DXVK="$ROOT/vendor/dxvk"
 [ "$#" -eq 0 ] || { echo "Usage: $0" >&2; exit 2; }
 export SDKROOT="${SDKROOT:-$(xcrun --show-sdk-path 2>/dev/null || echo /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk)}"
@@ -48,8 +49,8 @@ build() {
         "$ROOT/tests/dxvk/bug_repro.cpp" "$DXVK/src/util/thread.cpp" \
         "$DXVK/src/util/sync/sync_scoped.cpp" -o "$output"
 }
-export ASAN_OPTIONS=halt_on_error=1:detect_stack_use_after_return=1
-export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
+export ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}detect_leaks=1:halt_on_error=1:detect_stack_use_after_return=1"
+export UBSAN_OPTIONS="${UBSAN_OPTIONS:+$UBSAN_OPTIONS:}halt_on_error=1:print_stacktrace=1"
 export TSAN_OPTIONS=halt_on_error=1
 extract_expressions
 build address,undefined "$WORK/fixed"

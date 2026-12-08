@@ -21,6 +21,7 @@
 set -uo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$PROJECT_DIR/tests/lib/sanitizers.sh"
 VKH="$PROJECT_DIR/vendor/x86-deps/include"
 VKL="$PROJECT_DIR/vendor/x86-deps/lib"
 SDK="$(xcrun --show-sdk-path)"
@@ -54,13 +55,9 @@ needs_build=0
 for hdr in "$PROJECT_DIR"/tests/vulkan/quad*.h; do
     [ -e "$hdr" ] && [ "$hdr" -nt "$EXE" ] && needs_build=1
 done
-if [ -x "$PROJECT_DIR/vendor/llvm23/bin/clang" ]; then
-    CC="$PROJECT_DIR/vendor/llvm23/bin/clang"
-    SAN_FLAGS=(-g -fno-omit-frame-pointer -fsanitize=address,undefined,nullability,local-bounds,float-divide-by-zero)
-else
-    CC=clang
-    SAN_FLAGS=(-g -fno-omit-frame-pointer -fsanitize=address,undefined)
-fi
+CC="$PROJECT_DIR/vendor/llvm23/bin/clang"
+[ -x "$CC" ] || { echo "ERROR: vendor LLVM23 is required for ASan + UBSan + LSan" >&2; exit 1; }
+SAN_FLAGS=(-g -fno-omit-frame-pointer -fsanitize=address,undefined,nullability,local-bounds,float-divide-by-zero)
 
 if [ "$needs_build" = 1 ]; then
     "$CC" -arch x86_64 -isysroot "$SDK" -std=gnu23 -O1 "${SAN_FLAGS[@]}" -I"$VKH" -I"$PROJECT_DIR/tests/vulkan" -o "$EXE" "$SRC" \
@@ -76,8 +73,8 @@ fi
 # Note: MTL_SHADER_VALIDATION=1 (Metal GPU Validation) is omitted here because
 # Apple's MetalTools MTL4GPUDebugCommandBuffer crashes with SEGV inside
 # HeapUsageTable::updateHeapUsage on KosmicKrisp's Metal 4 backend.
-ASAN_OPTIONS="detect_leaks=0:detect_stack_use_after_return=1:strict_string_checks=1:check_initialization_order=1:strict_init_order=1:halt_on_error=1" \
-UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" \
+ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}detect_leaks=1:detect_stack_use_after_return=1:strict_string_checks=1:check_initialization_order=1:strict_init_order=1:halt_on_error=1" \
+UBSAN_OPTIONS="${UBSAN_OPTIONS:+$UBSAN_OPTIONS:}print_stacktrace=1:halt_on_error=1" \
 METAL_DEVICE_WRAPPER_TYPE=1 \
 MTL_DEBUG_LAYER=1 \
 env ${VVL_ENV[@]+"${VVL_ENV[@]}"} VK_DRIVER_FILES="$ICD" arch -x86_64 "$EXE"

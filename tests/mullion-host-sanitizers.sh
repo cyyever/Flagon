@@ -6,25 +6,20 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$PROJECT_DIR/tests/lib/sanitizers.sh"
 MULLION="$PROJECT_DIR/vendor/mullion"
 [ -d "$MULLION/tests/host" ] || { echo "SKIP: vendor/mullion not present"; exit 0; }
 
-if [ -x "$PROJECT_DIR/vendor/llvm23/bin/clang++" ]; then
-    CXX="$PROJECT_DIR/vendor/llvm23/bin/clang++"
-    CC="$PROJECT_DIR/vendor/llvm23/bin/clang"
-    HAS_LLVM=1
-else
-    CXX="$(xcrun --find clang++)"
-    CC="$(xcrun --find clang)"
-    HAS_LLVM=0
-fi
+CXX="$PROJECT_DIR/vendor/llvm23/bin/clang++"
+CC="$PROJECT_DIR/vendor/llvm23/bin/clang"
+[ -x "$CC" ] && [ -x "$CXX" ] || { echo "ERROR: vendor LLVM23 is required for ASan + UBSan + LSan" >&2; exit 1; }
 
 SDK="$(xcrun --show-sdk-path)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/flagon-mullion-san.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
-ASAN_OPTS="detect_leaks=${HAS_LLVM}:detect_stack_use_after_return=1:strict_string_checks=1:check_initialization_order=1:strict_init_order=1:halt_on_error=1:exitcode=77"
-UBSAN_OPTS="print_stacktrace=1:halt_on_error=1"
+ASAN_OPTS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}detect_leaks=1:detect_stack_use_after_return=1:strict_string_checks=1:check_initialization_order=1:strict_init_order=1:halt_on_error=1:exitcode=77"
+UBSAN_OPTS="${UBSAN_OPTIONS:+$UBSAN_OPTIONS:}print_stacktrace=1:halt_on_error=1"
 TSAN_OPTS="halt_on_error=1:second_deadlock_stack=1"
 
 CXX_BASE=(
@@ -49,8 +44,8 @@ run_cpp_test() {
     "$CXX" "${CXX_BASE[@]}" -fsanitize=thread "${srcs[@]}" -o "$WORK/${name}-tsan"
     TSAN_OPTIONS="$TSAN_OPTS" "$WORK/${name}-tsan" >/dev/null
 
-    # 3. TySan (Homebrew LLVM)
-    if [ "$HAS_LLVM" = "1" ] && [ "$run_tysan" = "1" ]; then
+    # 3. TySan (vendor LLVM23)
+    if [ "$run_tysan" = "1" ]; then
         "$CXX" "${CXX_BASE[@]}" -fsanitize=type "${srcs[@]}" -o "$WORK/${name}-tysan"
         TYSAN_OPTIONS="halt_on_error=1" "$WORK/${name}-tysan" >/dev/null
         echo "PASS: mullion/${name} (ASan+UBSan+LSan + TSan + TySan)"
@@ -78,7 +73,7 @@ run_cpp_test "sha1"                1 ",float-divide-by-zero" "$MULLION/tests/hos
     -fsanitize=address,undefined,nullability,local-bounds,float-divide-by-zero -fno-sanitize-recover=all \
     "$MULLION/tests/host/shader_store.c" "$MULLION/src/winemetal/unix/cache.c" \
     -framework Foundation -framework Metal -lsqlite3 -o "$WORK/shader_store-asan"
-ASAN_OPTIONS="detect_leaks=0:detect_stack_use_after_return=1:strict_string_checks=1:halt_on_error=1:exitcode=77" \
+ASAN_OPTIONS="$ASAN_OPTS" \
     UBSAN_OPTIONS="$UBSAN_OPTS" "$WORK/shader_store-asan" >/dev/null
 
 "$CC" -arch arm64 -isysroot "$SDK" -O1 -g -fno-omit-frame-pointer -ObjC -w \
@@ -87,4 +82,4 @@ ASAN_OPTIONS="detect_leaks=0:detect_stack_use_after_return=1:strict_string_check
     "$MULLION/tests/host/shader_store.c" "$MULLION/src/winemetal/unix/cache.c" \
     -framework Foundation -framework Metal -lsqlite3 -o "$WORK/shader_store-tsan"
 TSAN_OPTIONS="$TSAN_OPTS" "$WORK/shader_store-tsan" >/dev/null
-echo "PASS: mullion/shader_store (ObjC+SQLite+Metal: ASan+UBSan+nullability + TSan)"
+echo "PASS: mullion/shader_store (ObjC+SQLite+Metal: ASan+UBSan+LSan+nullability + TSan)"

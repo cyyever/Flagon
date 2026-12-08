@@ -2,6 +2,7 @@
 """Exercise Wine's actual TIFF scanline writer with allocation accounting and sanitizers."""
 
 import argparse
+import os
 import hashlib
 from pathlib import Path
 import subprocess
@@ -123,7 +124,8 @@ int main(void)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--cc', default='/usr/bin/clang')
+    parser.add_argument('--cc', default=str(Path(__file__).resolve().parents[1]
+                                          / 'vendor/llvm23/bin/clang'))
     parser.add_argument('--source', type=Path, default=Path(__file__).resolve().parents[1]
                         / 'vendor/proton-wine/dlls/windowscodecs/libtiff.c')
     args = parser.parse_args()
@@ -139,7 +141,13 @@ def main():
         executable = work / 'probe'
         subprocess.run([args.cc, '-std=c11', '-O1', '-g', '-fsanitize=address,undefined',
                         '-fno-omit-frame-pointer', str(source), '-o', str(executable)], check=True)
-        subprocess.run([str(executable)], check=True)
+        env = os.environ.copy()
+        # ASan reads common flags from all three variables, in this order.
+        for options in ("ASAN_OPTIONS", "LSAN_OPTIONS", "UBSAN_OPTIONS"):
+            env[options] = env.get(options, "") + ":detect_leaks=1:leak_check_at_exit=1:exitcode=77"
+            if options != "LSAN_OPTIONS":
+                env[options] += ":halt_on_error=1"
+        subprocess.run([str(executable)], env=env, check=True)
 
 
 if __name__ == '__main__':

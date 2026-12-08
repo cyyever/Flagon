@@ -6,16 +6,12 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$PROJECT_DIR/tests/lib/sanitizers.sh"
 WINE_INC="$PROJECT_DIR/vendor/proton-wine/include"
 [ -f "$WINE_INC/wine/shm_rpc_abi.h" ] || { echo "SKIP: vendor/proton-wine shm_rpc_abi.h not present"; exit 0; }
 
-if [ -x "$PROJECT_DIR/vendor/llvm23/bin/clang" ]; then
-    CC="$PROJECT_DIR/vendor/llvm23/bin/clang"
-    HAS_LLVM=1
-else
-    CC="$(xcrun --find clang)"
-    HAS_LLVM=0
-fi
+CC="$PROJECT_DIR/vendor/llvm23/bin/clang"
+[ -x "$CC" ] || { echo "ERROR: vendor LLVM23 is required for ASan + UBSan + LSan" >&2; exit 1; }
 
 SDK="$(xcrun --show-sdk-path)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/flagon-shm-rpc-abi.XXXXXX")"
@@ -27,12 +23,12 @@ for arch in arm64 x86_64; do
         -I"$WINE_INC" -c "$PROJECT_DIR/tests/shm-rpc-abi-test.c" -o "$WORK/abi_${arch}.o"
 done
 
-# 2. Strict ASan + UBSan (+ LSan on Homebrew LLVM)
+# 2. Strict ASan + UBSan + LSan
 "$CC" -std=gnu23 -O1 -g -fno-omit-frame-pointer -Wall -Wextra -Werror -arch arm64 -isysroot "$SDK" \
     -I"$WINE_INC" -fsanitize=address,undefined -fno-sanitize-recover=all \
     "$PROJECT_DIR/tests/shm-rpc-abi-test.c" -o "$WORK/abi-asan"
-ASAN_OPTIONS="detect_leaks=${HAS_LLVM}:halt_on_error=1:exitcode=77" \
-    UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" "$WORK/abi-asan"
+ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}detect_leaks=1:halt_on_error=1:exitcode=77" \
+    UBSAN_OPTIONS="${UBSAN_OPTIONS:+$UBSAN_OPTIONS:}print_stacktrace=1:halt_on_error=1" "$WORK/abi-asan"
 
 # 3. TSan (8 client threads + 1 server thread Dekker wakeup stress)
 "$CC" -std=gnu23 -O1 -g -fno-omit-frame-pointer -Wall -Wextra -Werror -arch arm64 -isysroot "$SDK" \

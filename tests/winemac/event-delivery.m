@@ -6,19 +6,38 @@
 #include <unistd.h>
 #include <errno.h>
 #include <limits.h>
+#include <pthread.h>
 #include "macdrv_cocoa.h"
 #define ERR(...) ((void)0)
 
 @class WineWindow;
 #include "event-references.inc"
 
+// Joined workers release Foundation's thread-local autorelease pages before
+// LSan runs; libdispatch's persistent global worker pool cannot be joined.
+static void *run_block(void *context)
+{
+    dispatch_block_t block = context;
+    @autoreleasepool { block(); }
+    Block_release(block);
+    return NULL;
+}
+
+static pthread_t start_worker(dispatch_block_t block)
+{
+    pthread_t thread;
+    int error = pthread_create(&thread, NULL, run_block, Block_copy(block));
+    assert(error == 0);
+    return thread;
+}
+
 static void concurrent_references(void)
 {
     macdrv_event *event = macdrv_create_event(APP_ACTIVATED, nil);
     macdrv_query *query = macdrv_create_query();
-    dispatch_group_t group = dispatch_group_create();
+    pthread_t threads[4];
     for (int i = 0; i < 4; ++i)
-        dispatch_group_async(group, dispatch_get_global_queue(0, 0), ^{
+        threads[i] = start_worker(^{
             @autoreleasepool {
                 for (int j = 0; j < 2000; ++j) {
                     macdrv_retain_event(event);
@@ -28,12 +47,14 @@ static void concurrent_references(void)
                 }
             }
         });
-    dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
+    for (int i = 0; i < 4; ++i) {
+        int error = pthread_join(threads[i], NULL);
+        assert(error == 0);
+    }
     assert(atomic_load(&event->refs) == 1);
     assert(atomic_load(&query->refs) == 1);
     macdrv_release_event(event);
     macdrv_release_query(query);
-    dispatch_release(group);
     puts("PASS: concurrent event/query references and final release");
 }
 
@@ -113,11 +134,12 @@ static void concurrent_delivery(int budget)
             [queue release];
         }
         assert(atomic_load(&event.deliver) == budget);
-        dispatch_group_t group = dispatch_group_create();
+        pthread_t threads[queue_count];
         dispatch_semaphore_t start = dispatch_semaphore_create(0);
         __block atomic_int delivered = 0;
-        for (WineEventQueue *queue in queues)
-            dispatch_group_async(group, dispatch_get_global_queue(0, 0), ^{
+        for (int i = 0; i < queue_count; ++i) {
+            WineEventQueue *queue = queues[i];
+            threads[i] = start_worker(^{
                 @autoreleasepool {
                     dispatch_semaphore_wait(start, DISPATCH_TIME_FOREVER);
                     // Pruning on one queue races with claiming on another.
@@ -127,8 +149,12 @@ static void concurrent_delivery(int budget)
                     [queue postEventObject:unrelated];
                 }
             });
+        }
         for (int i = 0; i < queue_count; ++i) dispatch_semaphore_signal(start);
-        dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
+        for (int i = 0; i < queue_count; ++i) {
+            int error = pthread_join(threads[i], NULL);
+            assert(error == 0);
+        }
         int expected = budget < queue_count ? budget : queue_count;
         assert(atomic_load(&delivered) == expected);
         if (budget == INT_MAX) assert(atomic_load(&event.deliver) == INT_MAX);
@@ -136,7 +162,6 @@ static void concurrent_delivery(int budget)
         else assert(atomic_load(&event.deliver) <= 0);
         for (WineEventQueue *queue in queues)
             assert(![queue getEventMatchingMask:event_mask_for_type(APP_DEACTIVATED)]);
-        dispatch_release(group);
         dispatch_release(start);
     }
 }

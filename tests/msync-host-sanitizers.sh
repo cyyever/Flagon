@@ -2,6 +2,7 @@
 set -euo pipefail
 export SDKROOT="${SDKROOT:-$(xcrun --show-sdk-path 2>/dev/null || echo /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk)}"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+source "$ROOT/tests/lib/sanitizers.sh"
 WORK=$(mktemp -d /private/tmp/flagon-msync-san.XXXXXX)
 echo "MSync host results: $WORK"
 python3 - "$ROOT" "$WORK" <<'PY'
@@ -23,7 +24,7 @@ for sanitizer in address,undefined thread; do
             -fsanitize="$sanitizer" -fno-sanitize-recover=all \
             -I"$ROOT/vendor/proton-wine/include" -I"$WORK" \
             "$ROOT/tests/msync-$name-atomics.c" -o "$WORK/$name-$sanitizer"
-        TSAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 \
+        TSAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS="${UBSAN_OPTIONS:+$UBSAN_OPTIONS:}halt_on_error=1" \
             "$WORK/$name-$sanitizer"
     done
 done
