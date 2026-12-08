@@ -149,6 +149,10 @@ _flagon_add_test(package_stripping "host;bundle"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/package-stripping.py"
         --cmake "${CMAKE_COMMAND}" --llvm-bin "${FLAGON_LLVM_HOST_BIN}"
         --native-strip "${FLAGON_NATIVE_STRIP_EXECUTABLE}")
+_flagon_add_test(pe_import_closure "proton;installed;bundle"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/cmake/scripts/VerifyPEImports.py")
+_flagon_add_test(pe_import_closure_fixtures "host;bundle"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/pe-import-closure-test.py")
 _flagon_add_test(build_codegen_functions "proton;host"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/build-codegen-functions-test.py")
 _flagon_add_test(env_contract "proton;host"

@@ -184,6 +184,8 @@ foreach(_arg IN LISTS _reset_command)
     list(APPEND _reset_options "--reset-arg=${_arg}")
 endforeach()
 message(STATUS "=== Configuring Wine (x86_64) ===")
+# msi and unicows require odbccp32 and rasapi32 respectively, even without
+# Unix ODBC or RAS support. Keep those PE DLLs enabled.
 flagon_run(
     COMMAND "${PYTHON3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/ProtonConfigureCache.py"
         --source "${_wine_src}"
@@ -260,7 +262,6 @@ flagon_run(
             --disable-prntvpt
             --disable-sti
             --disable-tapi32
-            --disable-rasapi32
             --disable-rasdlg
             --disable-mapi32
             --disable-winemapi
@@ -269,7 +270,6 @@ flagon_run(
             --disable-ctapi32
             --disable-odbc32
             --disable-odbcbcp
-            --disable-odbccp32
             --disable-odbccu32
             --disable-msado15
             --disable-oledb32

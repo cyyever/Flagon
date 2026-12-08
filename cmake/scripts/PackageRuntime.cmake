@@ -44,7 +44,7 @@ foreach(_rel IN LISTS _inputs)
     endif()
     string(APPEND _signature "${_rel}:${_hash}\n")
 endforeach()
-foreach(_script PackageRuntime.cmake GenerateRuntimeManifest.cmake StripArtifacts.cmake)
+foreach(_script PackageRuntime.cmake GenerateRuntimeManifest.cmake StripArtifacts.cmake VerifyPEImports.py)
     file(SHA256 "${CMAKE_CURRENT_LIST_DIR}/${_script}" _hash)
     string(APPEND _signature "${_script}:${_hash}\n")
 endforeach()
@@ -116,6 +116,10 @@ foreach(_index RANGE 0 ${_compiler_last})
 endforeach()
 file(COPY_FILE "${REPO_ROOT}/cmake/SteamD3DCompiler.json"
     "${_contents}/Resources/SteamD3DCompiler.json")
+# Check the complete final PE overlay, resolving API sets from this runtime.
+# A disabled transitive DLL otherwise breaks applications only when launched.
+flagon_run(COMMAND "${PYTHON3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/VerifyPEImports.py"
+    --runtime-contents "${_contents}")
 # wineboot detects runtime updates through wine.inf's timestamp. Include the
 # native package revision in its contents so a compiler change cannot be hidden
 # by the byte-identical-bundle fast path below; writing it refreshes that time.
