@@ -7,7 +7,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$SCRIPT_DIR/../lib/common.sh"
 MULLION_STAGE="$PROJECT_DIR/vendor/mullion-install-x86_64"
 export PATH="/opt/homebrew/bin:/usr/bin:/bin"
-require_tools timeout
+require_tools timeout cmake
 if [ -x "$PROJECT_DIR/vendor/llvm23/bin/x86_64-w64-mingw32-clang" ]; then
     PE_CC="$PROJECT_DIR/vendor/llvm23/bin/x86_64-w64-mingw32-clang"
     PE_UBSAN_FLAGS=(-fsanitize=undefined -fsanitize-trap=undefined)
@@ -22,15 +22,16 @@ INSTALLED="$FLAGON_WINE_PE/x86_64-windows"
 [ -x "$WINE" ] || { echo "ERROR: build and install Flagon with the all-stack target first" >&2; exit 1; }
 [ "$#" -eq 0 ] || { echo "Usage: $0 (always uses a disposable prefix)" >&2; exit 2; }
 
-for name in d3d10core d3d11 d3d12 d3d12core dxgi nvapi64 nvngx winemetal; do
-    dst="$INSTALLED/$name.dll"
-    [ -f "$dst" ] || { echo "ERROR: missing $dst; run make mullion" >&2; exit 1; }
-    if [ -f "$MULLION_STAGE/x86_64-windows/$name.dll" ] && ! cmp -s "$MULLION_STAGE/x86_64-windows/$name.dll" "$dst"; then
-        echo "ERROR: installed $name differs from Mullion stage; run make mullion" >&2
-        exit 1
-    fi
-    echo "$name: installed Mullion builtin verified"
-done
+STAGE_COPY=$(mktemp -d "${TMPDIR:-/tmp}/flagon-d3d12-stage.XXXXXX")
+cleanup_stage() { rm -rf "$STAGE_COPY"; }
+trap cleanup_stage EXIT
+cmake "-DSTAGE_DIR=$MULLION_STAGE/x86_64-windows" \
+    "-DINSTALLED_DIR=$INSTALLED" "-DCOPY_ROOT=$STAGE_COPY" \
+    "-DRUNTIME_MANIFEST=$FLAGON_RUNTIME_CONTENTS/Resources/RuntimeManifest.plist" \
+    "-DPE_STRIP_EXECUTABLE=$PROJECT_DIR/vendor/llvm23/bin/llvm-strip" \
+    -P "$SCRIPT_DIR/../lib/verify-mullion-stage.cmake"
+cleanup_stage
+trap - EXIT
 
 WORK="$SCRIPT_DIR/.build"
 mkdir -p "$WORK"

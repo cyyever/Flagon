@@ -2,15 +2,17 @@
 # Required -D variables:
 #   REPO_ROOT, BIN_PATH, INFO_PLIST_IN, APP_BUNDLE, PROJECT_VERSION, FLAGON_SWIFT_DEPLOYMENT_TARGET,
 #   RUNTIME_BUNDLE, BUILD_REVISION_FILE, LICENSE_METADATA
+#   STRIP_ARTIFACTS, NATIVE_STRIP_EXECUTABLE (when stripping is enabled)
 
 cmake_minimum_required(VERSION 3.30)
 
 foreach(_v REPO_ROOT BIN_PATH INFO_PLIST_IN APP_BUNDLE PROJECT_VERSION FLAGON_SWIFT_DEPLOYMENT_TARGET
-           RUNTIME_BUNDLE BUILD_REVISION_FILE LICENSE_METADATA)
+           RUNTIME_BUNDLE BUILD_REVISION_FILE LICENSE_METADATA STRIP_ARTIFACTS)
     if(NOT DEFINED ${_v} OR "${${_v}}" STREQUAL "")
         message(FATAL_ERROR "AssembleApp.cmake: missing required -D${_v}=...")
     endif()
 endforeach()
+include("${REPO_ROOT}/cmake/scripts/StripArtifacts.cmake")
 
 set(CONTENTS   "${APP_BUNDLE}/Contents")
 set(MACOS_DIR  "${CONTENTS}/MacOS")
@@ -151,7 +153,11 @@ execute_process(
     COMMAND_ERROR_IS_FATAL ANY
 )
 
-# 7. Ad-hoc sign with entitlements
+# 7. Strip only the copied GUI executable. Its original Swift/native link output
+# retains symbols; the embedded runtime was already finalized and signed.
+flagon_strip_release_files(COPY_ROOT "${APP_BUNDLE}" NATIVE_FILES "${MACOS_DIR}/Flagon")
+
+# 8. Ad-hoc sign with entitlements
 execute_process(
     COMMAND /usr/bin/codesign --force --sign -
             --entitlements "${FLAGON_RES}/Flagon.entitlements"

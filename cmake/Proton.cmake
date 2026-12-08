@@ -58,6 +58,7 @@ add_custom_command(
         ${_wine_tracked}
         ${_wine_git_inputs}
         "${FLAGON_BUILD_ENV_FILE}"
+        "${CMAKE_SOURCE_DIR}/cmake/BuildPolicy.cmake"
         "${_cmake_scripts}/BuildProton.cmake"
         "${_cmake_scripts}/ProtonConfigureCache.py"
         "${_cmake_scripts}/StageProton.cmake"

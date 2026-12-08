@@ -266,10 +266,13 @@ endfunction()
 # ==============================================================================
 # 1. host-curl: static host libcurl (vendor/curl) + static GnuTLS stack
 # ==============================================================================
+string(JOIN " " _native_link_flags ${FLAGON_NATIVE_LINK_OPTIONS})
+string(JOIN " " _native_compile_flags ${FLAGON_NATIVE_COMPILE_OPTIONS})
+
 set(_hc_cc        "${FLAGON_ARM64_CC}")
 set(_hc_triple    "aarch64-apple-darwin")
 set(_hc_cflags    "-mmacosx-version-min=${FLAGON_SWIFT_DEPLOYMENT_TARGET} -isysroot ${FLAGON_SWIFT_SDK}")
-set(_hc_ldflags   "-L${FLAGON_HOST_CURL_DIR}/lib ${_hc_cflags} -Wl,-dead_strip -Wl,-dead_strip_dylibs")
+set(_hc_ldflags   "-L${FLAGON_HOST_CURL_DIR}/lib ${_hc_cflags} ${_native_link_flags}")
 set(_hc_cmake_plat
     -DCMAKE_OSX_ARCHITECTURES=arm64
     "-DCMAKE_OSX_DEPLOYMENT_TARGET=${FLAGON_SWIFT_DEPLOYMENT_TARGET}"
@@ -283,7 +286,7 @@ _flagon_add_gnutls_ep(ep_host
     BUILD_TRIPLE "${_hc_triple}"
     CC_CMD       "${_ep_ccache_prefix}${_hc_cc} ${_hc_cflags}"
     LDFLAGS      "${_hc_ldflags}"
-    CFLAGS       "${FLAGON_AUTOTOOLS_OPT_FLAGS} ${_hc_cflags} -fPIC -fvisibility=hidden"
+    CFLAGS       "${FLAGON_AUTOTOOLS_OPT_FLAGS} ${_hc_cflags} -fPIC ${_native_compile_flags}"
 )
 
 ExternalProject_Add(ep_host_curl
@@ -296,7 +299,7 @@ ExternalProject_Add(ep_host_curl
         "-DCMAKE_BUILD_TYPE=${FLAGON_CMAKE_SUB_BUILD_TYPE}"
         "-DCMAKE_C_COMPILER=${_hc_cc}"
         "-DCMAKE_C_FLAGS=${_hc_cflags}"
-        -DCMAKE_C_VISIBILITY_PRESET=hidden
+        "-DCMAKE_C_VISIBILITY_PRESET=${CMAKE_C_VISIBILITY_PRESET}"
         -DCMAKE_POSITION_INDEPENDENT_CODE=ON
         "-DCMAKE_INSTALL_PREFIX=${FLAGON_HOST_CURL_DIR}"
         "-DCMAKE_PREFIX_PATH=${FLAGON_HOST_CURL_DIR}"
@@ -336,8 +339,8 @@ _flagon_ensure_target(host-curl "${FLAGON_HOST_CURL_STAMP}")
 # ==============================================================================
 set(_x86_host_triple  "x86_64-apple-darwin")
 set(_x86_build_triple "aarch64-apple-darwin")
-set(_x86_ldflags      "-L${FLAGON_X86_DEPS}/lib -Wl,-headerpad_max_install_names -Wl,-dead_strip -Wl,-dead_strip_dylibs")
-set(_x86_shared_ld    "-Wl,-headerpad_max_install_names -Wl,-dead_strip -Wl,-dead_strip_dylibs")
+set(_x86_ldflags      "-L${FLAGON_X86_DEPS}/lib -Wl,-headerpad_max_install_names ${_native_link_flags}")
+set(_x86_shared_ld    "-Wl,-headerpad_max_install_names ${_native_link_flags}")
 set(_x86_cmake_plat
     -DCMAKE_OSX_ARCHITECTURES=x86_64
     "-DCMAKE_OSX_DEPLOYMENT_TARGET=${FLAGON_MACOS_DEPLOYMENT_TARGET}"
@@ -356,9 +359,9 @@ set(_x86_cmake_common
     "-DCMAKE_C_FLAGS=${FLAGON_X86_64_ARCH_FLAGS_STR}"
     "-DCMAKE_CXX_FLAGS=${FLAGON_X86_64_ARCH_FLAGS_STR}"
     -DCMAKE_CXX_STANDARD=26
-    -DCMAKE_C_VISIBILITY_PRESET=hidden
-    -DCMAKE_CXX_VISIBILITY_PRESET=hidden
-    -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON
+    "-DCMAKE_C_VISIBILITY_PRESET=${CMAKE_C_VISIBILITY_PRESET}"
+    "-DCMAKE_CXX_VISIBILITY_PRESET=${CMAKE_CXX_VISIBILITY_PRESET}"
+    "-DCMAKE_VISIBILITY_INLINES_HIDDEN=${CMAKE_VISIBILITY_INLINES_HIDDEN}"
     ${_x86_cmake_plat}
     "-DCMAKE_INSTALL_PREFIX=${FLAGON_X86_DEPS}"
     "-DCMAKE_PREFIX_PATH=${FLAGON_X86_DEPS}"
@@ -373,7 +376,7 @@ _flagon_add_gnutls_ep(ep_x86
     BUILD_TRIPLE      "${_x86_build_triple}"
     CC_CMD            "${_ep_ccache_prefix}${FLAGON_X86_CC} ${FLAGON_X86_64_ARCH_FLAGS_STR}"
     LDFLAGS           "${_x86_ldflags}"
-    CFLAGS            "${FLAGON_AUTOTOOLS_OPT_FLAGS} -fPIC -fvisibility=hidden"
+    CFLAGS            "${FLAGON_AUTOTOOLS_OPT_FLAGS} -fPIC ${_native_compile_flags}"
     EXTRA_GNUTLS_ARGS --disable-ocsp
 )
 
@@ -591,9 +594,9 @@ ExternalProject_Add(ep_llvm_x86
         "-DCMAKE_C_COMPILER=${FLAGON_X86_CC}"
         "-DCMAKE_CXX_COMPILER=${FLAGON_X86_CXX}"
         -DCMAKE_CXX_STANDARD=26
-        -DCMAKE_C_VISIBILITY_PRESET=hidden
-        -DCMAKE_CXX_VISIBILITY_PRESET=hidden
-        -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON
+        "-DCMAKE_C_VISIBILITY_PRESET=${CMAKE_C_VISIBILITY_PRESET}"
+        "-DCMAKE_CXX_VISIBILITY_PRESET=${CMAKE_CXX_VISIBILITY_PRESET}"
+        "-DCMAKE_VISIBILITY_INLINES_HIDDEN=${CMAKE_VISIBILITY_INLINES_HIDDEN}"
         "-DCMAKE_INSTALL_PREFIX=${FLAGON_LLVM_X86_DIR}"
         -DCMAKE_OSX_ARCHITECTURES=x86_64
         "-DCMAKE_OSX_DEPLOYMENT_TARGET=${FLAGON_MACOS_DEPLOYMENT_TARGET}"

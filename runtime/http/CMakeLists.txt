@@ -56,6 +56,7 @@ set(_cxx26_opts
 
 # --- Static library linked into Flagon.app ---
 add_library(flagon_http STATIC src/downloader.cpp)
+flagon_target_build_policy(flagon_http)
 add_dependencies(flagon_http ensure-host-curl)
 target_include_directories(flagon_http PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_options(flagon_http PRIVATE ${_cxx26_opts})

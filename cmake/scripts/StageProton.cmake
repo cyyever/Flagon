@@ -30,41 +30,14 @@ list(GET _wine_bin_candidates 0 _wine_install_bin)
 get_filename_component(_wine_bin_dir "${_wine_install_bin}" DIRECTORY)
 get_filename_component(_wine_install_root "${_wine_bin_dir}" DIRECTORY)
 
-# Trim development files and strip PE debug sections.
+# Trim development files. Keep this development stage and the original build
+# outputs unstripped; PackageRuntime strips only final release bundle copies,
+# after restoring all DXVK/Mullion overlays.
 file(GLOB_RECURSE _wine_static_libs "${_wine_install_root}/lib/wine/*.a")
 if(_wine_static_libs)
     file(REMOVE ${_wine_static_libs})
 endif()
 file(REMOVE_RECURSE "${_wine_install_root}/share/man")
-
-if(STRIP_ARTIFACTS)
-    message(STATUS "=== Stripping PE debug info ===")
-    set(_mingw_strip "${LLVM_MINGW_BIN}/llvm-strip")
-    file(GLOB_RECURSE _pe_files
-        "${_wine_install_root}/lib/wine/*.dll"
-        "${_wine_install_root}/lib/wine/*.exe"
-        "${_wine_install_root}/lib/wine/*.sys"
-        "${_wine_install_root}/lib/wine/*.cpl"
-        "${_wine_install_root}/lib/wine/*.ocx"
-        "${_wine_install_root}/lib/wine/*.acm"
-        "${_wine_install_root}/lib/wine/*.drv"
-        "${_wine_install_root}/lib/wine/*.ax"
-        "${_wine_install_root}/lib/wine/*.com"
-    )
-    list(LENGTH _pe_files _pe_total)
-    set(_pe_idx 0)
-    while(_pe_idx LESS _pe_total)
-        math(EXPR _pe_rem "${_pe_total} - ${_pe_idx}")
-        if(_pe_rem GREATER 200)
-            set(_pe_chunk 200)
-        else()
-            set(_pe_chunk ${_pe_rem})
-        endif()
-        list(SUBLIST _pe_files ${_pe_idx} ${_pe_chunk} _pe_batch)
-        flagon_run(COMMAND "${_mingw_strip}" --strip-unneeded ${_pe_batch})
-        math(EXPR _pe_idx "${_pe_idx} + ${_pe_chunk}")
-    endwhile()
-endif()
 
 file(COPY
     "${_wine_install_root}/bin"

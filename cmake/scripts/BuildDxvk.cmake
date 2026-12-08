@@ -2,6 +2,7 @@
 # Replaces scripts/build-dxvk.sh (eliminates double-ccache wrapping & debug track).
 
 include("${CMAKE_CURRENT_LIST_DIR}/Common.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/MesonPolicy.cmake")
 file(LOCK "${BUILD_ROOT_DIR}/proton-build.lock" GUARD PROCESS TIMEOUT 600)
 flagon_require_llvm_mingw()
 
@@ -23,10 +24,13 @@ if(NOT IS_DIRECTORY "${_wine_lib}/x86_64-windows" OR NOT IS_DIRECTORY "${_wine_l
     message(FATAL_ERROR "Wine not installed at ${_wine_lib}; build 'proton' target first.")
 endif()
 
+flagon_meson_array(_pe_link_args ${FLAGON_PE_LINK_OPTIONS})
 set(_meson_opts
     --buildtype "${MESON_BUILDTYPE}"
     "-Db_ndebug=${MESON_NDEBUG}"
-    "-Dstrip=${MESON_STRIP}"
+    -Dstrip=false
+    "-Dc_link_args=${_pe_link_args}"
+    "-Dcpp_link_args=${_pe_link_args}"
     -Dcpp_std=c++26
     -Ddxbc-spirv:cpp_std=c++26
     -Ddxbc-spirv:enable_sm5=false
@@ -41,10 +45,13 @@ set(_meson_opts
 set(_dlls d3d9/d3d9.dll d3d8/d3d8.dll)
 set(_targets src/d3d9/d3d9.dll src/d3d8/d3d8.dll)
 
-function(_build_dxvk_arch cross_file build_dir wine_arch arch_meson_args)
+function(_build_dxvk_arch cross_file build_dir wine_arch)
     set(_full_build "${_src}/${build_dir}")
     set(_cmd_file "${_full_build}/meson-private/cmd_line.txt")
-    set(_arch_opts "-Dc_args=${arch_meson_args}" "-Dcpp_args=${arch_meson_args}")
+    flagon_meson_array(_c_args ${ARGN} ${FLAGON_PE_COMPILE_OPTIONS})
+    flagon_meson_array(_cpp_args ${ARGN}
+        ${FLAGON_PE_COMPILE_OPTIONS} ${FLAGON_PE_CXX_COMPILE_OPTIONS})
+    set(_arch_opts "-Dc_args=${_c_args}" "-Dcpp_args=${_cpp_args}")
     if(NOT EXISTS "${_full_build}/build.ninja" OR NOT EXISTS "${_cmd_file}")
         message(STATUS "Configuring DXVK (${wine_arch})")
         flagon_run(COMMAND meson setup --cross-file "${cross_file}" ${_meson_opts} ${_arch_opts} "${build_dir}" WORKING_DIRECTORY "${_src}")
@@ -69,6 +76,8 @@ function(_build_dxvk_arch cross_file build_dir wine_arch arch_meson_args)
     endforeach()
 endfunction()
 
-_build_dxvk_arch("${_cross32}" "build.w32" "i386-windows"   "['-march=haswell','-mprefer-vector-width=128','-mfpmath=sse']")
-_build_dxvk_arch("${_cross64}" "build.w64" "x86_64-windows" "['-march=x86-64-v3','-mprefer-vector-width=128']")
+_build_dxvk_arch("${_cross32}" "build.w32" "i386-windows"
+    -march=haswell -mprefer-vector-width=128 -mfpmath=sse)
+_build_dxvk_arch("${_cross64}" "build.w64" "x86_64-windows"
+    -march=x86-64-v3 -mprefer-vector-width=128)
 message(STATUS "DXVK installed: d3d9/d3d8 (i386 + x86_64)")

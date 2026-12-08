@@ -109,10 +109,29 @@ else()
 endif()
 
 # Unified Rosetta 2 / x86-64-v3 + C23 auto-var zero-init flags driven by BUILD_TYPE.
-set(_unix_cflags      "${WINE_UNIX_OPT_FLAGS} -fno-omit-frame-pointer -ftrivial-auto-var-init=zero ${X86_64_ARCH_FLAGS} -I${X86_DEPS}/include -I${X86_DEPS}/include/freetype2")
-set(_i386_pe_cflags   "${WINE_PE_OPT_FLAGS} -ftrivial-auto-var-init=zero ${I386_ARCH_FLAGS}")
-set(_x86_64_pe_cflags "${WINE_PE_OPT_FLAGS} -ftrivial-auto-var-init=zero ${X86_64_ARCH_FLAGS}")
-set(_flags_sig        "bt=${BUILD_TYPE}|tc=clang23+llvm-mingw23|unix=${_unix_cflags}|i386=${_i386_pe_cflags}|x86_64=${_x86_64_pe_cflags}")
+foreach(_options FLAGON_NATIVE_COMPILE_OPTIONS FLAGON_NATIVE_CXX_COMPILE_OPTIONS
+        FLAGON_NATIVE_LINK_OPTIONS FLAGON_PE_COMPILE_OPTIONS
+        FLAGON_PE_CXX_COMPILE_OPTIONS FLAGON_PE_LINK_OPTIONS)
+    if(NOT DEFINED ${_options})
+        message(FATAL_ERROR "Build policy ${_options} is missing; rerun CMake configure.")
+    endif()
+endforeach()
+list(JOIN FLAGON_NATIVE_COMPILE_OPTIONS " " _native_compile_flags)
+list(JOIN FLAGON_NATIVE_CXX_COMPILE_OPTIONS " " _native_cxx_compile_flags)
+list(JOIN FLAGON_NATIVE_LINK_OPTIONS " " _native_link_flags)
+list(JOIN FLAGON_PE_COMPILE_OPTIONS " " _pe_compile_flags)
+list(JOIN FLAGON_PE_CXX_COMPILE_OPTIONS " " _pe_cxx_compile_flags)
+list(JOIN FLAGON_PE_LINK_OPTIONS " " _pe_link_flags)
+set(_unix_cflags      "${WINE_UNIX_OPT_FLAGS} -fno-omit-frame-pointer -ftrivial-auto-var-init=zero ${X86_64_ARCH_FLAGS} -I${X86_DEPS}/include -I${X86_DEPS}/include/freetype2 ${_native_compile_flags}")
+set(_unix_cxxflags    "${_unix_cflags} ${_native_cxx_compile_flags}")
+set(_unix_ldflags     "-L${X86_DEPS}/lib ${_native_link_flags}")
+set(_i386_pe_cflags   "${WINE_PE_OPT_FLAGS} -ftrivial-auto-var-init=zero ${I386_ARCH_FLAGS} ${_pe_compile_flags}")
+set(_x86_64_pe_cflags "${WINE_PE_OPT_FLAGS} -ftrivial-auto-var-init=zero ${X86_64_ARCH_FLAGS} ${_pe_compile_flags}")
+# Wine selects CXXFLAGS instead of CFLAGS for C++ sources; retain the complete
+# architecture/optimization policy along with C++-specific visibility options.
+set(_i386_pe_cxxflags "${_i386_pe_cflags} ${_pe_cxx_compile_flags}")
+set(_x86_64_pe_cxxflags "${_x86_64_pe_cflags} ${_pe_cxx_compile_flags}")
+set(_flags_sig "bt=${BUILD_TYPE}|tc=clang23+llvm-mingw23|unix=${_unix_cflags}|unix-cxx=${_unix_cxxflags}|unix-ld=${_unix_ldflags}|i386=${_i386_pe_cflags}|i386-cxx=${_i386_pe_cxxflags}|x86_64=${_x86_64_pe_cflags}|x86_64-cxx=${_x86_64_pe_cxxflags}|pe-ld=${_pe_link_flags}")
 set(_flags_stamp      "${_build_dir}/.flagon-cflags")
 
 if(EXISTS "${_build_dir}/Makefile")
@@ -128,7 +147,6 @@ if(EXISTS "${_build_dir}/Makefile")
     endif()
 endif()
 
-set(_unix_ldflags "-L${X86_DEPS}/lib -Wl,-dead_strip -Wl,-dead_strip_dylibs")
 # macOS uses CoreAudio, winemac.drv, CoreText, IOKit, and libSystem unwind.
 set(_darwin_without_flags
     --without-x
@@ -172,6 +190,7 @@ flagon_run(
         --tree "${LLVM_MINGW_DIR}" --tree "${LLVM_HOST_DIR}" --tree "${CLANG23_BIN}"
         --tree "${MACOS_SDK}" --tree "${X86_DEPS}" --tree "${FFMPEG_DIR}"
         --tree "${_pkg_config}"
+        --tree "${REPO_ROOT}/cmake/BuildPolicy.cmake"
         --tool-path "${_clean_path}"
         --output "${_build_dir}/Makefile" --output "${_build_dir}/config.status"
         --output "${_build_dir}/include/config.h"
@@ -187,9 +206,13 @@ flagon_run(
         "PKG_CONFIG_LIBDIR=${_pkg_cfg_dirs}"
         "LDFLAGS=${_unix_ldflags}"
         "CFLAGS=${_unix_cflags}"
-        "CXXFLAGS=${_unix_cflags} -fvisibility-inlines-hidden"
+        "CXXFLAGS=${_unix_cxxflags}"
         "i386_CFLAGS=${_i386_pe_cflags}"
+        "i386_CXXFLAGS=${_i386_pe_cxxflags}"
+        "i386_LDFLAGS=${_pe_link_flags}"
         "x86_64_CFLAGS=${_x86_64_pe_cflags}"
+        "x86_64_CXXFLAGS=${_x86_64_pe_cxxflags}"
+        "x86_64_LDFLAGS=${_pe_link_flags}"
         "CPPFLAGS=-I${X86_DEPS}/include -I${X86_DEPS}/include/freetype2"
         ../configure
             --enable-archs=i386,x86_64

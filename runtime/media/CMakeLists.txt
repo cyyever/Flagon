@@ -10,7 +10,8 @@ set(FLAGON_WMQUEUE_X86_64_LIB "${_out}/libflagon_wmqueue-x86_64.a" PARENT_SCOPE)
 set(FLAGON_MEDIA_TEST_BIN     "${_out}/test_media"               PARENT_SCOPE)
 
 set(_cxx26_common -std=c++26 -fno-exceptions -fno-rtti -Wall -Wextra -Werror)
-set(_lib_flags    ${_cxx26_common} ${FLAGON_C_OPT_FLAGS} -fPIC ${FLAGON_X86_64_ARCH_FLAGS} -fvisibility=hidden -fvisibility-inlines-hidden)
+set(_lib_flags    ${_cxx26_common} ${FLAGON_C_OPT_FLAGS} -fPIC ${FLAGON_X86_64_ARCH_FLAGS}
+    ${FLAGON_NATIVE_COMPILE_OPTIONS} ${FLAGON_NATIVE_CXX_COMPILE_OPTIONS})
 set(_san_flags    ${_cxx26_common} -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer)
 set(_ffmpeg_inc   "-I${FLAGON_FFMPEG_DIR}/include")
 set(_ffmpeg_link
@@ -59,7 +60,7 @@ function(_flagon_wmqueue_pe arch triple)
         OUTPUT "${_obj}"
         COMMAND "${FLAGON_LLVM_MINGW_BIN}/${triple}-clang++"
                 ${_cxx26_common} ${FLAGON_C_OPT_FLAGS} ${ARGN}
-                -ftrivial-auto-var-init=zero -ffunction-sections -fdata-sections
+                -ftrivial-auto-var-init=zero ${FLAGON_PE_COMPILE_OPTIONS} ${FLAGON_PE_CXX_COMPILE_OPTIONS}
                 "-I${CMAKE_CURRENT_SOURCE_DIR}"
                 -c "${CMAKE_CURRENT_SOURCE_DIR}/wm_queue.cpp" -o "${_obj}"
         DEPENDS

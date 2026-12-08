@@ -11,10 +11,10 @@ set(FLAGON_X87JIT_I386_LIB  "${_out}/libx87jit-i386.a"       PARENT_SCOPE)
 set(_cxx26_i386
     -std=c++26 ${FLAGON_C_OPT_FLAGS}
     -fno-exceptions -fno-rtti
-    -fvisibility=hidden -fvisibility-inlines-hidden
+    ${FLAGON_PE_COMPILE_OPTIONS} ${FLAGON_PE_CXX_COMPILE_OPTIONS}
     -Wall -Wextra -Werror
     ${FLAGON_I386_ARCH_FLAGS}
-    -ftrivial-auto-var-init=zero -ffunction-sections -fdata-sections
+    -ftrivial-auto-var-init=zero
 )
 
 set(_ntdll_objs "")

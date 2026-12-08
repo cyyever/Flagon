@@ -118,7 +118,18 @@ for mod in ntdll.so win32u.so winemac.so winevulkan.so winecoreaudio.so; do
     dis="$("$OBJDUMP" -d "$path")"
     # Count arg-spill prologues (`movq %rdi, -N(%rbp)` / `movl %edi, -N(%rbp)`),
     # which clang emits in nearly every -O0 function and almost never at -O2.
-    total_funcs=$(printf '%s\n' "$dis" | grep -cE '^[0-9a-f]+ <.*>:' || true)
+    # Local symbol labels disappear after release stripping. LC_FUNCTION_STARTS
+    # preserves the actual function boundaries independently of those names.
+    if ! function_starts="$("$OBJDUMP" --macho --function-starts=addrs "$path")"; then
+        echo "FAIL: $mod could not read LC_FUNCTION_STARTS"
+        fail=$((fail + 1))
+        continue
+    fi
+    total_funcs=$(printf '%s\n' "$function_starts" | awk '/^[[:xdigit:]]+$/ { count++ } END { print count + 0 }')
+    if [ "$total_funcs" -le 20 ]; then
+        echo "FAIL: $mod has missing or unexpectedly small LC_FUNCTION_STARTS ($total_funcs); cannot verify codegen"
+        fail=$((fail + 1))
+    fi
     fp_prologues=$(printf '%s\n' "$dis" | grep -cE 'movq[[:space:]]+%rsp, %rbp' || true)
     o0_spills=$(printf '%s\n' "$dis" | grep -cE 'mov[ql][[:space:]]+%(rdi|edi), -0x[0-9a-f]+\(%rbp\)' || true)
     avx512_cnt=$(printf '%s\n' "$dis" | grep -cE '%zmm[0-9]+' || true)
@@ -128,11 +139,11 @@ for mod in ntdll.so win32u.so winemac.so winevulkan.so winecoreaudio.so; do
     fi
     printf "%-18s funcs=%-5d fp_prologues=%-5d o0_arg_spills=%-4d (%d%%)  avx512=%d\n" \
         "$mod" "$total_funcs" "$fp_prologues" "$o0_spills" "$ratio" "$avx512_cnt"
-    if [ "$total_funcs" -gt 20 ] && [ "$ratio" -gt 15 ]; then
+    if [ "$ratio" -gt 15 ]; then
         echo "FAIL: $mod looks unoptimized (-O0): $o0_spills/$total_funcs ($ratio%) functions spill %rdi/%edi to -N(%rbp)"
         fail=$((fail + 1))
     fi
-    if [ "$total_funcs" -gt 20 ] && [ "$fp_prologues" -lt $(( total_funcs / 5 )) ]; then
+    if [ "$fp_prologues" -lt $(( total_funcs / 5 )) ]; then
         echo "FAIL: $mod lost frame pointers ($fp_prologues/$total_funcs) — keep -fno-omit-frame-pointer for sample(1)"
         fail=$((fail + 1))
     fi

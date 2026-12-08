@@ -78,6 +78,13 @@ modules and Wine data live in `Contents/Resources/Wine`. Vulkan discovers the
 bundled ICD directly, so moving Flagon.app does not depend on the source checkout
 or a user-wide driver registration. Bottles remain outside the app.
 
+[`cmake/BuildPolicy.cmake`](cmake/BuildPolicy.cmake) controls hidden visibility
+and dead-code elimination across native CMake targets, Swift, Wine and Meson
+sub-builds. Public DLL/Unix entry points remain explicit exports. Release and
+MinSizeRel packaging strip symbols from distribution copies before signing;
+Debug, RelWithDebInfo, sanitizer tests and original build outputs retain their
+symbols. Microsoft's pinned compiler DLLs are preserved byte for byte.
+
 Packaging downloads hash-pinned Steam client archives and extracts only the
 original 32/64-bit `d3dcompiler_47.dll` files. Wine installs these during prefix
 initialization, following its existing native-file protection rules. The GUI

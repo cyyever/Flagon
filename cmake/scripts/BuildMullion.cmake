@@ -2,6 +2,7 @@
 # Replaces scripts/build-mullion.sh and scripts/lib/mullion.sh.
 
 include("${CMAKE_CURRENT_LIST_DIR}/Common.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/MesonPolicy.cmake")
 file(LOCK "${BUILD_ROOT_DIR}/proton-build.lock" GUARD PROCESS TIMEOUT 600)
 flagon_require_clang23_wrappers()
 flagon_require_llvm_mingw()
@@ -58,19 +59,35 @@ set(ENV{PATH} "${_metal_prefix}${LLVM_HOST_BIN}:${BREW_PREFIX}/bin:/usr/bin:/bin
 
 set(_tests_opt "false")
 
+flagon_meson_array(_pe_c_args -march=x86-64-v3 -mprefer-vector-width=128
+    ${FLAGON_PE_COMPILE_OPTIONS})
+flagon_meson_array(_pe_cpp_args -march=x86-64-v3 -mprefer-vector-width=128
+    ${FLAGON_PE_COMPILE_OPTIONS} ${FLAGON_PE_CXX_COMPILE_OPTIONS})
+flagon_meson_array(_pe_link_args ${FLAGON_PE_LINK_OPTIONS})
+flagon_meson_array(_native_c_args ${FLAGON_NATIVE_COMPILE_OPTIONS})
+flagon_meson_array(_native_cpp_args
+    ${FLAGON_NATIVE_COMPILE_OPTIONS} ${FLAGON_NATIVE_CXX_COMPILE_OPTIONS})
+flagon_meson_array(_native_link_args ${FLAGON_NATIVE_LINK_OPTIONS})
+
 set(_meson_opts
     --cross-file "${_cross64}"
     --native-file "${_native}"
     --prefix "${_stage}"
     --buildtype "${MESON_BUILDTYPE}"
     "-Db_ndebug=${MESON_NDEBUG}"
-    "-Dstrip=${MESON_STRIP}"
+    -Dstrip=false
     "-Dnative_llvm_path=${_llvm_prefix}"
     "-Dwine_build_path=${_wine_build}"
     -Dwine_builtin_dll=true
     -Dbuild_airconv_for_windows=false
-    "-Dc_args=['-march=x86-64-v3','-mprefer-vector-width=128']"
-    "-Dcpp_args=['-march=x86-64-v3','-mprefer-vector-width=128']"
+    "-Dc_args=${_pe_c_args}"
+    "-Dcpp_args=${_pe_cpp_args}"
+    "-Dc_link_args=${_pe_link_args}"
+    "-Dcpp_link_args=${_pe_link_args}"
+    "-Dbuild.c_args=${_native_c_args}"
+    "-Dbuild.cpp_args=${_native_cpp_args}"
+    "-Dbuild.c_link_args=${_native_link_args}"
+    "-Dbuild.cpp_link_args=${_native_link_args}"
     -Denable_d3d12=true
     -Denable_nvapi=true
     -Denable_nvngx=true
@@ -89,19 +106,8 @@ else()
         file(REMOVE_RECURSE "${_build}")
         flagon_run(COMMAND meson setup ${_meson_opts} "${_build}" WORKING_DIRECTORY "${_src}")
     else()
-        string(FIND "${_cmd_txt}" "buildtype = ${MESON_BUILDTYPE}" _has_bt)
-        string(FIND "${_cmd_txt}" "b_ndebug = ${MESON_NDEBUG}" _has_ndbg)
-        string(FIND "${_cmd_txt}" "strip = ${MESON_STRIP}" _has_strip)
-        string(FIND "${_cmd_txt}" "enable_tests = ${_tests_opt}" _has_tests)
-        string(FIND "${_cmd_txt}" "enable_nvapi = true" _has_nvapi)
-        string(FIND "${_cmd_txt}" "enable_nvngx = true" _has_nvngx)
-        string(FIND "${_cmd_txt}" "native_llvm_path = ${_llvm_prefix}" _has_llvm)
-        string(FIND "${_cmd_txt}" "wine_build_path = ${_wine_build}" _has_wb)
-        string(FIND "${_cmd_txt}" "prefix = ${_stage}" _has_pfx)
-        string(FIND "${_cmd_txt}" "x86-64-v3" _has_isa)
-        if(_has_bt EQUAL -1 OR _has_ndbg EQUAL -1 OR _has_strip EQUAL -1 OR _has_tests EQUAL -1 OR _has_nvapi EQUAL -1 OR _has_nvngx EQUAL -1 OR _has_llvm EQUAL -1 OR _has_wb EQUAL -1 OR _has_pfx EQUAL -1 OR _has_isa EQUAL -1)
-            flagon_run(COMMAND meson setup --reconfigure ${_meson_opts} "${_build}" WORKING_DIRECTORY "${_src}")
-        endif()
+        # Explicit empty arrays also clear a previous configuration's policy.
+        flagon_run(COMMAND meson setup --reconfigure ${_meson_opts} "${_build}" WORKING_DIRECTORY "${_src}")
     endif()
 endif()
 

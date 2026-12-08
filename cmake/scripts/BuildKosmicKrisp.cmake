@@ -7,6 +7,7 @@
 # Output: vendor/kosmickrisp/libvulkan_kosmickrisp.dylib + kosmickrisp_icd.x86_64.json.
 
 include("${CMAKE_CURRENT_LIST_DIR}/Common.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/MesonPolicy.cmake")
 flagon_require_clang23_wrappers()
 
 set(_mesa_src "${VENDOR_DIR}/mesa")
@@ -20,6 +21,18 @@ set(_x86_cc  "${CLANG23_BIN}/clang23-macos-x86_64")
 set(_x86_cxx "${CLANG23_BIN}/clangxx23-macos-x86_64")
 set(_arm_cc  "${CLANG23_BIN}/clang23-macos-arm64")
 set(_arm_cxx "${CLANG23_BIN}/clangxx23-macos-arm64")
+
+# Mesa already marks its internal targets hidden and its ICD entrypoints PUBLIC.
+set(_native_compile_options ${FLAGON_NATIVE_COMPILE_OPTIONS})
+list(REMOVE_ITEM _native_compile_options -fvisibility=hidden)
+flagon_meson_array(_tools_c_args ${_native_compile_options})
+flagon_meson_array(_tools_cpp_args
+    ${_native_compile_options} ${FLAGON_NATIVE_CXX_COMPILE_OPTIONS})
+flagon_meson_array(_driver_c_args -march=x86-64-v3 -mprefer-vector-width=128
+    ${_native_compile_options})
+flagon_meson_array(_driver_cpp_args -march=x86-64-v3 -mprefer-vector-width=128
+    ${_native_compile_options} ${FLAGON_NATIVE_CXX_COMPILE_OPTIONS})
+flagon_meson_array(_native_link_args ${FLAGON_NATIVE_LINK_OPTIONS})
 
 # This payload only needs the KosmicKrisp Vulkan-on-Metal driver for macOS.
 set(_minimal_options
@@ -79,6 +92,9 @@ set(_tools_setup
     meson setup "${_tools_build}" "${_mesa_src}"
     --native-file "${_tools_native_file}"
     -Dbuildtype=release -Db_ndebug=true
+    -Dstrip=false
+    "-Dc_args=${_tools_c_args}" "-Dcpp_args=${_tools_cpp_args}"
+    "-Dc_link_args=${_native_link_args}" "-Dcpp_link_args=${_native_link_args}"
     -Dplatforms=macos -Dvulkan-drivers= -Dgallium-drivers= -Dopengl=false
     -Dmesa-clc=enabled -Dinstall-mesa-clc=true -Dzstd=disabled
     ${_minimal_options}
@@ -110,12 +126,6 @@ objcpp = '${_x86_cxx}'
 ar = 'ar'
 strip = 'strip'
 pkg-config = '${BREW_PREFIX}/bin/pkg-config'
-
-[built-in options]
-c_args = ['-march=x86-64-v3', '-mprefer-vector-width=128']
-cpp_args = ['-march=x86-64-v3', '-mprefer-vector-width=128']
-objc_args = ['-march=x86-64-v3', '-mprefer-vector-width=128']
-objcpp_args = ['-march=x86-64-v3', '-mprefer-vector-width=128']
 
 [host_machine]
 system = 'darwin'
@@ -159,6 +169,11 @@ set(_meson_args
     "${_driver_build}" "${_mesa_src}"
     --cross-file "${_cross_file}"
     "-Dbuildtype=${MESON_BUILDTYPE}" "-Db_ndebug=${MESON_NDEBUG}" -Dplatforms=macos
+    -Dstrip=false
+    "-Dc_args=${_driver_c_args}" "-Dcpp_args=${_driver_cpp_args}"
+    "-Dobjc_args=${_driver_c_args}" "-Dobjcpp_args=${_driver_cpp_args}"
+    "-Dc_link_args=${_native_link_args}" "-Dcpp_link_args=${_native_link_args}"
+    "-Dobjc_link_args=${_native_link_args}" "-Dobjcpp_link_args=${_native_link_args}"
     -Dvulkan-drivers=kosmickrisp -Dgallium-drivers= -Dopengl=false
     -Dmesa-clc=system -Dllvm=disabled -Dspirv-tools=disabled -Dzstd=disabled
     ${_minimal_options}
@@ -176,9 +191,6 @@ set(_stage_dylib "${_out_dir}/.libvulkan_kosmickrisp.dylib.stage")
 set(_final_dylib "${_out_dir}/libvulkan_kosmickrisp.dylib")
 
 file(COPY_FILE "${_dylib}" "${_stage_dylib}")
-if(STRIP_ARTIFACTS)
-    flagon_run(COMMAND /usr/bin/strip -x "${_stage_dylib}")
-endif()
 flagon_run(COMMAND /usr/bin/codesign --force --sign - --timestamp=none "${_stage_dylib}")
 
 set(_changed TRUE)

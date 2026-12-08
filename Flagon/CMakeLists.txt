@@ -48,8 +48,7 @@ set(_swift_flags
     -module-name Flagon
     -parse-as-library
     ${FLAGON_SWIFT_OPT_FLAGS}
-    -Xlinker -dead_strip
-    -Xlinker -dead_strip_dylibs
+    ${FLAGON_SWIFT_LINK_OPTIONS}
     -j "${FLAGON_BUILD_JOBS}"
     -framework AppKit
     -framework SwiftUI
@@ -82,6 +81,8 @@ add_custom_command(
             "-DBUILD_REVISION_FILE=${FLAGON_BUILD_REVISION}"
             "-DLICENSE_METADATA=${FLAGON_LICENSE_OUTPUT}"
             "-DFLAGON_SWIFT_DEPLOYMENT_TARGET=${FLAGON_SWIFT_DEPLOYMENT_TARGET}"
+            "-DSTRIP_ARTIFACTS=${FLAGON_STRIP_BINARIES}"
+            "-DNATIVE_STRIP_EXECUTABLE=${FLAGON_NATIVE_STRIP_EXECUTABLE}"
             -P "${FLAGON_ASSEMBLE_SCRIPT}"
     DEPENDS
         "${FLAGON_BIN_OUT}"
@@ -93,6 +94,8 @@ add_custom_command(
         flagon-license-metadata
         "${FLAGON_INFO_PLIST_IN}"
         "${FLAGON_ASSEMBLE_SCRIPT}"
+        "${CMAKE_SOURCE_DIR}/cmake/scripts/StripArtifacts.cmake"
+        "${FLAGON_NATIVE_STRIP_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Flagon.entitlements"
         "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Localizable.xcstrings"
         ${FLAGON_FONT_FILES}

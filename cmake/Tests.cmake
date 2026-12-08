@@ -29,15 +29,16 @@ set(FLAGON_VVL_DIR   "${FLAGON_VENDOR_DIR}/vulkan-validation")
 set(FLAGON_VVL_STAMP "${FLAGON_VVL_DIR}/.built")
 set(_vvl_deps        "${_ep_root}/vvl/deps")
 set(_vvl_stage       "${_ep_root}/vvl/stage")
+string(JOIN " " _vvl_link_policy ${FLAGON_NATIVE_LINK_OPTIONS})
 set(_vvl_cmake_common
     "-DCMAKE_BUILD_TYPE=${FLAGON_CMAKE_SUB_BUILD_TYPE}"
     "-DCMAKE_C_COMPILER=${FLAGON_X86_CC}"
     "-DCMAKE_CXX_COMPILER=${FLAGON_X86_CXX}"
     -DCMAKE_OSX_ARCHITECTURES=x86_64
     "-DCMAKE_OSX_DEPLOYMENT_TARGET=${FLAGON_MACOS_DEPLOYMENT_TARGET}"
-    -DCMAKE_C_VISIBILITY_PRESET=hidden
-    -DCMAKE_CXX_VISIBILITY_PRESET=hidden
-    -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON
+    "-DCMAKE_C_VISIBILITY_PRESET=${CMAKE_C_VISIBILITY_PRESET}"
+    "-DCMAKE_CXX_VISIBILITY_PRESET=${CMAKE_CXX_VISIBILITY_PRESET}"
+    "-DCMAKE_VISIBILITY_INLINES_HIDDEN=${CMAKE_VISIBILITY_INLINES_HIDDEN}"
     "-DCMAKE_C_FLAGS=${FLAGON_X86_64_ARCH_FLAGS_STR}"
     "-DCMAKE_CXX_FLAGS=${FLAGON_X86_64_ARCH_FLAGS_STR}"
     "-DCMAKE_PREFIX_PATH=${_vvl_deps};${FLAGON_X86_DEPS}"
@@ -107,7 +108,7 @@ ExternalProject_Add(ep_vvl_layers
     DEPENDS ensure-x86-deps ep_vvl_vul ep_vvl_spirv_tools
     CMAKE_GENERATOR Ninja
     CMAKE_ARGS ${_vvl_cmake_common} "-DCMAKE_INSTALL_PREFIX=${_vvl_stage}"
-        "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-headerpad_max_install_names -Wl,-dead_strip -Wl,-dead_strip_dylibs"
+        "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-headerpad_max_install_names ${_vvl_link_policy}"
         -DUPDATE_DEPS=OFF -DBUILD_TESTS=OFF -DBUILD_WERROR=OFF -DUSE_MIMALLOC=OFF -DVVL_CODEGEN=OFF
     BUILD_COMMAND   "${CMAKE_COMMAND}" --build <BINARY_DIR> --parallel "${FLAGON_BUILD_JOBS}"
     INSTALL_COMMAND "${CMAKE_COMMAND}" --install <BINARY_DIR>
@@ -138,6 +139,18 @@ set_tests_properties(flagon_media_unit flagon_wm_queue_unit flagon_http_unit
     "ASAN_OPTIONS=string_append::detect_leaks=1:leak_check_at_exit=1:exitcode=77:halt_on_error=1;LSAN_OPTIONS=string_prepend:suppressions=${CMAKE_SOURCE_DIR}/tests/lsan-darwin.supp:;LSAN_OPTIONS=string_append::detect_leaks=1:leak_check_at_exit=1:exitcode=77;UBSAN_OPTIONS=string_append::detect_leaks=1:leak_check_at_exit=1:exitcode=77:halt_on_error=1")
 
 # --- proton (Wine contracts, sanitizers, loadorder) ---
+_flagon_add_test(build_policy "host;bundle"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/build-policy-test.py")
+_flagon_add_test(proton_build_policy "proton;host"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/proton-build-policy-test.py")
+_flagon_add_test(meson_build_policy "host;bundle"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/meson-build-policy-test.py")
+_flagon_add_test(package_stripping "host;bundle"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/package-stripping.py"
+        --cmake "${CMAKE_COMMAND}" --llvm-bin "${FLAGON_LLVM_HOST_BIN}"
+        --native-strip "${FLAGON_NATIVE_STRIP_EXECUTABLE}")
+_flagon_add_test(build_codegen_functions "proton;host"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/build-codegen-functions-test.py")
 _flagon_add_test(env_contract "proton;host"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/env-contract-test.sh")
 _flagon_add_test(dxvk_host_sanitizers "dxvk;host"
