@@ -170,6 +170,8 @@ _flagon_add_test(msync_host_sanitizers "proton;host"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/msync-host-sanitizers.sh")
 _flagon_add_test(winemac_host_sanitizers "proton;host"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/winemac-host-sanitizers.sh")
+_flagon_add_test(winemac_quit "proton;host"
+    COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/winemac-quit-test.sh")
 _flagon_add_test(wine_shm_rpc_abi "proton;host"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/wine-shm-rpc-abi.sh")
 _flagon_add_test(wine_pem_import "proton;host"
@@ -220,6 +222,9 @@ _flagon_add_test(process_stream "host;bundle"
     --swiftc "${FLAGON_SWIFTC}" --sdk "${FLAGON_SWIFT_SDK}")
 _flagon_add_test(launch_coordinator "host;bundle"
     COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/launch-coordinator-test.py"
+    --swiftc "${FLAGON_SWIFTC}" --sdk "${FLAGON_SWIFT_SDK}")
+_flagon_add_test(program_launch "host;bundle"
+    COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/program-launch-test.py"
     --swiftc "${FLAGON_SWIFTC}" --sdk "${FLAGON_SWIFT_SDK}")
 _flagon_add_test(app_termination "host;bundle"
     COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/app-termination-test.py"

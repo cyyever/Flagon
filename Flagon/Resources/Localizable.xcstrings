@@ -3152,91 +3152,91 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Downloading %@..."
+            "value": "Installing %@..."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在下载 %@..."
+            "value": "正在安装 %@..."
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在下載 %@..."
+            "value": "正在安裝 %@..."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ をダウンロード中..."
+            "value": "%@ をインストール中..."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ 다운로드 중..."
+            "value": "%@ 설치 중..."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Загрузка %@..."
+            "value": "Установка %@..."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Завантаження %@..."
+            "value": "Встановлення %@..."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ wird geladen..."
+            "value": "%@ wird installiert..."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Téléchargement de %@..."
+            "value": "Installation de %@..."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Descargando %@..."
+            "value": "Instalando %@..."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Baixando %@..."
+            "value": "Instalando %@..."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Download di %@..."
+            "value": "Installazione di %@..."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pobieranie %@..."
+            "value": "Instalowanie %@..."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ indiriliyor..."
+            "value": "%@ yükleniyor..."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "กำลังดาวน์โหลด %@..."
+            "value": "กำลังติดตั้ง %@..."
           }
         }
       }

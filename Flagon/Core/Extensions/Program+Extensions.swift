@@ -43,6 +43,7 @@ extension Program {
     private func launchReserved() async {
         guard !Task.isCancelled else { return }
         let isSteam = Steam.isSteamClient(url)
+        let isMSI = url.pathExtension.lowercased() == "msi"
         // Steam is single-instance: if a client is already running, warn and do not
         // start a second (their CEF trees would fight over the one -steampid). If
         // none is running, stop confirmed Steam helpers left by the old client.
@@ -64,7 +65,9 @@ extension Program {
                 )
             } else {
                 let displayName = url.deletingPathExtension().lastPathComponent
-                let format = NSLocalizedString("launch.startingProgram", value: "Starting %@…", comment: "")
+                let format = NSLocalizedString(
+                    isMSI ? "menu.platformInstalling" : "launch.startingProgram",
+                    value: isMSI ? "Installing %@…" : "Starting %@…", comment: "")
                 await bottle.beginLaunching(url, status: String(format: format, displayName), progress: 0.18)
             }
 
@@ -75,12 +78,17 @@ extension Program {
                 GogGalaxy.clearStaleLocks(in: bottle)
             }
             try await Wine.runProgram(
-                at: url, bottle: bottle, environment: generateEnvironment()
+                at: url, bottle: bottle, environment: generateEnvironment(), waitForExit: isMSI
             )
-            await waitForLaunchWindow(isSteam: isSteam)
+            if isMSI {
+                await MainActor.run { bottle.refreshProgramLibrary() }
+            } else {
+                await waitForLaunchWindow(isSteam: isSteam)
+            }
         } catch {
+            if isMSI { await MainActor.run { bottle.refreshProgramLibrary() } }
             await bottle.endLaunching(url)
-            await showRunError(message: error.localizedDescription)
+            if !isMSI || !(error is CancellationError) { await showRunError(message: error.localizedDescription) }
             return
         }
         await bottle.endLaunching(url)
