@@ -33,12 +33,19 @@ import Foundation
 /// in a *different* bottle, and the caller then skips cleanup that the bottle in
 /// front of it needed.
 enum WineProcesses {
-    struct PinnedBottleSnapshot: Sendable, Equatable {
-        let url: URL
-        let pinnedURLs: [URL]
+    struct ProcessIdentity: Equatable, Sendable {
+        let pid: pid_t
+        let executable: String
+        let startedSeconds: UInt64
+        let startedMicroseconds: UInt64
     }
 
-    private struct PinnedBottleTarget {
+    struct ProgramBottleSnapshot: Sendable, Equatable {
+        let url: URL
+        let programURLs: [URL]
+    }
+
+    private struct ProgramBottleTarget {
         let url: URL
         let prefix: String
         let pins: [(url: URL, exeLower: String)]
@@ -47,45 +54,46 @@ enum WineProcesses {
     private static let runtimeExecutables: Set<String> = {
         let runtime = Bundle.main.bundleURL.appending(path: "Contents/Helpers/Game.app/Contents")
         let bundled = [runtime.appending(path: "MacOS/wine"), runtime.appending(path: "Helpers/wineserver")]
-        return Set(bundled.flatMap { url -> [String] in
-            var paths = [url.path, url.resolvingSymlinksInPath().standardizedFileURL.path]
-            if let resolved = realpath(url.path, nil) {
-                paths.append(String(cString: resolved))
-                free(resolved)
-            }
-            return paths
-        })
+        return Set(
+            bundled.flatMap { url -> [String] in
+                var paths = [url.path, url.resolvingSymlinksInPath().standardizedFileURL.path]
+                if let resolved = realpath(url.path, nil) {
+                    paths.append(String(cString: resolved))
+                    free(resolved)
+                }
+                return paths
+            })
     }()
 
     /// Copy model state before leaving the main actor. Resolving paths and
     /// querying processes happen later, using only these immutable values.
-    @MainActor static func pinnedSnapshots(for bottles: [Bottle]) -> [PinnedBottleSnapshot] {
-        bottles.map { PinnedBottleSnapshot(url: $0.url, pinnedURLs: $0.settings.pins.compactMap(\.url)) }
+    @MainActor static func programSnapshots(for bottles: [Bottle]) -> [ProgramBottleSnapshot] {
+        bottles.map { ProgramBottleSnapshot(url: $0.url, programURLs: $0.visibleProgramURLs) }
     }
 
-    @MainActor static func refreshPinnedPrograms(in bottles: [Bottle]) async {
-        let requests = pinnedSnapshots(for: bottles)
+    @MainActor static func refreshRunningPrograms(in bottles: [Bottle]) async {
+        let requests = programSnapshots(for: bottles)
         let results = await Task.detached(priority: .utility) {
-            runningPinnedURLs(for: requests)
+            runningProgramURLs(for: requests)
         }.value
         guard !Task.isCancelled else { return }
         for (bottle, request) in zip(bottles, requests) {
-            // A pin may change while the process query is running.
-            guard pinnedSnapshots(for: [bottle]).first == request else { continue }
+            // The visible program list may change while the process query is running.
+            guard programSnapshots(for: [bottle]).first == request else { continue }
             bottle.updateRunningPrograms(results[request.url] ?? [])
         }
     }
 
-    /// Returns standardized pinned URLs running in each bottle, matched by argv
+    /// Returns standardized visible URLs running in each bottle, matched by argv
     /// filename and either cwd or WINEPREFIX. One process pass covers all targets.
-    static func runningPinnedURLs(for snapshots: [PinnedBottleSnapshot]) -> [URL: Set<URL>] {
-        let targets: [PinnedBottleTarget] =
+    static func runningProgramURLs(for snapshots: [ProgramBottleSnapshot]) -> [URL: Set<URL>] {
+        let targets: [ProgramBottleTarget] =
             snapshots.compactMap { snapshot in
-                let pins: [(URL, String)] = snapshot.pinnedURLs.map { url in
+                let pins: [(URL, String)] = snapshot.programURLs.map { url in
                     return (url.standardizedFileURL, url.lastPathComponent.lowercased())
                 }
                 guard !pins.isEmpty else { return nil }
-                return PinnedBottleTarget(
+                return ProgramBottleTarget(
                     url: snapshot.url,
                     prefix: snapshot.url.resolvingSymlinksInPath().standardizedFileURL.path,
                     pins: pins
@@ -227,9 +235,50 @@ enum WineProcesses {
         return path
     }
 
+    /// Capture the process generation as well as its bundled executable before
+    /// signalling a PID. A recycled PID must never inherit an earlier target.
+    static func identity(_ pid: pid_t) -> ProcessIdentity? {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+        var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        guard let executable = executablePath(pid, buffer: &buffer), runtimeExecutables.contains(executable) else {
+            return nil
+        }
+        return ProcessIdentity(
+            pid: pid, executable: executable,
+            startedSeconds: info.pbi_start_tvsec, startedMicroseconds: info.pbi_start_tvusec)
+    }
+
+    /// An unreadable executable/argv is not proof of exit. Check the original
+    /// generation directly; a zombie has exited even if its parent has not reaped it.
+    static func isRunning(_ identity: ProcessIdentity) -> Bool {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(identity.pid, PROC_PIDTBSDINFO, 0, &info, size) == size else {
+            // libproc may no longer expose a zombie, while kill(pid, 0) still
+            // succeeds until its parent calls waitpid. KERN_PROC_PID retains it.
+            var process = kinfo_proc()
+            var processSize = MemoryLayout<kinfo_proc>.size
+            var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, identity.pid]
+            if sysctl(&mib, UInt32(mib.count), &process, &processSize, nil, 0) == 0 {
+                if processSize == 0 { return false }
+                if processSize == MemoryLayout<kinfo_proc>.size {
+                    let started = process.kp_proc.p_un.__p_starttime
+                    return UInt64(exactly: started.tv_sec) == identity.startedSeconds
+                        && UInt64(exactly: started.tv_usec) == identity.startedMicroseconds
+                        && process.kp_proc.p_stat != SZOMB
+                }
+            }
+            return !(kill(identity.pid, 0) != 0 && errno == ESRCH)
+        }
+        return info.pbi_start_tvsec == identity.startedSeconds
+            && info.pbi_start_tvusec == identity.startedMicroseconds && info.pbi_status != SZOMB
+    }
+
     /// The exec path + argv and individual environment variables of `pid`, via
     /// `sysctl(KERN_PROCARGS2)`. Returns nil when the process is gone or unreadable.
-    static func argvAndEnv(_ pid: pid_t) -> (argv: String, env: [String: String])? {
+    static func argvAndEnv(_ pid: pid_t) -> (argv: String, env: [String: String], arguments: [String])? {
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
         var size = 0
         guard sysctl(&mib, UInt32(mib.count), nil, &size, nil, 0) == 0,
@@ -250,10 +299,12 @@ enum WineProcesses {
         }
         var argvParts: [String] = []
         if let execPath = nextString() { argvParts.append(execPath) }
+        var arguments: [String] = []
         while index < buffer.count, buffer[index] == 0 { index += 1 }  // padding before argv
         var read: Int32 = 0
         while read < argc, index < buffer.count, let arg = nextString() {
             argvParts.append(arg)
+            arguments.append(arg)
             read += 1
         }
         var environment: [String: String] = [:]
@@ -262,6 +313,6 @@ enum WineProcesses {
             guard let separator = env.firstIndex(of: "=") else { continue }
             environment[String(env[..<separator])] = String(env[env.index(after: separator)...])
         }
-        return (argvParts.joined(separator: " "), environment)
+        return (argvParts.joined(separator: " "), environment, arguments)
     }
 }

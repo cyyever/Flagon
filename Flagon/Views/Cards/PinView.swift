@@ -246,11 +246,13 @@ struct PinView: View {
             guard !isLaunching && !isRunning else { return }
             program.run()
         }
-        .accessibilityAction(named: Text("button.rename")) {
-            showRenameSheet.toggle()
-        }
-        .accessibilityAction(named: Text("button.showInFinder")) {
-            NSWorkspace.shared.activateFileViewerSelecting([program.url])
+        .accessibilityActions {
+            if program.pinned {
+                Button("button.rename") { showRenameSheet.toggle() }
+            }
+            Button("button.showInFinder") {
+                NSWorkspace.shared.activateFileViewerSelecting([program.url])
+            }
         }
         .sheet(isPresented: $showRenameSheet) {
             RenameView("rename.pin.title", name: name) { newName in
@@ -291,7 +293,7 @@ private extension PinView {
             Divider()
         }
 
-        ProgramMenuView(program: program, path: $path)
+        ProgramMenuView(program: program, path: $path, pinName: pin.name)
 
         Divider()
 
@@ -302,10 +304,12 @@ private extension PinView {
 
         Divider()
 
-        Button("button.rename", systemImage: "pencil.line") {
-            showRenameSheet.toggle()
+        if program.pinned {
+            Button("button.rename", systemImage: "pencil.line") {
+                showRenameSheet.toggle()
+            }
+            .labelStyle(.titleAndIcon)
         }
-        .labelStyle(.titleAndIcon)
         Button("button.showInFinder", systemImage: "folder") {
             NSWorkspace.shared.activateFileViewerSelecting([program.url])
         }

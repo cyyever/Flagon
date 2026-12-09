@@ -45,36 +45,35 @@ extension Program {
         let isSteam = Steam.isSteamClient(url)
         // Steam is single-instance: if a client is already running, warn and do not
         // start a second (their CEF trees would fight over the one -steampid). If
-        // none is running, reap any orphaned Steam processes — crash / wineserver-kill
-        // leftovers, including the background service — so the new one starts clean.
-        if isSteam {
-            if Steam.isSteamRunning() {
-                await showSteamAlreadyRunningAlert()
-                return
-            }
-            await bottle.beginLaunching(
-                url,
-                status: String(localized: "launch.preparingSteam", defaultValue: "Preparing Steam…"),
-                progress: 0.12
-            )
-            await Steam.reapSteamProcesses(in: bottle)
-            await bottle.updateLaunchingStatus(
-                String(localized: "launch.startingSteam", defaultValue: "Starting Steam…"),
-                progress: 0.24
-            )
-        } else {
-            let displayName = url.deletingPathExtension().lastPathComponent
-            let format = NSLocalizedString("launch.startingProgram", value: "Starting %@…", comment: "")
-            await bottle.beginLaunching(url, status: String(format: format, displayName), progress: 0.18)
-        }
-
-        // GOG Galaxy is single-instance too, but decides that from lock files that
-        // outlive a killed process — leaving every later launch to quit silently
-        // (exit 0, nothing on screen). Clear them when no client is running.
-        if GogGalaxy.isGalaxyClient(url), !GogGalaxy.isGalaxyRunning(in: bottle) {
-            GogGalaxy.clearStaleLocks(in: bottle)
-        }
+        // none is running, stop confirmed Steam helpers left by the old client.
         do {
+            if isSteam {
+                if Steam.isSteamRunning() {
+                    await showSteamAlreadyRunningAlert()
+                    return
+                }
+                await bottle.beginLaunching(
+                    url,
+                    status: String(localized: "launch.preparingSteam", defaultValue: "Preparing Steam…"),
+                    progress: 0.12
+                )
+                try await Steam.reapSteamProcesses(in: bottle)
+                await bottle.updateLaunchingStatus(
+                    String(localized: "launch.startingSteam", defaultValue: "Starting Steam…"),
+                    progress: 0.24
+                )
+            } else {
+                let displayName = url.deletingPathExtension().lastPathComponent
+                let format = NSLocalizedString("launch.startingProgram", value: "Starting %@…", comment: "")
+                await bottle.beginLaunching(url, status: String(format: format, displayName), progress: 0.18)
+            }
+
+            // GOG Galaxy is single-instance too, but decides that from lock files that
+            // outlive a killed process — leaving every later launch to quit silently
+            // (exit 0, nothing on screen). Clear them when no client is running.
+            if GogGalaxy.isGalaxyClient(url), !GogGalaxy.isGalaxyRunning(in: bottle) {
+                GogGalaxy.clearStaleLocks(in: bottle)
+            }
             try await Wine.runProgram(
                 at: url, bottle: bottle, environment: generateEnvironment()
             )
@@ -85,7 +84,7 @@ extension Program {
             return
         }
         await bottle.endLaunching(url)
-        await WineProcesses.refreshPinnedPrograms(in: [bottle])
+        await WineProcesses.refreshRunningPrograms(in: [bottle])
     }
 
     private func waitForLaunchWindow(isSteam: Bool) async {

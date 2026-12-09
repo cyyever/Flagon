@@ -153,6 +153,9 @@ _flagon_add_test(pe_import_closure "proton;installed;bundle"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/cmake/scripts/VerifyPEImports.py")
 _flagon_add_test(pe_import_closure_fixtures "host;bundle"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/pe-import-closure-test.py")
+_flagon_add_test(msi_dialog_dpi "proton;installed"
+    COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/msi-dialog-dpi-test.sh")
+set_tests_properties(msi_dialog_dpi PROPERTIES TIMEOUT 600)
 _flagon_add_test(build_codegen_functions "proton;host"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/build-codegen-functions-test.py")
 _flagon_add_test(env_contract "proton;host"
@@ -206,6 +209,9 @@ _flagon_add_test(app_install "host;bundle"
 _flagon_add_test(wine_processes "host;bundle"
     COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/wine-processes-test.py"
         --swiftc "${FLAGON_SWIFTC}" --sdk "${FLAGON_SWIFT_SDK}")
+_flagon_add_test(steam_reaper "host;bundle"
+    COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/steam-reaper-test.py"
+        --swiftc "${FLAGON_SWIFTC}" --sdk "${FLAGON_SWIFT_SDK}")
 _flagon_add_test(bottle_storage "host;bundle"
     COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/bottle-storage-test.py"
         --swiftc "${FLAGON_SWIFTC}" --sdk "${FLAGON_SWIFT_SDK}")
@@ -214,6 +220,9 @@ _flagon_add_test(process_stream "host;bundle"
     --swiftc "${FLAGON_SWIFTC}" --sdk "${FLAGON_SWIFT_SDK}")
 _flagon_add_test(launch_coordinator "host;bundle"
     COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/launch-coordinator-test.py"
+    --swiftc "${FLAGON_SWIFTC}" --sdk "${FLAGON_SWIFT_SDK}")
+_flagon_add_test(app_termination "host;bundle"
+    COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/app-termination-test.py"
     --swiftc "${FLAGON_SWIFTC}" --sdk "${FLAGON_SWIFT_SDK}")
 _flagon_add_test(license_bundle "host"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/license-bundle-test.py")

@@ -37,18 +37,21 @@ public final class Program: ObservableObject, Equatable, Hashable, Identifiable,
     }
 
     public var pinned: Bool {
-        get { bottle.settings.pins.contains(where: { $0.url == url }) }
+        get { bottle.settings.pins.contains(where: { $0.url.map(BottlePaths.identity) == BottlePaths.identity(url) }) }
         set {
-            if newValue && !pinned {
-                bottle.settings.pins.append(
-                    PinnedProgram(
-                        name: name.replacingOccurrences(of: ".exe", with: ""),
-                        url: url
-                    ))
+            if newValue {
+                pin()
             } else if !newValue && pinned {
-                bottle.settings.pins.removeAll(where: { $0.url == url })
+                let identity = BottlePaths.identity(url)
+                bottle.settings.pins.removeAll(where: { $0.url.map(BottlePaths.identity) == identity })
             }
         }
+    }
+
+    public func pin(name: String? = nil) {
+        guard !pinned else { return }
+        bottle.settings.pins.append(
+            PinnedProgram(name: name ?? self.name.replacingOccurrences(of: ".exe", with: ""), url: url))
     }
 
     public let peFile: PEFile?

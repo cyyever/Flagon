@@ -42,10 +42,22 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func applicationWillTerminate(_: Notification) {
-        if UserDefaults.standard.bool(forKey: "killOnTerminate") {
-            FlagonApp.killBottles()
-        }
+    private let termination = AppTerminationRequest()
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        termination.request(
+            stopEnabled: UserDefaults.standard.bool(forKey: "killOnTerminate"),
+            stop: { try await FlagonApp.stopBottlesForTermination() },
+            reply: { result in
+                switch result {
+                case .success:
+                    sender.reply(toApplicationShouldTerminate: true)
+                case .failure(let error):
+                    sender.reply(toApplicationShouldTerminate: false)
+                    sender.presentError(error)
+                }
+            }
+        ) ? .terminateLater : .terminateNow
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool {
@@ -82,5 +94,33 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 print("Failed to move the app: \(error)")
             }
         }
+    }
+}
+
+/// Keeps the application alive until its requested cleanup has completed.
+@MainActor
+final class AppTerminationRequest {
+    private var pending: Task<Void, Never>?
+
+    /// Returns true while an asynchronous termination reply is pending.
+    func request(
+        stopEnabled: Bool,
+        stop: @escaping @MainActor () async throws -> Void,
+        reply: @escaping @MainActor (Result<Void, Error>) -> Void
+    ) -> Bool {
+        if pending != nil { return true }
+        guard stopEnabled else { return false }
+        pending = Task {
+            let result: Result<Void, Error>
+            do {
+                try await stop()
+                result = .success(())
+            } catch {
+                result = .failure(error)
+            }
+            pending = nil
+            reply(result)
+        }
+        return true
     }
 }

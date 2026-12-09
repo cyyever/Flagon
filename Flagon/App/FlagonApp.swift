@@ -115,6 +115,18 @@ struct FlagonApp: App {
         }
     }
 
+    @MainActor
+    static func stopBottlesForTermination() async throws {
+        let prefixes = BottleVM.shared.bottles.map(\.url)
+        Wine.beginTermination()
+        do {
+            try await Wine.stopBottles(at: prefixes)
+        } catch {
+            Wine.cancelTermination()
+            throw error
+        }
+    }
+
     static func openLogsFolder() {
         NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: Wine.logsFolder.path)
     }

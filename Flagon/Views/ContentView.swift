@@ -88,6 +88,17 @@ struct ContentView: View {
                             SharedAppGroupView(bottle: bottle, gridLayout: gridLayout, path: $path)
                                 .id(ObjectIdentifier(bottle))
                         }
+
+                        if availableBottles.contains(where: { !$0.installedPrograms.isEmpty }) {
+                            Text("library.installedPlatforms")
+                                .font(FlagonTheme.titleFont(size: 12, weight: .medium))
+                                .foregroundStyle(gold)
+                            LazyVGrid(columns: gridLayout, alignment: .leading, spacing: 16) {
+                                ForEach(availableBottles) { bottle in
+                                    InstalledPlatformCards(bottle: bottle, path: $path)
+                                }
+                            }
+                        }
                     }
                     .padding(24)
                 }
@@ -156,7 +167,7 @@ struct ContentView: View {
         .task(id: scenePhase == .active ? bottleVM.bottles.map(ObjectIdentifier.init) : []) {
             guard scenePhase == .active, !bottleVM.bottles.isEmpty else { return }
             while !Task.isCancelled {
-                await WineProcesses.refreshPinnedPrograms(in: bottleVM.bottles)
+                await WineProcesses.refreshRunningPrograms(in: bottleVM.bottles)
                 try? await Task.sleep(for: .seconds(2.5))
             }
         }
@@ -249,6 +260,7 @@ private extension ContentView {
                         pendingInstall?.progress = fraction
                     }
                 }
+                bottleVM.loadBottles()
             } catch {
                 installError = error.localizedDescription
             }
@@ -287,6 +299,7 @@ private extension ContentView {
                 if !program.pinned { program.pinned = true }
                 pendingInstall = nil
                 await program.launch()
+                bottleVM.loadBottles()
             } catch {
                 installError = error.localizedDescription
                 pendingInstall = nil
@@ -294,6 +307,21 @@ private extension ContentView {
         }
     }
 
+}
+
+private struct InstalledPlatformCards: View {
+    @ObservedObject var bottle: Bottle
+    @Binding var path: NavigationPath
+
+    var body: some View {
+        ForEach(bottle.installedPrograms) { entry in
+            PinView(
+                bottle: bottle, programURL: entry.url,
+                pin: PinnedProgram(name: entry.platform.name, url: entry.url), path: $path
+            )
+            .accessibilityIdentifier("installed." + entry.platform.id)
+        }
+    }
 }
 
 private struct PendingInstallCard: View {
@@ -401,9 +429,6 @@ private struct StandaloneAppCard: View {
                 path: $path
             )
             .id(pinnedProgram.id)
-            .onChange(of: bottle.settings.pins.count) {
-                BottleVM.shared.objectWillChange.send()
-            }
         }
     }
 }
@@ -444,8 +469,5 @@ private struct SharedAppGroupView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(FlagonTheme.trayBorder(for: colorScheme), lineWidth: 0.75)
         )
-        .onChange(of: bottle.settings.pins.count) {
-            BottleVM.shared.objectWillChange.send()
-        }
     }
 }

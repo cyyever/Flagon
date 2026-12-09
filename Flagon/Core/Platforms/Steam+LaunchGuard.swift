@@ -22,15 +22,6 @@ import Foundation
 
 // Single-instance launch guard: keeps Steam to one clean CEF login tree.
 public enum Steam {
-    /// Substrings unique to Steam's Wine-side process tree — the client `steam.exe`,
-    /// its CEF host `steamwebhelper` / `cef.win64` / `cef.win32` subprocesses, and
-    /// the background `steamservice` / `steamerrorreporter`. Matched against each
-    /// process's argv (see `matchingPIDs`); none appears in the Flagon launcher's own
-    /// argv, and a reap only runs before starting a new Steam, so it can neither kill
-    /// Flagon itself nor a launch in flight.
-    private static let steamProcessPatterns =
-        ["steam.exe", "steamwebhelper", "cef.win64", "cef.win32", "steamservice", "steamerrorreporter"]
-
     /// True when a Steam client (`steam.exe`) is already running in any bottle.
     public static func isSteamRunning() -> Bool {
         !WineProcesses.matching(patterns: ["steam.exe"]).isEmpty
@@ -42,50 +33,13 @@ public enum Steam {
         url.lastPathComponent.caseInsensitiveCompare("Steam.exe") == .orderedSame
     }
 
-    /// Clear everything Steam left behind so a fresh launch starts clean — kill the
-    /// client, its CEF login trees, and the background service, then the bottle's
-    /// wineserver. Call only when no live client is running (`isSteamRunning` is false).
-    ///
-    /// Two things must be cleared. (1) Steam's mutex does not survive Wine's wineserver
-    /// lifecycle: when the server is killed or restarts (Wine rebuilds, `wineserver -k`,
-    /// crashes), running `steamwebhelper` trees reparent to launchd (PPID 1) and detach
-    /// from the new server — `wineserver -k` can no longer reach them, so they are
-    /// killed directly. (2) The old wineserver itself: an orphaned/detached one keeps a
-    /// Steam bound to a dead session whose windows macOS no longer maps (the
-    /// invisible-Steam trap). It is found by its `WINEPREFIX` environment and killed
-    /// with `kill(2)` — not `wineserver -k`, which can't reach a detached session.
-    public static func reapSteamProcesses(in bottle: Bottle) async {
-        let prefix = bottle.url.path(percentEncoded: false)
-        let staleSteam = WineProcesses.matching(patterns: steamProcessPatterns, in: bottle)
-        if !staleSteam.isEmpty {
-            for pid in staleSteam {
-                kill(pid, SIGKILL)
-            }
-            // SIGKILL is prompt, but reparented children can take a moment to
-            // disappear; wait (bounded ~5s) before clearing the server.
-            for _ in 0..<25 {
-                if WineProcesses.matching(patterns: steamProcessPatterns, in: bottle).isEmpty { break }
-                try? await Task.sleep(for: .milliseconds(200))
-            }
-        }
-        // Kill the bottle's whole Wine tree by working directory, not by name:
-        // the wineserver plus its detached service processes (services.exe,
-        // svchost.exe, plugplay.exe, rpcss.exe, tabtip.exe, winedevice.exe,
-        // explorer.exe). Once these reparent to launchd their argv/env go
-        // unreadable via KERN_PROCARGS2, so the pattern and WINEPREFIX-env
-        // matchers above never see them, and killing the server does not
-        // cascade to PPID-1 children — so they leak and pile up across every
-        // server death (crash, `wineserver -k`, Wine rebuild). Their cwd stays
-        // inside this bottle's prefix, readable via proc_pidinfo, and scoped to
-        // this bottle so another bottle's Wine is never touched.
-        for pid in WineProcesses.withWorkingDirectory(under: prefix) {
-            kill(pid, SIGKILL)
-        }
-        // Belt and suspenders: a wineserver whose cwd is not under the prefix
-        // is still caught by its WINEPREFIX environment.
-        for pid in WineProcesses.wineservers(forPrefix: prefix) {
-            kill(pid, SIGKILL)
-        }
+    /// Stop confirmed Steam helpers left after the client exits. Other apps and
+    /// the bottle's services/server remain available for reuse.
+    public static func reapSteamProcesses(in bottle: Bottle) async throws {
+        let prefix = bottle.url.resolvingSymlinksInPath().standardizedFileURL
+        let staleSteam = WineProcesses.all().compactMap { SteamProcessReaper.target($0, in: prefix) }
+        guard !staleSteam.isEmpty else { return }
+        try await SteamProcessReaper.stop(staleSteam, in: prefix)
     }
 
     /// True when any Wine process running inside `bottle` has mapped a visible,

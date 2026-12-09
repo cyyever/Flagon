@@ -27,6 +27,7 @@ public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, 
     @Published public var settings: BottleSettings {
         didSet {
             if settings != oldValue { saveSettings() }
+            if settings.pins != oldValue.pins { updateProgramLibrary() }
         }
     }
     public var isAvailable: Bool {
@@ -91,23 +92,57 @@ public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, 
         }
     }
 
-    public struct PinnedProgramEntry: Identifiable {
+    public struct PinnedProgramEntry: Identifiable, Equatable {
         public let pin: PinnedProgram
         public let url: URL
         public let id: String
     }
 
-    /// Available pins without loading program settings or parsing executables.
-    /// Each card owns its program model for the lifetime of that card.
-    public var pinnedPrograms: [PinnedProgramEntry] {
-        var seen: Set<URL> = []
-        return settings.pins.compactMap { pin in
+    public struct InstalledPlatformEntry: Identifiable, Equatable {
+        public let platform: GamingPlatform
+        public let url: URL
+        public var id: String { "\(platform.id)//\(url)" }
+    }
+
+    @Published public private(set) var pinnedPrograms: [PinnedProgramEntry] = []
+    @Published public private(set) var installedPrograms: [InstalledPlatformEntry] = []
+    private var detectedPlatforms: [(entry: InstalledPlatformEntry, candidates: Set<String>)] = []
+
+    /// In-memory display snapshot shared with process polling; never probes disk.
+    public var visibleProgramURLs: [URL] {
+        pinnedPrograms.map(\.url) + installedPrograms.map(\.url)
+    }
+
+    /// Refresh on activation/load or installer completion, not while rendering
+    /// cards or polling processes. Installation facts are never persisted here.
+    public func refreshProgramLibrary() {
+        detectedPlatforms =
+            isAvailable
+            ? GamingPlatform.all.compactMap { platform in
+                guard let client = platform.installedExecutable(in: url) else { return nil }
+                let candidates = Set(platform.executableCandidates(in: url).map(BottlePaths.identity))
+                return (InstalledPlatformEntry(platform: platform, url: client), candidates)
+            } : []
+        updateProgramLibrary()
+    }
+
+    private func updateProgramLibrary() {
+        var seen: Set<String> = []
+        let pins = settings.pins.compactMap { pin -> PinnedProgramEntry? in
             guard let url = pin.url,
-                seen.insert(url.standardizedFileURL).inserted,
-                FileManager.default.fileExists(atPath: url.path(percentEncoded: false))
+                BottlePaths.isRegularFile(url),
+                seen.insert(BottlePaths.identity(url)).inserted
             else { return nil }
             return PinnedProgramEntry(pin: pin, url: url, id: "\(pin.name)//\(url)")
         }
+        let installed = detectedPlatforms.compactMap { detected -> InstalledPlatformEntry? in
+            guard seen.isDisjoint(with: detected.candidates),
+                seen.insert(BottlePaths.identity(detected.entry.url)).inserted
+            else { return nil }
+            return detected.entry
+        }
+        if pinnedPrograms != pins { pinnedPrograms = pins }
+        if installedPrograms != installed { installedPrograms = installed }
     }
 
     public init(bottleUrl: URL) {
@@ -123,6 +158,7 @@ public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, 
             )
             self.settings = BottleSettings()
         }
+        refreshProgramLibrary()
     }
 
     /// Encode and save the bottle settings

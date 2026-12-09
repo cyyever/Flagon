@@ -16,6 +16,7 @@
 //  If not, see https://www.gnu.org/licenses/.
 //
 
+import Combine
 import Foundation
 
 // swiftlint:disable:next todo
@@ -24,21 +25,30 @@ final class BottleVM: ObservableObject, @unchecked Sendable {
     @MainActor static let shared = BottleVM()
 
     var bottlesList = BottleData()
-    @Published var bottles: [Bottle] = []
+    @Published var bottles: [Bottle] = [] {
+        didSet {
+            guard bottles.map(ObjectIdentifier.init) != oldValue.map(ObjectIdentifier.init) else { return }
+            bottleObservers = bottles.map { bottle in
+                bottle.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in
+                    self?.objectWillChange.send()
+                }
+            }
+        }
+    }
+    private var bottleObservers: [AnyCancellable] = []
 
     @MainActor
     func loadBottles() {
         bottles = bottlesList.loadBottles(reusing: bottles)
+        for bottle in bottles { bottle.refreshProgramLibrary() }
     }
 
     /// Finds the existing available environment whose directory contains `fileURL`.
     @MainActor
     func bottleContaining(fileURL: URL) -> Bottle? {
-        let targetPath = fileURL.standardizedFileURL.path(percentEncoded: false)
         return bottles.first { bottle in
             guard bottle.isAvailable else { return false }
-            let prefix = bottle.url.standardizedFileURL.path(percentEncoded: false)
-            return targetPath == prefix || targetPath.hasPrefix(prefix + "/")
+            return BottlePaths.contains(fileURL, in: bottle.url)
         }
     }
 
@@ -47,17 +57,9 @@ final class BottleVM: ObservableObject, @unchecked Sendable {
     /// otherwise creates a dedicated isolated environment for it.
     func bottleForPlatform(_ platform: GamingPlatform) async throws -> Bottle {
         let existing = await MainActor.run {
-            self.bottles.first { bottle in
-                guard bottle.isAvailable else { return false }
-                let hasExecutable = platform.installedExecutablePaths.contains { relPath in
-                    FileManager.default.fileExists(
-                        atPath: bottle.url.appending(path: "drive_c").appending(path: relPath).path(
-                            percentEncoded: false)
-                    )
-                }
-                return hasExecutable
-                    || bottle.settings.name.caseInsensitiveCompare(platform.name) == .orderedSame
-            }
+            let available = self.bottles.filter(\.isAvailable)
+            return available.first { platform.installedExecutable(in: $0.url) != nil }
+                ?? available.first { $0.settings.name.caseInsensitiveCompare(platform.name) == .orderedSame }
         }
         if let existing {
             return existing

@@ -18,8 +18,19 @@
 
 import Foundation
 import OSLog
+import Synchronization
 
 public class Wine {
+    private static let terminating = Mutex(false)
+
+    static func beginTermination() {
+        terminating.withLock { $0 = true }
+    }
+
+    static func cancelTermination() {
+        terminating.withLock { $0 = false }
+    }
+
     /// Run a process on a executable file given by the `executableURL`
     private static func runProcess(
         name: String? = nil, args: [String], environment: [String: String], executableURL: URL, directory: URL? = nil,
@@ -44,9 +55,12 @@ public class Wine {
         Logger.wineKit.info("Running: \(executableURL.path) \(args.joined(separator: " "))")
         Logger.wineKit.info("Environment: \(environment.map { "\($0.key)=\($0.value)" }.joined(separator: " "))")
 
-        return try process.runStream(
-            name: name ?? args.joined(separator: " "), fileHandle: fileHandle
-        )
+        return try terminating.withLock { stopping in
+            guard !stopping else { throw CancellationError() }
+            return try process.runStream(
+                name: name ?? args.joined(separator: " "), fileHandle: fileHandle
+            )
+        }
     }
 
     /// Run a `wine` process with the given arguments and environment variables returning a stream of output
@@ -173,7 +187,10 @@ public class Wine {
         }
         Logger.wineKit.info("Launching: \(launchArgs.joined(separator: " "))")
         try Task.checkCancellation()
-        try process.run()
+        try Self.terminating.withLock { stopping in
+            guard !stopping else { throw CancellationError() }
+            try process.run()
+        }
 
         // Direct `.exe` launch: `process` is the app itself, so return immediately.
         if directExe { return }
@@ -215,6 +232,48 @@ public class Wine {
             } catch {
                 Logger.wineKit.warning("Failed to kill wineserver: \(error.localizedDescription)")
             }
+        }
+    }
+
+    /// Await this app's server shutdown for every selected prefix, with one
+    /// shared deadline. No unrelated runtime or unscoped process is terminated.
+    static func stopBottles(at urls: [URL]) async throws {
+        let prefixes = Set(urls.map { $0.resolvingSymlinksInPath().standardizedFileURL })
+        guard !prefixes.isEmpty else { return }
+        let server = try WineRuntime.bundled().wineserverURL
+        let deadline = ContinuousClock.now.advanced(by: .seconds(8))
+        let failures = await withTaskGroup(of: String?.self, returning: [String].self) { group in
+            for prefix in prefixes {
+                group.addTask {
+                    do {
+                        try await WineServerStop.stop(prefix: prefix, executable: server, deadline: deadline)
+                        return nil
+                    } catch {
+                        return "\(prefix.lastPathComponent): \(error.localizedDescription)"
+                    }
+                }
+            }
+            var failures: [String] = []
+            for await failure in group {
+                if let failure { failures.append(failure) }
+            }
+            return failures
+        }
+        let paths = Set(prefixes.map(\.path))
+        let remaining = try await WineServerStop.waitForClients(deadline: deadline) {
+            WineProcesses.all().filter { pid in
+                if let value = WineProcesses.argvAndEnv(pid)?.env["WINEPREFIX"] {
+                    let path = URL(fileURLWithPath: value).resolvingSymlinksInPath().standardizedFileURL.path
+                    if paths.contains(path) { return true }
+                }
+                guard let cwd = WineProcesses.workingDirectory(pid) else { return false }
+                return paths.contains { cwd == $0 || cwd.hasPrefix($0.hasSuffix("/") ? $0 : $0 + "/") }
+            }
+        }
+        guard failures.isEmpty && remaining.isEmpty else {
+            Logger.wineKit.error(
+                "Quit cleanup failed: \(failures.joined(separator: "; ")); remaining Wine PIDs: \(remaining)")
+            throw WineServerStop.Failure.incomplete
         }
     }
 

@@ -21,6 +21,7 @@ import SwiftUI
 struct ProgramMenuView: View {
     @ObservedObject var program: Program
     @Binding var path: NavigationPath
+    var pinName: String? = nil
 
     var body: some View {
         Button("program.config", systemImage: "gearshape") {
@@ -28,10 +29,16 @@ struct ProgramMenuView: View {
         }
         .labelStyle(.titleAndIcon)
 
-        Button("button.unpin", systemImage: "pin") {
-            program.pinned = false
+        if program.pinned {
+            Button("button.unpin", systemImage: "pin.slash") {
+                program.pinned = false
+            }
+            .labelStyle(.titleAndIcon)
+        } else {
+            Button("button.pin", systemImage: "pin") {
+                program.pin(name: pinName)
+            }
+            .labelStyle(.titleAndIcon)
         }
-        .labelStyle(.titleAndIcon)
-        .symbolVariant(.slash)
     }
 }

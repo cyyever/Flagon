@@ -21,7 +21,47 @@ import Foundation
 
 // Non-storage dependencies; the persisted models below are production sources.
 public struct PEFile { public init(url: URL) throws {} }
-struct GamingPlatform: Sendable { let name: String; let installedExecutablePaths: [String] }
+
+@MainActor enum InstallerCalls {
+    static var downloads = 0
+    static var mono = 0
+    static var installers = 0
+    static var launched: [URL] = []
+    static var clientToInstall: URL?
+    static var failAfterInstall = false
+}
+enum InstallerProbeError: Error { case failed }
+enum NativeHttpBridge {
+    @MainActor static func download(from: URL, to: URL, displayName: String,
+                                   onStatus: (@Sendable (String, Double?) -> Void)?) async throws {
+        InstallerCalls.downloads += 1
+        try Data([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]).write(to: to)
+    }
+}
+enum WineMonoInstaller {
+    @MainActor static func ensureInstalled(in bottle: Bottle,
+                                          onStatus: (@Sendable (String, Double?) -> Void)?) async throws {
+        InstallerCalls.mono += 1
+    }
+}
+enum Wine {
+    @MainActor static func runProgram(at: URL, args: [String], bottle: Bottle, waitForExit: Bool) async throws {
+        precondition(waitForExit)
+        InstallerCalls.installers += 1
+        if let client = InstallerCalls.clientToInstall {
+            try FileManager.default.createDirectory(at: client.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("installed client".utf8).write(to: client)
+        }
+        if InstallerCalls.failAfterInstall { throw InstallerProbeError.failed }
+    }
+}
+enum GogGalaxy {
+    static func isGalaxyClient(_ url: URL) -> Bool { false }
+    static func clearStaleLocks(in bottle: Bottle) {}
+}
+extension Program {
+    func launch() async { await MainActor.run { InstallerCalls.launched.append(url) } }
+}
 
 @main @MainActor struct Probe {
     static let fm = FileManager.default
@@ -122,6 +162,135 @@ struct GamingPlatform: Sendable { let name: String; let installedExecutablePaths
         let vm = BottleVM()
         vm.bottlesList = data
         vm.bottles = [storedBottle]
+        check(vm.bottleContaining(fileURL: exe) === storedBottle,
+              "external launch reuses its existing bottle")
+        let trailingBottle = Bottle(bottleUrl: URL(fileURLWithPath: prefix.path + "/", isDirectory: true))
+        vm.bottles = [trailingBottle]
+        check(vm.bottleContaining(fileURL: exe) === trailingBottle,
+              "directory URL trailing slash does not create a new bottle")
+        let routedBottle = try await vm.bottleForExternalFile(exe)
+        check(routedBottle === trailingBottle,
+              "external-file routing retains the trailing-slash bottle object")
+        let aliasBottle = Bottle(bottleUrl: alias)
+        vm.bottles = [aliasBottle]
+        check(vm.bottleContaining(fileURL: exe) === aliasBottle,
+              "real executable matches a symlinked bottle directory")
+        vm.bottles = [storedBottle]
+        check(vm.bottleContaining(fileURL: alias.appending(path: "Launch.exe")) === storedBottle,
+              "symlinked executable path matches the real bottle directory")
+        let unusual = prefix.appending(path: "With spaces # 百分号%", directoryHint: .isDirectory)
+        try fm.createDirectory(at: unusual, withIntermediateDirectories: true)
+        let unusualExe = unusual.appending(path: "Launcher.exe")
+        try Data().write(to: unusualExe)
+        check(vm.bottleContaining(fileURL: URL(string: unusualExe.absoluteString)!) === storedBottle,
+              "percent-encoded and Unicode file URLs retain their bottle")
+        let sibling = managed.appending(path: "managed-other", directoryHint: .isDirectory)
+        try fm.createDirectory(at: sibling, withIntermediateDirectories: true)
+        let siblingExe = sibling.appending(path: "Launch.exe")
+        try Data().write(to: siblingExe)
+        check(vm.bottleContaining(fileURL: siblingExe) == nil,
+              "similar directory name does not match a bottle prefix")
+        let outsideExe = external.appending(path: "Outside.exe")
+        try Data().write(to: outsideExe)
+        let outsideLink = prefix.appending(path: "outside", directoryHint: .isDirectory)
+        try fm.createSymbolicLink(at: outsideLink, withDestinationURL: external)
+        check(vm.bottleContaining(fileURL: outsideLink.appending(path: "Outside.exe")) == nil,
+              "symlink escaping the bottle does not claim an external executable")
+        let gone = managed.appending(path: "gone", directoryHint: .isDirectory)
+        try fm.createDirectory(at: gone, withIntermediateDirectories: true)
+        let missingBottle = Bottle(bottleUrl: gone)
+        try fm.removeItem(at: gone)
+        vm.bottles = [missingBottle, storedBottle]
+        check(vm.bottleContaining(fileURL: gone.appending(path: "Launch.exe")) == nil,
+              "a deleted bottle cannot receive an external launch")
+        check(vm.bottleContaining(fileURL: URL(string: "https://example.invalid/Launch.exe")!) == nil,
+              "non-file URLs cannot match a bottle")
+        vm.bottles = [storedBottle]
+
+        // External installation is discovered from Wine files, without rewriting preferences.
+        let platformBottle = Bottle(bottleUrl: prefix)
+        platformBottle.settings.pins = []
+        let epic = GamingPlatform.all.first { $0.id == "epic" }!
+        let epic64 = epic.executableCandidates(in: prefix)[0]
+        let epic32 = epic.executableCandidates(in: prefix)[1]
+        for client in [epic64, epic32] {
+            try fm.createDirectory(at: client.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("client fixture".utf8).write(to: client)
+        }
+        let beforeDiscovery = try snapshot(root)
+        platformBottle.refreshProgramLibrary()
+        check(platformBottle.installedPrograms.map(\.url) == [epic64],
+              "externally installed launcher is visible without a pin; first candidate wins")
+        check(platformBottle.visibleProgramURLs == [epic64] && platformBottle.settings.pins.isEmpty,
+              "process polling includes the unpinned visible launcher")
+        check(try snapshot(root) == beforeDiscovery, "platform discovery persists no installation state")
+        let epicProgram = Program(url: epic32, bottle: platformBottle)
+        epicProgram.pin(name: "My Epic")
+        check(platformBottle.pinnedPrograms.first?.pin.name == "My Epic" && platformBottle.installedPrograms.isEmpty,
+              "a pin for any platform variant suppresses the discovered duplicate and keeps its name")
+        try await GamingPlatformInstaller.install(epic, in: platformBottle)
+        check(InstallerCalls.launched == [epic32] && platformBottle.settings.pins.count == 1
+              && platformBottle.settings.pins.first?.name == "My Epic",
+              "add-platform preserves the explicitly pinned variant and custom name")
+        epicProgram.pinned = false
+        platformBottle.refreshProgramLibrary()
+        check(platformBottle.settings.pins.isEmpty && platformBottle.installedPrograms.count == 1,
+              "unpin survives refresh while the installed launcher remains discoverable")
+        try fm.removeItem(at: epic64)
+        check(platformBottle.visibleProgramURLs == [epic64], "rendering and process polling use a cached snapshot")
+        platformBottle.refreshProgramLibrary()
+        check(platformBottle.installedPrograms.map(\.url) == [epic32], "refresh observes a removed preferred variant")
+        epicProgram.pin(name: "Retain preference")
+        try fm.removeItem(at: epic32)
+        platformBottle.refreshProgramLibrary()
+        check(platformBottle.visibleProgramURLs.isEmpty && platformBottle.settings.pins.count == 1,
+              "uninstalled clients disappear without deleting user preferences")
+        try fm.createDirectory(at: epic64, withIntermediateDirectories: true)
+        check(epic.installedExecutable(in: prefix) == nil, "directory named exe is not an installed launcher")
+        try fm.removeItem(at: epic64)
+        try Data("client fixture".utf8).write(to: epic64)
+        let emptyNamed = try await vm.createIsolatedBottle(named: epic.name)
+        vm.bottles = [emptyNamed, platformBottle]
+        let selected = try await vm.bottleForPlatform(epic)
+        check(selected === platformBottle, "real installed client wins over an earlier same-name empty bottle")
+        try fm.removeItem(at: epic64)
+
+        let gog = GamingPlatform.all.first { $0.id == "gog" }!
+        let gogClient = gog.executableCandidates(in: prefix)[0]
+        try fm.createDirectory(at: gogClient.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("existing GOG".utf8).write(to: gogClient)
+        Program(url: gogClient, bottle: platformBottle).pin(name: "My GOG")
+        try await GamingPlatformInstaller.install(gog, in: platformBottle)
+        check(InstallerCalls.downloads == 0 && InstallerCalls.mono == 0 && InstallerCalls.installers == 0,
+              "already installed client bypasses download, Mono and installer execution")
+        check(InstallerCalls.launched == [epic32, gogClient]
+              && platformBottle.pinnedPrograms.contains { $0.pin.name == "My GOG" && $0.url == gogClient },
+              "existing client launches in the original bottle without overwriting its pin name")
+        let fresh = try await vm.createIsolatedBottle(named: "Fresh platform")
+        let steamClient = GamingPlatform.steam.executableCandidates(in: fresh.url)[0]
+        InstallerCalls.clientToInstall = steamClient
+        try await GamingPlatformInstaller.install(.steam, in: fresh)
+        check(InstallerCalls.downloads == 1 && InstallerCalls.installers == 1
+              && InstallerCalls.launched.last == steamClient && fresh.pinnedPrograms.map(\.url) == [steamClient],
+              "successful new installation discovers, pins and launches the installed client")
+        try await GamingPlatformInstaller.install(.steam, in: fresh)
+        check(InstallerCalls.downloads == 1 && InstallerCalls.installers == 1 && fresh.settings.pins.count == 1,
+              "subsequent add-platform action reuses the installed client without duplicate pins")
+        let failed = try await vm.createIsolatedBottle(named: "Incomplete installer")
+        let partialClient = epic.executableCandidates(in: failed.url)[0]
+        InstallerCalls.clientToInstall = partialClient
+        InstallerCalls.failAfterInstall = true
+        var installerFailed = false
+        do {
+            try await GamingPlatformInstaller.install(epic, in: failed)
+        } catch InstallerProbeError.failed {
+            installerFailed = true
+        }
+        check(installerFailed && failed.visibleProgramURLs == [partialClient] && failed.settings.pins.isEmpty,
+              "installer failure still refreshes installed files without pinning or hiding the error")
+        check(InstallerCalls.launched.last == steamClient, "failed installer does not launch a partial client")
+        InstallerCalls.failAfterInstall = false
+        vm.bottles = [storedBottle]
         storedBottle.beginLaunching(exe, status: "Starting", progress: 0.3)
         vm.loadBottles()
         check(vm.bottles.contains(where: { $0 === storedBottle }) && storedBottle.isLaunching(exe), "refresh reuses live bottle and launch state")
@@ -178,6 +347,8 @@ struct GamingPlatform: Sendable { let name: String; let installedExecutablePaths
             'Core/Extensions/Logger+Extensions.swift', 'Core/Bottles/BottleData.swift',
             'Core/Bottles/BottleSettings.swift', 'Core/Bottles/ProgramSettings.swift',
             'Core/Bottles/Bottle.swift', 'Core/Bottles/Program.swift', 'Models/BottleVM.swift',
+            'Core/Bottles/BottlePaths.swift', 'Core/Platforms/GamingPlatform.swift',
+            'Core/Platforms/GamingPlatformInstaller.swift',
         ]
         subprocess.run([
             args.swiftc, '-swift-version', '6', '-sdk', args.sdk,

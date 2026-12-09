@@ -34,6 +34,8 @@ final class Bottle {
     let url: URL
     var settings: Settings
     var runningPrograms: Set<URL> = []
+    var installedURLs: [URL] = []
+    var visibleProgramURLs: [URL] { settings.pins.compactMap(\.url) + installedURLs }
     init(url: URL, settings: Settings) { self.url = url; self.settings = settings }
     @MainActor func updateRunningPrograms(_ running: Set<URL>) { runningPrograms = running }
 }
@@ -44,15 +46,19 @@ final class Bottle {
                 Pin(url: URL(fileURLWithPath: $0).appending(path: "Steam.exe"))
             ]))
         }
-        let requests = WineProcesses.pinnedSnapshots(for: bottles)
-        // Changing the models after capture must not change a background query.
-        for bottle in bottles { bottle.settings.pins = [] }
-        let pinned = await Task.detached { WineProcesses.runningPinnedURLs(for: requests) }.value
-        let changed = WineProcesses.runningPinnedURLs(for: WineProcesses.pinnedSnapshots(for: bottles))
-        for (bottle, request) in zip(bottles, requests) {
-            bottle.settings.pins = request.pinnedURLs.map { Pin(url: $0) }
+        for bottle in bottles {
+            bottle.installedURLs = [bottle.url.appending(path: "EpicGamesLauncher.exe")]
         }
-        await WineProcesses.refreshPinnedPrograms(in: bottles)
+        let requests = WineProcesses.programSnapshots(for: bottles)
+        // Changing the models after capture must not change a background query.
+        for bottle in bottles { bottle.settings.pins = []; bottle.installedURLs = [] }
+        let pinned = await Task.detached { WineProcesses.runningProgramURLs(for: requests) }.value
+        let changed = WineProcesses.runningProgramURLs(for: WineProcesses.programSnapshots(for: bottles))
+        for (bottle, request) in zip(bottles, requests) {
+            bottle.settings.pins = request.programURLs.filter { $0.lastPathComponent == "Steam.exe" }.map { Pin(url: $0) }
+            bottle.installedURLs = request.programURLs.filter { $0.lastPathComponent == "EpicGamesLauncher.exe" }
+        }
+        await WineProcesses.refreshRunningPrograms(in: bottles)
         let result: [String: Any] = [
             "all": WineProcesses.all(),
             "directories": WineProcesses.all().map { [String($0), WineProcesses.workingDirectory($0) ?? "unavailable"] },
@@ -63,6 +69,8 @@ final class Bottle {
             "pinned": bottles.map { !(pinned[$0.url] ?? []).isEmpty },
             "changedPinned": bottles.map { !(changed[$0.url] ?? []).isEmpty },
             "publishedPinned": bottles.map { !$0.runningPrograms.isEmpty },
+            "unpinnedRunning": bottles.map { $0.runningPrograms.contains($0.url.appending(path: "EpicGamesLauncher.exe")) },
+            "pinCounts": bottles.map { $0.settings.pins.count },
         ]
         print(String(decoding: try JSONSerialization.data(withJSONObject: result), as: UTF8.self))
     }
@@ -128,6 +136,11 @@ final class Bottle {
             assert result['publishedPinned'] == result['pinned'], result
             assert result['scopedMatching'] == [[local_pid], []], result
             print('PASS managed Wine remains visible through cwd and exact environment membership')
+
+            start(wine, work, bottle, 'EpicGamesLauncher.exe')
+            result = inspect()
+            assert result['unpinnedRunning'] == [True, False] and result['pinCounts'] == [1, 1], result
+            print('PASS discovered unpinned launcher participates in running-state polling')
         finally:
             for process in processes:
                 process.terminate()
