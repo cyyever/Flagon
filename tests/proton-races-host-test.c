@@ -361,6 +361,30 @@ static void *fls_multichunk_worker(void *arg)
     return NULL;
 }
 
+static ULONG g_rearm_slot_a;
+static ULONG g_rearm_slot_b;
+static _Atomic int g_rearm_calls_a;
+static _Atomic int g_rearm_calls_b;
+
+static void WINAPI rearm_fls_cb_a(void *arg)
+{
+    (void)arg;
+    int n = atomic_fetch_add_explicit(&g_rearm_calls_a, 1, memory_order_relaxed) + 1;
+    assert(n <= 2); /* fail fast if RtlProcessFlsData/RtlFlsFree spins infinitely */
+    /* Mimic Chromium ThreadLocalStorage::OnThreadExit writing a non-NULL sentinel */
+    assert(RtlFlsSetValue(g_rearm_slot_a, (void *)(uintptr_t)0x1u) == STATUS_SUCCESS);
+}
+
+static void WINAPI rearm_fls_cb_b(void *arg)
+{
+    (void)arg;
+    int n = atomic_fetch_add_explicit(&g_rearm_calls_b, 1, memory_order_relaxed) + 1;
+    assert(n <= 2);
+    /* Write sentinel to both earlier slot_a and own slot_b */
+    assert(RtlFlsSetValue(g_rearm_slot_a, (void *)(uintptr_t)0x2u) == STATUS_SUCCESS);
+    assert(RtlFlsSetValue(g_rearm_slot_b, (void *)(uintptr_t)0x3u) == STATUS_SUCCESS);
+}
+
 static void test_h6_fls_reentrancy_and_concurrency(void)
 {
     fls_init_mutex();
@@ -443,6 +467,32 @@ static void test_h6_fls_reentrancy_and_concurrency(void)
     for (int t = 0; t < FLS_STRESS_THREADS; t++)
         pthread_join(th[t], NULL);
 
+    /* Part D: Chromium-style FLS destructor that writes a non-NULL sentinel back
+     *         via FlsSetValue() during teardown must NOT infinite-loop in
+     *         RtlProcessFlsData() or RtlFlsFree() (reproduces 99.9% CPU hang in
+     *         EpicWebHelper.exe VideoCaptureService). */
+    g_rearm_slot_a = 0;
+    g_rearm_slot_b = 0;
+    atomic_store(&g_rearm_calls_a, 0);
+    atomic_store(&g_rearm_calls_b, 0);
+    assert(RtlFlsAlloc(rearm_fls_cb_a, &g_rearm_slot_a) == STATUS_SUCCESS);
+    assert(RtlFlsAlloc(rearm_fls_cb_b, &g_rearm_slot_b) == STATUS_SUCCESS);
+    assert(RtlFlsSetValue(g_rearm_slot_a, (void *)(uintptr_t)0xAAAAu) == STATUS_SUCCESS);
+    assert(RtlFlsSetValue(g_rearm_slot_b, (void *)(uintptr_t)0xBBBBu) == STATUS_SUCCESS);
+
+    RtlProcessFlsData(g_fls_teb.FlsSlots, 3);
+    g_fls_teb.FlsSlots = NULL;
+    assert(atomic_load(&g_rearm_calls_a) == 1);
+    assert(atomic_load(&g_rearm_calls_b) == 1);
+
+    /* Same check for RtlFlsFree() on calling thread */
+    atomic_store(&g_rearm_calls_a, 0);
+    atomic_store(&g_rearm_calls_b, 0);
+    assert(RtlFlsSetValue(g_rearm_slot_a, (void *)(uintptr_t)0xCCCCu) == STATUS_SUCCESS);
+    assert(RtlFlsFree(g_rearm_slot_a) == STATUS_SUCCESS);
+    assert(atomic_load(&g_rearm_calls_a) == 1);
+    assert(RtlFlsFree(g_rearm_slot_b) == STATUS_SUCCESS);
+
     if (g_fls_teb.FlsSlots)
     {
         RtlProcessFlsData(g_fls_teb.FlsSlots, 3);
@@ -450,7 +500,7 @@ static void test_h6_fls_reentrancy_and_concurrency(void)
     }
     fls_cleanup_global_chunks();
     pthread_mutex_destroy(&g_fls_mutex);
-    puts("PASS H6: RtlFlsFree concurrent free / realloc / callback reentrancy (zero count underflow, zero stale callback)");
+    puts("PASS H6: RtlFlsFree concurrent free / realloc / callback reentrancy + self-rearming teardown");
 }
 
 /* =========================================================================
