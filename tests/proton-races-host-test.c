@@ -1354,6 +1354,10 @@ static void bus_event_queue_input_report(int *q, struct unix_device *iface, cons
     (void)q; (void)iface; (void)buf; (void)len;
 }
 
+#ifndef min
+#define min(a, b) ((a) < (b) ? (a) : (b))
+#endif
+
 #include "winebus-sdl.inc"
 
 struct sdl_race_ctx

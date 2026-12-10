@@ -371,6 +371,7 @@ endif()
 # prerequisites; invalidate modules whenever our static .a libraries are newer
 # so incremental Wine builds never silently ship stale code.
 set(_ffmpeg_lib "${FFMPEG_DIR}/lib/libavcodec.a")
+set(_ffmpeg_fmt_lib "${FFMPEG_DIR}/lib/libavformat.a")
 set(_vulkan_lib "${X86_DEPS}/lib/libvulkan.a")
 set(_winedmo_so "${_build_dir}/dlls/winedmo/winedmo.so")
 set(_win32u_so  "${_build_dir}/dlls/win32u/win32u.so")
@@ -379,7 +380,9 @@ set(_wmvcore_64 "${_build_dir}/dlls/wmvcore/x86_64-windows/wmvcore.dll")
 set(_ntdll_32   "${_build_dir}/dlls/ntdll/i386-windows/ntdll.dll")
 
 if(EXISTS "${_winedmo_so}")
-    if("${FLAGON_MEDIA_LIB}" IS_NEWER_THAN "${_winedmo_so}" OR "${_ffmpeg_lib}" IS_NEWER_THAN "${_winedmo_so}")
+    if("${FLAGON_MEDIA_LIB}" IS_NEWER_THAN "${_winedmo_so}" OR
+       "${_ffmpeg_lib}" IS_NEWER_THAN "${_winedmo_so}" OR
+       "${_ffmpeg_fmt_lib}" IS_NEWER_THAN "${_winedmo_so}")
         file(REMOVE "${_winedmo_so}")
     endif()
 endif()

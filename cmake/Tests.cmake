@@ -170,6 +170,8 @@ _flagon_add_test(msync_host_sanitizers "proton;host"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/msync-host-sanitizers.sh")
 _flagon_add_test(proton_races_host_sanitizers "proton;host"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/proton-races-host-sanitizers.sh")
+_flagon_add_test(proton_tidy_bugs_host_sanitizers "proton;host"
+    COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/proton-tidy-bugs-host-sanitizers.sh")
 _flagon_add_test(winemac_host_sanitizers "proton;host"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/winemac-host-sanitizers.sh")
 _flagon_add_test(winemac_quit "proton;host"

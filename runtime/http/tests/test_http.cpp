@@ -181,7 +181,7 @@ std::vector<uint8_t> read_file_bytes(const std::string &path) {
     std::fseek(fp, 0, SEEK_END);
     const long sz = std::ftell(fp);
     assert(sz >= 0);
-    std::rewind(fp);
+    assert(std::fseek(fp, 0, SEEK_SET) == 0);
     std::vector<uint8_t> out(static_cast<size_t>(sz));
     if (sz > 0) {
         assert(std::fread(out.data(), 1, out.size(), fp) == out.size());

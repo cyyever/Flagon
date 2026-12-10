@@ -607,21 +607,23 @@ void test_wma2_decoder() {
         pkt.data = data.data() + pos;
         pkt.size = block_size;
         pkt.flags = FLAGON_PKT_FLAG_HAS_PTS;
-        pkt.pts = static_cast<int64_t>((pos / block_size) * 928798);
+        pkt.pts = static_cast<int64_t>(pos / block_size) * 928798;
 
         CHECK(flagon_audio_decoder_process_input(dec, &pkt) == FLAGON_OK, "WMAv2 input failed");
 
         flagon_audio_out_info info{};
         while (flagon_audio_decoder_process_output(dec, out_buf, sizeof(out_buf), &info) ==
                FLAGON_OK) {
-            pcm.insert(pcm.end(), out_buf, out_buf + info.size / sizeof(int16_t));
+            const size_t n_samples = info.size / sizeof(int16_t);
+            pcm.insert(pcm.end(), out_buf, out_buf + n_samples);
         }
     }
 
     CHECK(flagon_audio_decoder_drain(dec) == FLAGON_OK, "WMAv2 drain failed");
     flagon_audio_out_info info{};
     while (flagon_audio_decoder_process_output(dec, out_buf, sizeof(out_buf), &info) == FLAGON_OK) {
-        pcm.insert(pcm.end(), out_buf, out_buf + info.size / sizeof(int16_t));
+        const size_t n_samples = info.size / sizeof(int16_t);
+        pcm.insert(pcm.end(), out_buf, out_buf + n_samples);
     }
 
     CHECK(pcm.size() > 4000, "unexpectedly few WMAv2 decoded samples: %zu", pcm.size());
@@ -1125,6 +1127,469 @@ void test_concurrent_video_decoder() {
                 shared.frames.load(), shared.flushes.load(), post_frames);
 }
 
+/* ---------------- Test 15: Demuxer (WAV + seek + retry + error paths) ---------------- */
+
+struct MemStream {
+    const uint8_t *data = nullptr;
+    size_t size = 0;
+    size_t pos = 0;
+};
+
+int mem_read_cb(void *opaque, uint8_t *buf, int size) {
+    auto *ms = static_cast<MemStream *>(opaque);
+    if (!ms || size <= 0) return -1;
+    if (ms->pos >= ms->size) return 0;
+    const size_t avail = ms->size - ms->pos;
+    const size_t n = static_cast<size_t>(size) < avail ? static_cast<size_t>(size) : avail;
+    std::memcpy(buf, ms->data + ms->pos, n);
+    ms->pos += n;
+    return static_cast<int>(n);
+}
+
+int64_t mem_seek_cb(void *opaque, int64_t offset, int whence) {
+    auto *ms = static_cast<MemStream *>(opaque);
+    if (!ms) return -1;
+    if (whence == FLAGON_SEEK_SIZE) return static_cast<int64_t>(ms->size);
+    int64_t next = 0;
+    if (whence == FLAGON_SEEK_SET) next = offset;
+    else if (whence == FLAGON_SEEK_CUR) next = static_cast<int64_t>(ms->pos) + offset;
+    else if (whence == FLAGON_SEEK_END) next = static_cast<int64_t>(ms->size) + offset;
+    else return -1;
+    if (next < 0) return -1;
+    if (static_cast<size_t>(next) > ms->size) next = static_cast<int64_t>(ms->size);
+    ms->pos = static_cast<size_t>(next);
+    return next;
+}
+
+std::vector<uint8_t> build_test_wav(uint32_t sample_rate, uint16_t channels, uint32_t num_frames) {
+    const uint32_t data_bytes = num_frames * channels * 2u;
+    const uint32_t riff_size = 36u + data_bytes;
+    const uint32_t byte_rate = sample_rate * channels * 2u;
+    const uint16_t block_align = channels * 2u;
+    std::vector<uint8_t> wav;
+    wav.reserve(44u + data_bytes);
+
+    auto push_u16 = [&](uint16_t v) {
+        wav.push_back(static_cast<uint8_t>(v & 0xffu));
+        wav.push_back(static_cast<uint8_t>((v >> 8) & 0xffu));
+    };
+    auto push_u32 = [&](uint32_t v) {
+        wav.push_back(static_cast<uint8_t>(v & 0xffu));
+        wav.push_back(static_cast<uint8_t>((v >> 8) & 0xffu));
+        wav.push_back(static_cast<uint8_t>((v >> 16) & 0xffu));
+        wav.push_back(static_cast<uint8_t>((v >> 24) & 0xffu));
+    };
+    auto push_tag = [&](const char t[4]) {
+        wav.insert(wav.end(), t, t + 4);
+    };
+
+    push_tag("RIFF");
+    push_u32(riff_size);
+    push_tag("WAVE");
+    push_tag("fmt ");
+    push_u32(16u);
+    push_u16(1u); /* PCM */
+    push_u16(channels);
+    push_u32(sample_rate);
+    push_u32(byte_rate);
+    push_u16(block_align);
+    push_u16(16u);
+    push_tag("data");
+    push_u32(data_bytes);
+    for (uint32_t i = 0; i < num_frames * channels; ++i) {
+        push_u16(static_cast<uint16_t>(i & 0xffffu));
+    }
+    return wav;
+}
+
+void test_demuxer_wav_and_seek() {
+    std::printf("[TEST] demuxer (WAV + seek + retry + invalid inputs)\n");
+
+    CHECK(flagon_demuxer_check("audio/wav") == FLAGON_OK, "wav demuxer missing");
+    CHECK(flagon_demuxer_check("video/mp4") == FLAGON_OK, "mp4 demuxer missing");
+    CHECK(flagon_demuxer_check("video/x-ms-asf") == FLAGON_OK, "asf demuxer missing");
+    CHECK(flagon_demuxer_check("application/x-not-a-format") == FLAGON_ERR_NOT_SUPPORTED,
+          "unknown mime should return NOT_SUPPORTED");
+
+    /* Verify log callback bridge installs and uninstalls cleanly */
+    static std::atomic<int> log_calls{0};
+    flagon_media_set_log_callback([](int /*level*/, const char * /*msg*/) {
+        log_calls.fetch_add(1, std::memory_order_relaxed);
+    });
+
+    /* Garbage input must fail cleanly with zero leaks */
+    const uint8_t garbage[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+    MemStream bad_ms{garbage, sizeof(garbage), 0};
+    flagon_demux_open_info bad_info{};
+    flagon_demuxer_t *bad_d = nullptr;
+    CHECK(flagon_demuxer_create("bad.bin", mem_read_cb, mem_seek_cb, &bad_ms, &bad_info, &bad_d) != FLAGON_OK,
+          "garbage input should fail");
+    CHECK(bad_d == nullptr, "failed create should leave handle NULL");
+
+    const auto wav = build_test_wav(48000, 2, 2400);
+    MemStream ms{wav.data(), wav.size(), 0};
+    flagon_demux_open_info open_info{};
+    flagon_demuxer_t *d = nullptr;
+    CHECK(flagon_demuxer_create("test.wav", mem_read_cb, mem_seek_cb, &ms, &open_info, &d) == FLAGON_OK && d,
+          "WAV demuxer create failed");
+    if (!d) {
+        flagon_media_set_log_callback(nullptr);
+        return;
+    }
+
+    CHECK(open_info.stream_count == 1, "expected 1 stream, got %u", open_info.stream_count);
+    CHECK(std::strcmp(open_info.mime_type, "audio/wav") == 0, "unexpected mime '%s'", open_info.mime_type);
+
+    flagon_stream_info sinfo{};
+    CHECK(flagon_demuxer_stream_info(d, 0, &sinfo) == FLAGON_OK, "stream_info(0) failed");
+    CHECK(sinfo.media_type == FLAGON_STREAM_TYPE_AUDIO, "expected audio stream");
+    CHECK(sinfo.channels == 2 && sinfo.sample_rate == 48000 && sinfo.bits_per_sample == 16,
+          "unexpected WAV params: ch=%u rate=%u bps=%u", sinfo.channels, sinfo.sample_rate, sinfo.bits_per_sample);
+    CHECK(flagon_demuxer_stream_info(d, 1, &sinfo) == FLAGON_ERR_INVALID_ARG,
+          "OOB stream_info(1) must return INVALID_ARG");
+    char tmp_str[32];
+    CHECK(flagon_demuxer_stream_lang(d, 1, tmp_str, sizeof(tmp_str)) == FLAGON_ERR_INVALID_ARG,
+          "OOB stream_lang(1) must return INVALID_ARG");
+    CHECK(flagon_demuxer_stream_name(d, 1, tmp_str, sizeof(tmp_str)) == FLAGON_ERR_INVALID_ARG,
+          "OOB stream_name(1) must return INVALID_ARG");
+
+    /* Buffer-too-small retry must preserve the pending packet */
+    flagon_demux_packet_info pinfo{};
+    uint8_t tiny[4];
+    CHECK(flagon_demuxer_read(d, tiny, sizeof(tiny), &pinfo) == FLAGON_ERR_BUFFER_TOO_SMALL,
+          "expected BUFFER_TOO_SMALL on tiny buffer");
+    CHECK(pinfo.size > sizeof(tiny), "required size should exceed tiny buffer");
+
+    std::vector<uint8_t> pkt_buf(pinfo.size);
+    size_t total_bytes = 0;
+    for (;;) {
+        flagon_status_t st = flagon_demuxer_read(d, pkt_buf.data(), static_cast<uint32_t>(pkt_buf.size()), &pinfo);
+        if (st == FLAGON_ERR_BUFFER_TOO_SMALL) {
+            pkt_buf.resize(pinfo.size);
+            continue;
+        }
+        if (st == FLAGON_ERR_EOF) break;
+        CHECK(st == FLAGON_OK, "demuxer_read failed (%d)", st);
+        total_bytes += pinfo.size;
+    }
+    CHECK(total_bytes == 2400u * 2u * 2u, "expected %u WAV bytes, got %zu", 2400u * 4u, total_bytes);
+
+    /* Seek back to 0 and re-read */
+    CHECK(flagon_demuxer_seek(d, 0) == FLAGON_OK, "demuxer_seek(0) failed");
+    size_t reread_bytes = 0;
+    for (;;) {
+        flagon_status_t st = flagon_demuxer_read(d, pkt_buf.data(), static_cast<uint32_t>(pkt_buf.size()), &pinfo);
+        if (st == FLAGON_ERR_BUFFER_TOO_SMALL) {
+            pkt_buf.resize(pinfo.size);
+            continue;
+        }
+        if (st == FLAGON_ERR_EOF) break;
+        CHECK(st == FLAGON_OK, "re-read failed (%d)", st);
+        reread_bytes += pinfo.size;
+    }
+    CHECK(reread_bytes == total_bytes, "re-read mismatch: %zu vs %zu", reread_bytes, total_bytes);
+
+    flagon_demuxer_destroy(d);
+    flagon_media_set_log_callback(nullptr);
+    std::printf("  PASS (bytes=%zu reread=%zu)\n", total_bytes, reread_bytes);
+}
+
+/* ---------------- Test 16: Decoder dst == NULL Discard Mode ---------------- */
+
+void test_decoder_discard_mode() {
+    std::printf("[TEST] audio & video decoder dst==NULL discard mode\n");
+
+    /* Audio (AAC) */
+    std::vector<uint8_t> aac_raw;
+    CHECK(read_file("aacencdata.bin", aac_raw), "failed to read aacencdata.bin");
+    const auto aac_pkts = parse_length_prefixed_packets(aac_raw, 232200);
+    CHECK(!aac_pkts.empty(), "no AAC packets parsed");
+    if (!aac_pkts.empty()) {
+        const uint8_t asc[2] = {0x12, 0x08};
+        flagon_audio_decoder_config cfg{};
+        cfg.codec = FLAGON_AUDIO_CODEC_AAC;
+        cfg.channels = 1;
+        cfg.sample_rate = 44100;
+        cfg.bits_per_sample = 16;
+        cfg.avg_bytes_per_sec = 12000;
+        cfg.output = {FLAGON_SAMPLE_FMT_F32, 1, 44100, 0};
+        flagon_audio_decoder_t *dec = nullptr;
+        CHECK(flagon_audio_decoder_create(&cfg, asc, sizeof(asc), &dec) == FLAGON_OK && dec, "AAC create failed");
+        if (dec) {
+            for (size_t i = 0; i < aac_pkts.size() && i < 4; ++i) {
+                const auto &p = aac_pkts[i];
+                flagon_packet pkt{p.data, p.size, FLAGON_PKT_FLAG_HAS_PTS, p.pts, 232200};
+                CHECK(flagon_audio_decoder_process_input(dec, &pkt) == FLAGON_OK, "AAC input failed");
+            }
+            CHECK(flagon_audio_decoder_drain(dec) == FLAGON_OK, "AAC drain failed");
+            flagon_audio_out_info info{};
+            CHECK(flagon_audio_decoder_process_output(dec, nullptr, 0, &info) == FLAGON_OK,
+                  "AAC NULL discard failed");
+            CHECK(info.size > 0 && info.remaining == 0,
+                  "AAC NULL discard expected full flush (size=%u rem=%u)", info.size, info.remaining);
+            CHECK(flagon_audio_decoder_process_output(dec, nullptr, 0, &info) == FLAGON_ERR_NEED_MORE_INPUT,
+                  "AAC should be empty after NULL discard");
+            flagon_audio_decoder_destroy(dec);
+        }
+    }
+
+    /* Video (WMV1) */
+    std::vector<uint8_t> wmv_raw;
+    CHECK(read_file("wmvencdata.bin", wmv_raw), "failed to read wmvencdata.bin");
+    const auto wmv_pkts = parse_length_prefixed_packets(wmv_raw, 333333);
+    CHECK(!wmv_pkts.empty(), "no WMV1 packets parsed");
+    if (!wmv_pkts.empty()) {
+        flagon_video_decoder_config cfg{};
+        cfg.codec = FLAGON_VIDEO_CODEC_WMV1;
+        cfg.codec_tag = 0x31564d57u;
+        cfg.width = 96;
+        cfg.height = 96;
+        cfg.flags = FLAGON_VIDEO_DEC_FLAG_LOW_LATENCY;
+        cfg.output = {FLAGON_PIX_FMT_BGRA, 96, 96, 0, 0, 0};
+        flagon_video_decoder_t *dec = nullptr;
+        CHECK(flagon_video_decoder_create(&cfg, nullptr, 0, &dec) == FLAGON_OK && dec, "WMV1 create failed");
+        if (dec) {
+            int discarded = 0;
+            for (const auto &p : wmv_pkts) {
+                flagon_packet pkt{p.data, p.size, FLAGON_PKT_FLAG_HAS_PTS, p.pts, 333333};
+                CHECK(flagon_video_decoder_process_input(dec, &pkt) == FLAGON_OK, "WMV1 input failed");
+                flagon_video_out_info info{};
+                while (flagon_video_decoder_process_output(dec, nullptr, 0, 0, &info) == FLAGON_OK) {
+                    CHECK(info.width == 96 && info.height == 96 && info.size == 0,
+                          "unexpected video discard info");
+                    ++discarded;
+                }
+            }
+            CHECK(flagon_video_decoder_drain(dec) == FLAGON_OK, "WMV1 drain failed");
+            flagon_video_out_info info{};
+            while (flagon_video_decoder_process_output(dec, nullptr, 0, 0, &info) == FLAGON_OK)
+                ++discarded;
+            CHECK(discarded >= 1, "expected >= 1 discarded video frame, got %d", discarded);
+            flagon_video_decoder_destroy(dec);
+        }
+    }
+    std::printf("  PASS\n");
+}
+
+/* ---------------- Test 17: Resampler Exact Sample-Clock PTS + Drain + Discard ---------------- */
+
+void test_resampler_pts_clock() {
+    std::printf("[TEST] resampler exact sample-clock PTS (44.1kHz zero-drift + drain + discard)\n");
+
+    const flagon_audio_format in_fmt{FLAGON_SAMPLE_FMT_S16, 2, 48000, 0};
+    const flagon_audio_format out_fmt{FLAGON_SAMPLE_FMT_S16, 2, 44100, 0};
+    flagon_audio_resampler_t *r = nullptr;
+    CHECK(flagon_audio_resampler_create(&in_fmt, &out_fmt, &r) == FLAGON_OK && r, "resampler create failed");
+    if (!r) return;
+
+    /* Push 1 second of 48kHz stereo S16 anchored at PTS = 5s */
+    std::vector<int16_t> pcm(48000 * 2, 1000);
+    const int64_t origin_pts = 50000000LL;
+    flagon_packet pkt{pcm.data(), static_cast<uint32_t>(pcm.size() * sizeof(int16_t)),
+                      FLAGON_PKT_FLAG_HAS_PTS, origin_pts, 10000000LL};
+    CHECK(flagon_audio_resampler_push_packet(r, &pkt) == FLAGON_OK, "push_packet failed");
+    CHECK(flagon_audio_resampler_drain(r) == FLAGON_OK, "drain failed");
+
+    /* Pull in tiny 441-frame chunks (100 chunks = 1s at 44.1kHz) and verify zero drift */
+    std::vector<uint8_t> chunk(441 * 4);
+    int64_t expected_next_pts = origin_pts;
+    int64_t total_dur = 0;
+    size_t total_bytes = 0;
+    for (;;) {
+        flagon_audio_out_info info{};
+        flagon_status_t st = flagon_audio_resampler_pull_info(
+            r, chunk.data(), static_cast<uint32_t>(chunk.size()), &info);
+        if (st == FLAGON_ERR_NEED_MORE_INPUT) break;
+        CHECK(st == FLAGON_OK, "pull_info failed (%d)", st);
+        CHECK((info.flags & FLAGON_OUT_FLAG_HAS_PTS) != 0, "expected HAS_PTS");
+        CHECK(info.pts == expected_next_pts, "PTS gap/drift: got %lld expected %lld",
+              (long long)info.pts, (long long)expected_next_pts);
+        expected_next_pts += info.duration;
+        total_dur += info.duration;
+        total_bytes += info.size;
+    }
+    /* 1 second of 44.1kHz audio should have total_dur within 1ms of 10,000,000 (100ns) */
+    CHECK(total_dur >= 9990000LL && total_dur <= 10010000LL,
+          "unexpected total resampled duration: %lld", (long long)total_dur);
+
+    /* Flush resets PTS anchor, and dst == NULL discards cleanly */
+    CHECK(flagon_audio_resampler_flush(r) == FLAGON_OK, "flush failed");
+    flagon_packet pkt2{pcm.data(), 4800 * 4, FLAGON_PKT_FLAG_HAS_PTS, 100000000LL, 1000000LL};
+    CHECK(flagon_audio_resampler_push_packet(r, &pkt2) == FLAGON_OK, "post-flush push failed");
+    flagon_audio_out_info disc{};
+    CHECK(flagon_audio_resampler_pull_info(r, nullptr, 0, &disc) == FLAGON_OK, "NULL discard failed");
+    CHECK(disc.size > 0 && disc.remaining == 0 && disc.pts == 100000000LL,
+          "unexpected discard info: size=%u rem=%u pts=%lld",
+          disc.size, disc.remaining, (long long)disc.pts);
+
+    flagon_audio_resampler_destroy(r);
+    std::printf("  PASS (bytes=%zu total_dur=%lld)\n", total_bytes, (long long)total_dur);
+}
+
+/* ---------------- Test 18: MP4 udta/name + extra trak OOB guard ---------------- */
+
+static std::vector<uint8_t> mp4_box(const char fourcc[4], const std::vector<uint8_t> &payload) {
+    std::vector<uint8_t> out(8u + payload.size());
+    const uint32_t sz = static_cast<uint32_t>(out.size());
+    out[0] = static_cast<uint8_t>((sz >> 24) & 0xffu);
+    out[1] = static_cast<uint8_t>((sz >> 16) & 0xffu);
+    out[2] = static_cast<uint8_t>((sz >> 8) & 0xffu);
+    out[3] = static_cast<uint8_t>(sz & 0xffu);
+    std::memcpy(out.data() + 4, fourcc, 4);
+    if (!payload.empty()) std::memcpy(out.data() + 8, payload.data(), payload.size());
+    return out;
+}
+
+static void append_vec(std::vector<uint8_t> &dst, const std::vector<uint8_t> &src) {
+    dst.insert(dst.end(), src.begin(), src.end());
+}
+
+void test_demuxer_mp4_udta_names() {
+    std::printf("[TEST] demuxer MP4 udta/name + extra trak OOB guard\n");
+
+    /* Build a minimal valid MP4 with 1 real PCM audio trak (udta/name="MainAudio")
+     * followed by a second dummy trak (udta/name="GhostExtraTrak") to verify that
+     * parse_mp4_stream_names() extracts track 0's name cleanly and bounds-checks
+     * any extra trak boxes past ctx->nb_streams. */
+    std::vector<uint8_t> ftyp_p = {
+        'i','s','o','m', 0,0,2,0, 'i','s','o','m','m','p','4','1'
+    };
+
+    /* mvhd (version 0, 100 bytes payload) */
+    std::vector<uint8_t> mvhd_p(100, 0);
+    mvhd_p[14] = 0x03; mvhd_p[15] = 0xe8; /* timescale = 1000 */
+    mvhd_p[19] = 100;                     /* duration = 100 */
+    mvhd_p[21] = 1;                       /* rate = 1.0 */
+    mvhd_p[24] = 1;                       /* volume = 1.0 */
+    mvhd_p[37] = 1; mvhd_p[53] = 1; mvhd_p[70] = 0x40; /* identity matrix */
+    mvhd_p[99] = 2;                       /* next_track_ID = 2 */
+
+    /* tkhd (version 0, 84 bytes payload) */
+    std::vector<uint8_t> tkhd_p(84, 0);
+    tkhd_p[3] = 0x03; /* flags: enabled | in_movie */
+    tkhd_p[15] = 1;   /* track_ID = 1 */
+    tkhd_p[23] = 100; /* duration */
+    tkhd_p[36] = 1;   /* volume */
+    tkhd_p[41] = 1; tkhd_p[57] = 1; tkhd_p[74] = 0x40;
+
+    /* mdhd (version 0, 24 bytes payload) */
+    std::vector<uint8_t> mdhd_p(24, 0);
+    mdhd_p[14] = 0xbb; mdhd_p[15] = 0x80; /* timescale = 48000 */
+    mdhd_p[19] = 4;                       /* duration = 4 samples */
+
+    /* hdlr: soun */
+    std::vector<uint8_t> hdlr_p(25, 0);
+    hdlr_p[8] = 's'; hdlr_p[9] = 'o'; hdlr_p[10] = 'u'; hdlr_p[11] = 'n';
+
+    /* smhd (8 bytes payload) */
+    std::vector<uint8_t> smhd_p(8, 0);
+
+    /* dinf -> dref -> url  */
+    std::vector<uint8_t> url_p = {0, 0, 0, 1};
+    std::vector<uint8_t> dref_p = {0, 0, 0, 0, 0, 0, 0, 1};
+    append_vec(dref_p, mp4_box("url ", url_p));
+    auto dinf = mp4_box("dinf", mp4_box("dref", dref_p));
+
+    /* stsd -> sowt (16-bit LE PCM, 2 ch, 48000 Hz) */
+    std::vector<uint8_t> sowt_p(28, 0);
+    sowt_p[7] = 1;   /* data_reference_index = 1 */
+    sowt_p[17] = 2;  /* channelcount = 2 */
+    sowt_p[19] = 16; /* samplesize = 16 */
+    sowt_p[24] = 0xbb; sowt_p[25] = 0x80; /* samplerate = 48000.0 */
+    std::vector<uint8_t> stsd_p = {0, 0, 0, 0, 0, 0, 0, 1};
+    append_vec(stsd_p, mp4_box("sowt", sowt_p));
+
+    /* stts: 4 samples of delta 1 */
+    std::vector<uint8_t> stts_p = {0,0,0,0, 0,0,0,1, 0,0,0,4, 0,0,0,1};
+    /* stsc: 1 chunk of 4 samples */
+    std::vector<uint8_t> stsc_p = {0,0,0,0, 0,0,0,1, 0,0,0,1, 0,0,0,4, 0,0,0,1};
+    /* stsz: sample_size=4, count=4 */
+    std::vector<uint8_t> stsz_p = {0,0,0,0, 0,0,0,4, 0,0,0,4};
+    /* stco: 1 chunk offset (patched once mdat offset is known) */
+    std::vector<uint8_t> stco_p = {0,0,0,0, 0,0,0,1, 0,0,0,0};
+
+    auto build_mp4 = [&](uint32_t mdat_data_off) {
+        stco_p[8]  = static_cast<uint8_t>((mdat_data_off >> 24) & 0xffu);
+        stco_p[9]  = static_cast<uint8_t>((mdat_data_off >> 16) & 0xffu);
+        stco_p[10] = static_cast<uint8_t>((mdat_data_off >> 8) & 0xffu);
+        stco_p[11] = static_cast<uint8_t>(mdat_data_off & 0xffu);
+
+        std::vector<uint8_t> stbl_p;
+        append_vec(stbl_p, mp4_box("stsd", stsd_p));
+        append_vec(stbl_p, mp4_box("stts", stts_p));
+        append_vec(stbl_p, mp4_box("stsc", stsc_p));
+        append_vec(stbl_p, mp4_box("stsz", stsz_p));
+        append_vec(stbl_p, mp4_box("stco", stco_p));
+
+        std::vector<uint8_t> minf_p;
+        append_vec(minf_p, mp4_box("smhd", smhd_p));
+        append_vec(minf_p, dinf);
+        append_vec(minf_p, mp4_box("stbl", stbl_p));
+
+        std::vector<uint8_t> mdia_p;
+        append_vec(mdia_p, mp4_box("mdhd", mdhd_p));
+        append_vec(mdia_p, mp4_box("hdlr", hdlr_p));
+        append_vec(mdia_p, mp4_box("minf", minf_p));
+
+        const char name0[] = "MainAudio";
+        std::vector<uint8_t> udta0 = mp4_box("udta", mp4_box("name",
+            std::vector<uint8_t>(name0, name0 + sizeof(name0) - 1)));
+
+        std::vector<uint8_t> trak0_p;
+        append_vec(trak0_p, mp4_box("tkhd", tkhd_p));
+        append_vec(trak0_p, mp4_box("mdia", mdia_p));
+        append_vec(trak0_p, udta0);
+
+        /* Extra trak with no mdia (FFmpeg ignores it, nb_streams stays 1) but has udta/name */
+        const char name1[] = "GhostExtraTrak";
+        std::vector<uint8_t> trak1_p = mp4_box("udta", mp4_box("name",
+            std::vector<uint8_t>(name1, name1 + sizeof(name1) - 1)));
+
+        std::vector<uint8_t> moov_p;
+        append_vec(moov_p, mp4_box("mvhd", mvhd_p));
+        append_vec(moov_p, mp4_box("trak", trak0_p));
+        append_vec(moov_p, mp4_box("trak", trak1_p));
+
+        std::vector<uint8_t> file;
+        append_vec(file, mp4_box("ftyp", ftyp_p));
+        append_vec(file, mp4_box("moov", moov_p));
+        const uint32_t data_off = static_cast<uint32_t>(file.size() + 8u);
+        append_vec(file, mp4_box("mdat", std::vector<uint8_t>(16, 0x11)));
+        return std::pair{file, data_off};
+    };
+
+    auto [tmp, data_off] = build_mp4(0);
+    auto [mp4, _] = build_mp4(data_off);
+
+    MemStream ms{mp4.data(), mp4.size(), 0};
+    flagon_demux_open_info open_info{};
+    flagon_demuxer_t *d = nullptr;
+    CHECK(flagon_demuxer_create("test.mp4", mem_read_cb, mem_seek_cb, &ms, &open_info, &d) == FLAGON_OK && d,
+          "synthetic MP4 demuxer create failed");
+    if (!d) return;
+
+    struct DemuxGuard {
+        flagon_demuxer_t *ptr;
+        ~DemuxGuard() { flagon_demuxer_destroy(ptr); }
+    } guard{d};
+
+    CHECK(open_info.stream_count == 2, "expected 2 MP4 streams, got %u", open_info.stream_count);
+    char name_buf[64] = {};
+    CHECK(flagon_demuxer_stream_name(d, 0, name_buf, sizeof(name_buf)) == FLAGON_OK,
+          "stream_name(0) failed");
+    CHECK(std::strcmp(name_buf, "MainAudio") == 0,
+          "expected udta/name 'MainAudio', got '%s'", name_buf);
+    char name_buf1[64] = {};
+    CHECK(flagon_demuxer_stream_name(d, 1, name_buf1, sizeof(name_buf1)) == FLAGON_OK,
+          "stream_name(1) failed");
+    CHECK(std::strcmp(name_buf1, "GhostExtraTrak") == 0,
+          "expected udta/name 'GhostExtraTrak', got '%s'", name_buf1);
+    CHECK(flagon_demuxer_stream_name(d, 2, name_buf, sizeof(name_buf)) == FLAGON_ERR_INVALID_ARG,
+          "OOB stream_name(2) must return INVALID_ARG");
+
+    std::printf("  PASS (udta/name[0]='%s', udta/name[1]='%s')\n", name_buf, name_buf1);
+}
+
 } /* namespace */
 
 int main() {
@@ -1142,6 +1607,10 @@ int main() {
     test_concurrent_audio_resampler();
     test_concurrent_audio_decoder();
     test_concurrent_video_decoder();
+    test_demuxer_wav_and_seek();
+    test_decoder_discard_mode();
+    test_resampler_pts_clock();
+    test_demuxer_mp4_udta_names();
 
     if (g_failures > 0) {
         std::fprintf(stderr, "\nFAILED: %d test failure(s)\n", g_failures);

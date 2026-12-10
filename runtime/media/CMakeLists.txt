@@ -15,6 +15,7 @@ set(_lib_flags    ${_cxx26_common} ${FLAGON_C_OPT_FLAGS} -fPIC ${FLAGON_X86_64_A
 set(_san_flags    ${_cxx26_common} -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer)
 set(_ffmpeg_inc   "-I${FLAGON_FFMPEG_DIR}/include")
 set(_ffmpeg_link
+    "${FLAGON_FFMPEG_DIR}/lib/libavformat.a"
     "${FLAGON_FFMPEG_DIR}/lib/libavcodec.a"
     "${FLAGON_FFMPEG_DIR}/lib/libswscale.a"
     "${FLAGON_FFMPEG_DIR}/lib/libswresample.a"
@@ -41,11 +42,13 @@ endfunction()
 # --- Unix x86_64 static library for winedmo.so ---
 _flagon_media_x86_obj(transform "" ${_lib_flags})
 _flagon_media_x86_obj(decoder   "" ${_lib_flags})
+_flagon_media_x86_obj(demuxer   "" ${_lib_flags})
 
 add_custom_command(
     OUTPUT "${_out}/libflagon_media.a"
-    COMMAND "${FLAGON_AR}" rcs "${_out}/libflagon_media.a" "${_out}/transform.o" "${_out}/decoder.o"
-    DEPENDS "${_out}/transform.o" "${_out}/decoder.o"
+    COMMAND "${FLAGON_AR}" rcs "${_out}/libflagon_media.a"
+            "${_out}/transform.o" "${_out}/decoder.o" "${_out}/demuxer.o"
+    DEPENDS "${_out}/transform.o" "${_out}/decoder.o" "${_out}/demuxer.o"
     COMMENT "Archiving libflagon_media.a"
     VERBATIM
 )
@@ -89,12 +92,13 @@ if(FLAGON_BUILD_TESTS)
     # --- ASan + UBSan unit tests ---
     _flagon_media_x86_obj(transform "-san" ${_san_flags})
     _flagon_media_x86_obj(decoder   "-san" ${_san_flags})
+    _flagon_media_x86_obj(demuxer   "-san" ${_san_flags})
 
     add_custom_command(
         OUTPUT "${_out}/test_media"
         COMMAND "${FLAGON_X86_CXX}" ${_san_flags} "-I${CMAKE_CURRENT_SOURCE_DIR}" "${_ffmpeg_inc}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/test_media.cpp"
-                "${_out}/transform-san.o" "${_out}/decoder-san.o"
+                "${_out}/transform-san.o" "${_out}/decoder-san.o" "${_out}/demuxer-san.o"
                 ${_ffmpeg_link} -o "${_out}/test_media"
         DEPENDS
             "${CMAKE_CURRENT_SOURCE_DIR}/test_media.cpp"
@@ -102,6 +106,7 @@ if(FLAGON_BUILD_TESTS)
             "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg_raii.hpp"
             "${_out}/transform-san.o"
             "${_out}/decoder-san.o"
+            "${_out}/demuxer-san.o"
         COMMENT "Linking test_media (x86_64 ASan+UBSan)"
         VERBATIM
     )

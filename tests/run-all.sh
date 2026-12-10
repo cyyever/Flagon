@@ -145,6 +145,8 @@ run_case "dxvk-host-sanitizers" bash "$PROJECT_DIR/tests/dxvk-host-sanitizers.sh
 run_case "mesa-lru-allocation" python3 "$PROJECT_DIR/tests/mesa-lru-allocation-test.py"
 run_case "winemac-host-sanitizers" bash "$PROJECT_DIR/tests/winemac-host-sanitizers.sh"
 run_case "msync-host-sanitizers" bash "$PROJECT_DIR/tests/msync-host-sanitizers.sh"
+run_case "proton-races-host-sanitizers" bash "$PROJECT_DIR/tests/proton-races-host-sanitizers.sh"
+run_case "proton-tidy-bugs-host-sanitizers" bash "$PROJECT_DIR/tests/proton-tidy-bugs-host-sanitizers.sh"
 run_case "wine-pem-import" python3 "$PROJECT_DIR/tests/wine-pem-import-test.py"
 run_case "winhttp-cookie" python3 "$PROJECT_DIR/tests/winhttp-cookie-test.py"
 run_case "wine-tiff-encoder" python3 "$PROJECT_DIR/tests/wine-tiff-encoder-test.py"

@@ -19,10 +19,13 @@
 
 extern "C" {
 #include <libavcodec/avcodec.h>
+#include <libavcodec/bsf.h>
+#include <libavformat/avformat.h>
 #include <libavutil/audio_fifo.h>
 #include <libavutil/avutil.h>
 #include <libavutil/channel_layout.h>
 #include <libavutil/imgutils.h>
+#include <libavutil/log.h>
 #include <libavutil/mathematics.h>
 #include <libavutil/mem.h>
 #include <libswresample/swresample.h>
@@ -75,13 +78,37 @@ struct AVMallocDeleter {
     }
 };
 
-using UniqueAVCodecContext = std::unique_ptr<AVCodecContext, AVCodecContextDeleter>;
-using UniqueAVFrame        = std::unique_ptr<AVFrame, AVFrameDeleter>;
-using UniqueAVPacket       = std::unique_ptr<AVPacket, AVPacketDeleter>;
-using UniqueSwsContext     = std::unique_ptr<SwsContext, SwsContextDeleter>;
-using UniqueSwrContext     = std::unique_ptr<SwrContext, SwrContextDeleter>;
-using UniqueAVAudioFifo    = std::unique_ptr<AVAudioFifo, AVAudioFifoDeleter>;
-using UniqueAVMem          = std::unique_ptr<void, AVMallocDeleter>;
+struct AVFormatContextDeleter {
+    void operator()(AVFormatContext *p) const noexcept {
+        if (p) avformat_close_input(&p);
+    }
+};
+
+struct AVIOContextDeleter {
+    void operator()(AVIOContext *p) const noexcept {
+        if (p) {
+            av_freep(&p->buffer);
+            avio_context_free(&p);
+        }
+    }
+};
+
+struct AVBSFContextDeleter {
+    void operator()(AVBSFContext *p) const noexcept {
+        if (p) av_bsf_free(&p);
+    }
+};
+
+using UniqueAVCodecContext  = std::unique_ptr<AVCodecContext, AVCodecContextDeleter>;
+using UniqueAVFrame         = std::unique_ptr<AVFrame, AVFrameDeleter>;
+using UniqueAVPacket        = std::unique_ptr<AVPacket, AVPacketDeleter>;
+using UniqueSwsContext      = std::unique_ptr<SwsContext, SwsContextDeleter>;
+using UniqueSwrContext      = std::unique_ptr<SwrContext, SwrContextDeleter>;
+using UniqueAVAudioFifo     = std::unique_ptr<AVAudioFifo, AVAudioFifoDeleter>;
+using UniqueAVMem           = std::unique_ptr<void, AVMallocDeleter>;
+using UniqueAVFormatContext = std::unique_ptr<AVFormatContext, AVFormatContextDeleter>;
+using UniqueAVIOContext     = std::unique_ptr<AVIOContext, AVIOContextDeleter>;
+using UniqueAVBSFContext    = std::unique_ptr<AVBSFContext, AVBSFContextDeleter>;
 
 /* ---------------- Scoped AVChannelLayout ---------------- */
 
@@ -191,7 +218,7 @@ public:
         reserved_ = 0;
         if (bytes > len_) bytes = len_;
         if (bytes > 0) {
-            std::memcpy(dst, buf_ + head_, bytes);
+            if (dst) std::memcpy(dst, buf_ + head_, bytes);
             head_ += bytes;
             len_ -= bytes;
             if (len_ == 0) head_ = 0;

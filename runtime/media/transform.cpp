@@ -142,6 +142,9 @@ struct flagon_audio_resampler {
     ByteFifo fifo{16384};
     AudioScratchBuffer input_scratch;
     AudioScratchBuffer output_scratch;
+    bool has_pts = false;
+    int64_t pts_origin = 0;
+    int64_t out_samples_since_origin = 0;
 
     flagon_status_t convert_frames(const uint8_t *src, int in_frames) noexcept {
         const uint8_t *in_ptr[1] = {nullptr};
@@ -242,24 +245,81 @@ extern "C" void flagon_audio_resampler_destroy(flagon_audio_resampler_t *resampl
     delete resampler;
 }
 
-extern "C" flagon_status_t flagon_audio_resampler_push(
+extern "C" flagon_status_t flagon_audio_resampler_push_packet(
     flagon_audio_resampler_t *resampler,
-    const void *src, uint32_t src_size)
+    const struct flagon_packet *pkt)
 {
-    if (!resampler)
+    if (!resampler || !pkt)
         return FLAGON_ERR_INVALID_ARG;
-    if (src_size == 0)
+    if (pkt->size == 0)
         return FLAGON_OK;
-    if (!src)
+    if (!pkt->data)
         return FLAGON_ERR_INVALID_ARG;
 
     std::scoped_lock lock(resampler->mu);
 
-    const int in_frames = static_cast<int>(src_size / resampler->in_block_align);
+    if ((pkt->flags & FLAGON_PKT_FLAG_HAS_PTS) &&
+        (!resampler->has_pts || (pkt->flags & FLAGON_PKT_FLAG_DISCONTINUITY))) {
+        resampler->has_pts = true;
+        resampler->pts_origin = pkt->pts;
+        resampler->out_samples_since_origin = 0;
+    }
+
+    const int in_frames = static_cast<int>(pkt->size / resampler->in_block_align);
     if (in_frames == 0)
         return FLAGON_OK;
 
-    return resampler->convert_frames(static_cast<const uint8_t *>(src), in_frames);
+    return resampler->convert_frames(static_cast<const uint8_t *>(pkt->data), in_frames);
+}
+
+extern "C" flagon_status_t flagon_audio_resampler_pull_info(
+    flagon_audio_resampler_t *resampler,
+    void *dst, uint32_t dst_capacity,
+    struct flagon_audio_out_info *info)
+{
+    if (info)
+        std::memset(info, 0, sizeof(*info));
+    if (!resampler || !info)
+        return FLAGON_ERR_INVALID_ARG;
+
+    std::scoped_lock lock(resampler->mu);
+
+    info->remaining = static_cast<uint32_t>(resampler->fifo.size());
+    if (resampler->fifo.empty())
+        return FLAGON_ERR_NEED_MORE_INPUT;
+
+    const size_t max_bytes =
+        (!dst && dst_capacity == 0) ? resampler->fifo.size() : static_cast<size_t>(dst_capacity);
+    size_t copy_bytes = std::min<size_t>(max_bytes, resampler->fifo.size());
+    copy_bytes -= copy_bytes % resampler->out_block_align;
+    if (copy_bytes == 0)
+        return FLAGON_ERR_BUFFER_TOO_SMALL;
+
+    resampler->fifo.consume(static_cast<uint8_t *>(dst), copy_bytes);
+
+    const int64_t out_frames = static_cast<int64_t>(copy_bytes / resampler->out_block_align);
+    const int64_t t0 = av_rescale(resampler->out_samples_since_origin, 10000000,
+                                  static_cast<int64_t>(resampler->out_rate));
+    const int64_t t1 = av_rescale(resampler->out_samples_since_origin + out_frames, 10000000,
+                                  static_cast<int64_t>(resampler->out_rate));
+    resampler->out_samples_since_origin += out_frames;
+
+    info->size = static_cast<uint32_t>(copy_bytes);
+    info->remaining = static_cast<uint32_t>(resampler->fifo.size());
+    info->duration = t1 - t0;
+    if (resampler->has_pts) {
+        info->flags |= FLAGON_OUT_FLAG_HAS_PTS;
+        info->pts = resampler->pts_origin + t0;
+    }
+    return FLAGON_OK;
+}
+
+extern "C" flagon_status_t flagon_audio_resampler_push(
+    flagon_audio_resampler_t *resampler,
+    const void *src, uint32_t src_size)
+{
+    const flagon_packet pkt{src, src_size, 0, 0, 0};
+    return flagon_audio_resampler_push_packet(resampler, &pkt);
 }
 
 extern "C" flagon_status_t flagon_audio_resampler_pull(
@@ -267,27 +327,13 @@ extern "C" flagon_status_t flagon_audio_resampler_pull(
     void *dst, uint32_t dst_capacity,
     uint32_t *dst_size, uint32_t *remaining)
 {
-    if (!resampler || !dst || !dst_size || !remaining)
+    if (!dst || !dst_size || !remaining)
         return FLAGON_ERR_INVALID_ARG;
-
-    std::scoped_lock lock(resampler->mu);
-
-    *dst_size = 0;
-    *remaining = static_cast<uint32_t>(resampler->fifo.size());
-
-    if (resampler->fifo.empty())
-        return FLAGON_ERR_NEED_MORE_INPUT;
-
-    size_t copy_bytes = std::min<size_t>(dst_capacity, resampler->fifo.size());
-    copy_bytes -= copy_bytes % resampler->out_block_align;
-    if (copy_bytes == 0)
-        return FLAGON_ERR_BUFFER_TOO_SMALL;
-
-    resampler->fifo.consume(static_cast<uint8_t *>(dst), copy_bytes);
-
-    *dst_size = static_cast<uint32_t>(copy_bytes);
-    *remaining = static_cast<uint32_t>(resampler->fifo.size());
-    return FLAGON_OK;
+    flagon_audio_out_info info{};
+    const flagon_status_t st = flagon_audio_resampler_pull_info(resampler, dst, dst_capacity, &info);
+    *dst_size = info.size;
+    *remaining = info.remaining;
+    return st;
 }
 
 extern "C" flagon_status_t flagon_audio_resampler_drain(flagon_audio_resampler_t *resampler)
@@ -305,6 +351,9 @@ extern "C" flagon_status_t flagon_audio_resampler_flush(flagon_audio_resampler_t
 
     std::scoped_lock lock(resampler->mu);
     resampler->fifo.clear();
+    resampler->has_pts = false;
+    resampler->pts_origin = 0;
+    resampler->out_samples_since_origin = 0;
     swr_close(resampler->swr.get());
     if (swr_init(resampler->swr.get()) < 0)
         return FLAGON_ERR_FAILED;

@@ -26,6 +26,8 @@ typedef enum flagon_status
     FLAGON_ERR_BUSY             = -6,
     FLAGON_ERR_MEDIA_CHANGED    = -7,
     FLAGON_ERR_FAILED           = -8,
+    FLAGON_ERR_EOF              = -9,
+    FLAGON_ERR_NOT_FOUND        = -10,
 } flagon_status_t;
 
 typedef enum flagon_pix_fmt
@@ -172,6 +174,130 @@ struct flagon_video_decoder_config
     struct flagon_video_format output;
 };
 
+/* ---------------- Logging Bridge ---------------- */
+
+/* level: 0 = trace/info, 1 = warning, 2 = error */
+typedef void (*flagon_log_fn_t)(int level, const char *msg);
+void flagon_media_set_log_callback(flagon_log_fn_t cb);
+
+/* ---------------- Demuxer ---------------- */
+
+#define FLAGON_SEEK_SET  0
+#define FLAGON_SEEK_CUR  1
+#define FLAGON_SEEK_END  2
+#define FLAGON_SEEK_SIZE 0x10000
+
+#define FLAGON_STREAM_TYPE_UNKNOWN 0u
+#define FLAGON_STREAM_TYPE_AUDIO   1u
+#define FLAGON_STREAM_TYPE_VIDEO   2u
+
+#define FLAGON_DEMUX_PKT_FLAG_SYNC_POINT 1u
+
+typedef enum flagon_demux_codec_kind
+{
+    FLAGON_DEMUX_CODEC_GENERIC    = 0,
+    FLAGON_DEMUX_CODEC_AAC        = 1,
+    FLAGON_DEMUX_CODEC_MP1        = 2,
+    FLAGON_DEMUX_CODEC_MP3        = 3,
+    FLAGON_DEMUX_CODEC_WMAV1      = 4,
+    FLAGON_DEMUX_CODEC_WMAV2      = 5,
+    FLAGON_DEMUX_CODEC_WMAPRO     = 6,
+    FLAGON_DEMUX_CODEC_WMAVOICE   = 7,
+    FLAGON_DEMUX_CODEC_WMALOSSLESS = 8,
+    FLAGON_DEMUX_CODEC_OPUS       = 9,
+    FLAGON_DEMUX_CODEC_VORBIS     = 10,
+    FLAGON_DEMUX_CODEC_RAWVIDEO   = 11,
+    FLAGON_DEMUX_CODEC_MPEG1VIDEO = 12,
+    FLAGON_DEMUX_CODEC_H264       = 13,
+    FLAGON_DEMUX_CODEC_VP9        = 14,
+    FLAGON_DEMUX_CODEC_AV1        = 15,
+    FLAGON_DEMUX_CODEC_HEVC       = 16,
+} flagon_demux_codec_kind_t;
+
+typedef enum flagon_demux_raw_pix_fmt
+{
+    FLAGON_DEMUX_RAW_PIX_NONE   = 0,
+    FLAGON_DEMUX_RAW_PIX_I420   = 1,
+    FLAGON_DEMUX_RAW_PIX_YUY2   = 2,
+    FLAGON_DEMUX_RAW_PIX_UYVY   = 3,
+    FLAGON_DEMUX_RAW_PIX_RGB32  = 4,
+    FLAGON_DEMUX_RAW_PIX_ABGR32 = 5,
+    FLAGON_DEMUX_RAW_PIX_ARGB32 = 6,
+    FLAGON_DEMUX_RAW_PIX_RGB24  = 7,
+    FLAGON_DEMUX_RAW_PIX_NV12   = 8,
+    FLAGON_DEMUX_RAW_PIX_NV21   = 9,
+    FLAGON_DEMUX_RAW_PIX_P010   = 10,
+    FLAGON_DEMUX_RAW_PIX_RGB565 = 11,
+    FLAGON_DEMUX_RAW_PIX_RGB555 = 12,
+    FLAGON_DEMUX_RAW_PIX_RGB8   = 13,
+} flagon_demux_raw_pix_fmt_t;
+
+typedef int (*flagon_io_read_fn_t)(void *opaque, uint8_t *buf, int size);
+typedef int64_t (*flagon_io_seek_fn_t)(void *opaque, int64_t offset, int whence);
+
+typedef struct flagon_demuxer flagon_demuxer_t;
+
+struct flagon_demux_open_info
+{
+    uint32_t stream_count;
+    int64_t duration; /* 100ns units (INT64_MIN if unknown) */
+    char mime_type[256];
+};
+
+struct flagon_demux_packet_info
+{
+    uint32_t stream;
+    uint32_t size;  /* bytes written, or required size on FLAGON_ERR_BUFFER_TOO_SMALL */
+    uint32_t flags; /* FLAGON_DEMUX_PKT_FLAG_* */
+    int64_t pts;      /* 100ns units (INT64_MIN if unknown) */
+    int64_t dts;      /* 100ns units (INT64_MIN if unknown) */
+    int64_t duration; /* 100ns units (INT64_MIN if unknown) */
+};
+
+struct flagon_stream_info
+{
+    uint32_t media_type;              /* FLAGON_STREAM_TYPE_* */
+    uint32_t codec_tag;               /* RIFF/MOV wave tag or FourCC */
+    flagon_demux_codec_kind_t codec_kind;
+    flagon_demux_raw_pix_fmt_t raw_pix_fmt;
+    /* Audio fields */
+    uint32_t channels;
+    uint32_t sample_rate;
+    uint32_t bits_per_sample;
+    uint32_t block_align;
+    uint32_t avg_bytes_per_sec;
+    uint64_t channel_mask;
+    /* Video fields */
+    uint32_t width;
+    uint32_t height;
+    uint32_t sar_num;
+    uint32_t sar_den;
+    uint32_t fps_num;
+    uint32_t fps_den;
+    /* Extradata owned by the demuxer (valid until flagon_demuxer_destroy) */
+    const uint8_t *extradata;
+    uint32_t extradata_size;
+};
+
+flagon_status_t flagon_demuxer_check(const char *mime_type);
+flagon_status_t flagon_demuxer_create(const char *url,
+                                      flagon_io_read_fn_t read_cb,
+                                      flagon_io_seek_fn_t seek_cb,
+                                      void *io_opaque,
+                                      struct flagon_demux_open_info *info,
+                                      flagon_demuxer_t **out);
+void flagon_demuxer_destroy(flagon_demuxer_t *demuxer);
+flagon_status_t flagon_demuxer_read(flagon_demuxer_t *demuxer,
+                                    void *dst, uint32_t capacity,
+                                    struct flagon_demux_packet_info *info);
+flagon_status_t flagon_demuxer_seek(flagon_demuxer_t *demuxer, int64_t timestamp_100ns);
+flagon_status_t flagon_demuxer_stream_lang(flagon_demuxer_t *demuxer, uint32_t stream,
+                                           char *buf, uint32_t buf_size);
+flagon_status_t flagon_demuxer_stream_name(flagon_demuxer_t *demuxer, uint32_t stream,
+                                           char *buf, uint32_t buf_size);
+flagon_status_t flagon_demuxer_stream_info(flagon_demuxer_t *demuxer, uint32_t stream,
+                                           struct flagon_stream_info *info);
+
 /* ---------------- Video Converter ---------------- */
 
 typedef struct flagon_video_converter flagon_video_converter_t;
@@ -192,6 +318,11 @@ flagon_status_t flagon_audio_resampler_create(const struct flagon_audio_format *
                                               const struct flagon_audio_format *output,
                                               flagon_audio_resampler_t **out);
 void flagon_audio_resampler_destroy(flagon_audio_resampler_t *resampler);
+flagon_status_t flagon_audio_resampler_push_packet(flagon_audio_resampler_t *resampler,
+                                                   const struct flagon_packet *pkt);
+flagon_status_t flagon_audio_resampler_pull_info(flagon_audio_resampler_t *resampler,
+                                                 void *dst, uint32_t dst_capacity,
+                                                 struct flagon_audio_out_info *info);
 flagon_status_t flagon_audio_resampler_push(flagon_audio_resampler_t *resampler,
                                             const void *src, uint32_t src_size);
 flagon_status_t flagon_audio_resampler_pull(flagon_audio_resampler_t *resampler,

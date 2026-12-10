@@ -424,7 +424,7 @@ extern "C" flagon_status_t flagon_audio_decoder_process_output(
 {
     if (info)
         std::memset(info, 0, sizeof(*info));
-    if (!dec || !dst || !info)
+    if (!dec || !info)
         return FLAGON_ERR_INVALID_ARG;
 
     std::scoped_lock lock(dec->mu);
@@ -436,7 +436,10 @@ extern "C" flagon_status_t flagon_audio_decoder_process_output(
     if (dec->fifo.empty())
         return FLAGON_ERR_NEED_MORE_INPUT;
 
-    const size_t max_bytes = (dst_capacity / dec->out_block_align) * dec->out_block_align;
+    const size_t max_bytes =
+        (!dst && dst_capacity == 0)
+            ? (dec->fifo.size() / dec->out_block_align) * dec->out_block_align
+            : (dst_capacity / dec->out_block_align) * dec->out_block_align;
     size_t to_copy = std::min<size_t>(dec->fifo.size(), max_bytes);
     to_copy = (to_copy / dec->out_block_align) * dec->out_block_align;
     if (to_copy == 0)
@@ -733,7 +736,7 @@ extern "C" flagon_status_t flagon_video_decoder_process_output(
 {
     if (info)
         std::memset(info, 0, sizeof(*info));
-    if (!dec || !dst || !info)
+    if (!dec || !info)
         return FLAGON_ERR_INVALID_ARG;
 
     std::scoped_lock lock(dec->mu);
@@ -770,6 +773,23 @@ extern "C" flagon_status_t flagon_video_decoder_process_output(
         info->height = static_cast<uint32_t>(f->height);
         /* Keep has_pending_frame = true so caller receives this frame after SetOutputType. */
         return FLAGON_ERR_MEDIA_CHANGED;
+    }
+
+    if (!dst) {
+        info->size = 0;
+        info->width = static_cast<uint32_t>(f->width);
+        info->height = static_cast<uint32_t>(f->height);
+        if (f->pts != AV_NOPTS_VALUE) {
+            info->flags |= FLAGON_OUT_FLAG_HAS_PTS;
+            info->pts = f->pts;
+        }
+        info->duration = f->duration > 0 ? f->duration : 0;
+        if (f->flags & AV_FRAME_FLAG_KEY)
+            info->flags |= FLAGON_OUT_FLAG_KEYFRAME;
+
+        av_frame_unref(f);
+        dec->has_pending_frame = false;
+        return FLAGON_OK;
     }
 
     const uint32_t out_w = dec->output.width ? dec->output.width : expected_w;
