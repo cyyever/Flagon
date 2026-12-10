@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <new>
 #include <utility>
 
@@ -163,6 +164,7 @@ int sws_cs_from_frame(const AVFrame *f) noexcept {
 /* ---------------- Audio Decoder ---------------- */
 
 struct flagon_audio_decoder {
+    std::mutex mu;
     UniqueAVCodecContext avctx;
     UniqueAVPacket pkt;
     UniqueAVFrame frame;
@@ -374,6 +376,8 @@ extern "C" flagon_status_t flagon_audio_decoder_process_input(
     if (!pkt->data)
         return FLAGON_ERR_INVALID_ARG;
 
+    std::scoped_lock lock(dec->mu);
+
     if (dec->draining) {
         avcodec_flush_buffers(dec->avctx.get());
         dec->draining = false;
@@ -423,6 +427,8 @@ extern "C" flagon_status_t flagon_audio_decoder_process_output(
     if (!dec || !dst || !info)
         return FLAGON_ERR_INVALID_ARG;
 
+    std::scoped_lock lock(dec->mu);
+
     const flagon_status_t st = dec->drain_frames();
     if (st != FLAGON_OK)
         return st;
@@ -462,6 +468,8 @@ extern "C" flagon_status_t flagon_audio_decoder_drain(flagon_audio_decoder_t *de
     if (!dec)
         return FLAGON_ERR_INVALID_ARG;
 
+    std::scoped_lock lock(dec->mu);
+
     if (!dec->draining) {
         avcodec_send_packet(dec->avctx.get(), nullptr);
         dec->draining = true;
@@ -479,6 +487,8 @@ extern "C" flagon_status_t flagon_audio_decoder_flush(flagon_audio_decoder_t *de
     if (!dec)
         return FLAGON_ERR_INVALID_ARG;
 
+    std::scoped_lock lock(dec->mu);
+
     avcodec_flush_buffers(dec->avctx.get());
     dec->swr.reset();
     dec->swr_in_layout.reset();
@@ -492,6 +502,7 @@ extern "C" flagon_status_t flagon_audio_decoder_flush(flagon_audio_decoder_t *de
 /* ---------------- Video Decoder ---------------- */
 
 struct flagon_video_decoder {
+    std::mutex mu;
     UniqueAVCodecContext avctx;
     UniqueAVPacket pkt;
     UniqueAVFrame frame;
@@ -637,6 +648,8 @@ extern "C" flagon_status_t flagon_video_decoder_set_output_format(
     if (!dec || !output)
         return FLAGON_ERR_INVALID_ARG;
 
+    std::scoped_lock lock(dec->mu);
+
     bool out_is_yv12 = false;
     const AVPixelFormat out_pix_fmt = to_av_pix_fmt(output->pix_fmt, out_is_yv12);
     if (out_pix_fmt == AV_PIX_FMT_NONE)
@@ -667,6 +680,8 @@ extern "C" flagon_status_t flagon_video_decoder_process_input(
         return FLAGON_OK;
     if (!pkt->data)
         return FLAGON_ERR_INVALID_ARG;
+
+    std::scoped_lock lock(dec->mu);
 
     if (dec->draining) {
         avcodec_flush_buffers(dec->avctx.get());
@@ -720,6 +735,8 @@ extern "C" flagon_status_t flagon_video_decoder_process_output(
         std::memset(info, 0, sizeof(*info));
     if (!dec || !dst || !info)
         return FLAGON_ERR_INVALID_ARG;
+
+    std::scoped_lock lock(dec->mu);
 
     if (!dec->has_pending_frame) {
         const int ret = avcodec_receive_frame(dec->avctx.get(), dec->frame.get());
@@ -820,6 +837,7 @@ extern "C" flagon_status_t flagon_video_decoder_drain(flagon_video_decoder_t *de
 {
     if (!dec)
         return FLAGON_ERR_INVALID_ARG;
+    std::scoped_lock lock(dec->mu);
     if (!dec->draining) {
         avcodec_send_packet(dec->avctx.get(), nullptr);
         dec->draining = true;
@@ -831,6 +849,7 @@ extern "C" flagon_status_t flagon_video_decoder_flush(flagon_video_decoder_t *de
 {
     if (!dec)
         return FLAGON_ERR_INVALID_ARG;
+    std::scoped_lock lock(dec->mu);
     avcodec_flush_buffers(dec->avctx.get());
     av_frame_unref(dec->frame.get());
     dec->has_pending_frame = false;

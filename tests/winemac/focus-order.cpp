@@ -14,6 +14,7 @@ static int game, game2, desktop, other;
 static std::atomic<HWND> foreground{&game};
 static std::atomic<uint64_t> serial{0};
 static std::atomic<int> rejected_focus_calls{0};
+static std::atomic<int> outstanding_retained_events{0};
 static bool eligible = true;
 static HWND pause_target;
 static std::mutex gate_mutex;
@@ -47,6 +48,19 @@ static void notify_got_focus(HWND hwnd, uint64_t sequence = 0)
 extern "C" {
 void macdrv_UpdateClipboard(void) {}
 void macdrv_window_rejected_focus(const macdrv_event *) { ++rejected_focus_calls; }
+macdrv_event *macdrv_retain_event(macdrv_event *event)
+{
+    if (!event) return nullptr;
+    outstanding_retained_events.fetch_add(1, std::memory_order_relaxed);
+    return new macdrv_event(*event);
+}
+void macdrv_release_event(macdrv_event *event)
+{
+    if (!event) return;
+    int prev = outstanding_retained_events.fetch_sub(1, std::memory_order_acq_rel);
+    assert(prev > 0);
+    delete event;
+}
 unsigned int NtUserGetWindowLongW(HWND, int) { return 0; }
 intptr_t send_message(HWND, UINT, WPARAM, LPARAM) { return 0; }
 BOOL can_window_become_foreground(HWND hwnd) { return eligible && (hwnd == &game || hwnd == &game2); }
@@ -205,5 +219,6 @@ int main()
     assert(foreground == &game2);
     notify_lost_focus(&game);
     assert(foreground == &game2);
+    assert(outstanding_retained_events.load(std::memory_order_acquire) == 0);
     puts("PASS: intra-process W1 -> W2 switch preserves W2 foreground");
 }

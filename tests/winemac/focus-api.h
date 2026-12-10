@@ -31,6 +31,8 @@ typedef struct {
 } macdrv_event;
 void macdrv_UpdateClipboard(void);
 void macdrv_window_rejected_focus(const macdrv_event *event);
+macdrv_event *macdrv_retain_event(macdrv_event *event);
+void macdrv_release_event(macdrv_event *event);
 BOOL can_window_become_foreground(HWND hwnd);
 HWND NtUserGetForegroundWindow(void);
 HWND NtUserGetDesktopWindow(void);

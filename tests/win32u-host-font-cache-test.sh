@@ -12,6 +12,8 @@ trap 'rm -rf "$WORK"' EXIT
 awk '
     /#define HOST_FONT_CACHE_MAGIC/ { emit = 1; printf "#line %d \"%s\"\n", NR, FILENAME }
     /\/\* font links \*\// { emit = 0 }
+    /^static BOOL host_font_cache_present\(void\)/ { emit = 1; printf "#line %d \"%s\"\n", NR, FILENAME }
+    /^INT WINAPI NtGdiAddFontResourceW/ { emit = 0 }
     emit { print }
 ' "$SOURCE/font.c" > "$WORK/host-font-cache.inc"
 
@@ -20,8 +22,11 @@ if [ ! -s "$WORK/host-font-cache.inc" ]; then
     exit 1
 fi
 
-"$CC" -std=c23 -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter \
-    -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all \
-    -isysroot "$SDKROOT" -I"$WORK" \
-    "$PROJECT_DIR/tests/win32u/host-font-cache.c" -o "$WORK/host-font-cache"
-"$WORK/host-font-cache" "$@"
+for san in address,undefined thread; do
+    "$CC" -std=c23 -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter -Wno-missing-field-initializers \
+        -fno-omit-frame-pointer -fsanitize="$san" -fno-sanitize-recover=all \
+        -isysroot "$SDKROOT" -I"$WORK" \
+        "$PROJECT_DIR/tests/win32u/host-font-cache.c" -o "$WORK/host-font-cache-$san"
+    TSAN_OPTIONS="halt_on_error=1" "$WORK/host-font-cache-$san" "$@"
+    echo "PASS: win32u_host_font_cache ($san)"
+done

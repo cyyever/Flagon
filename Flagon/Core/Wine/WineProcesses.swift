@@ -1,18 +1,18 @@
 //
 //  WineProcesses.swift
-//  WhiskyKit
+//  Flagon
 //
-//  This file is part of Whisky.
+//  This file is part of Flagon (derived from Whisky).
 //
-//  Whisky is free software: you can redistribute it and/or modify it under the terms
+//  Flagon is free software: you can redistribute it and/or modify it under the terms
 //  of the GNU General Public License as published by the Free Software Foundation,
 //  either version 3 of the License, or (at your option) any later version.
 //
-//  Whisky is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+//  Flagon is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
 //  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 //  See the GNU General Public License for more details.
 //
-//  You should have received a copy of the GNU General Public License along with Whisky.
+//  You should have received a copy of the GNU General Public License along with Flagon.
 //  If not, see https://www.gnu.org/licenses/.
 //
 
@@ -276,9 +276,15 @@ enum WineProcesses {
             && info.pbi_start_tvusec == identity.startedMicroseconds && info.pbi_status != SZOMB
     }
 
+    struct ProcessArgs {
+        let argv: String
+        let env: [String: String]
+        let arguments: [String]
+    }
+
     /// The exec path + argv and individual environment variables of `pid`, via
     /// `sysctl(KERN_PROCARGS2)`. Returns nil when the process is gone or unreadable.
-    static func argvAndEnv(_ pid: pid_t) -> (argv: String, env: [String: String], arguments: [String])? {
+    static func argvAndEnv(_ pid: pid_t) -> ProcessArgs? {
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
         var size = 0
         guard sysctl(&mib, UInt32(mib.count), nil, &size, nil, 0) == 0,
@@ -313,6 +319,10 @@ enum WineProcesses {
             guard let separator = env.firstIndex(of: "=") else { continue }
             environment[String(env[..<separator])] = String(env[env.index(after: separator)...])
         }
-        return (argvParts.joined(separator: " "), environment, arguments)
+        return ProcessArgs(
+            argv: argvParts.joined(separator: " "),
+            env: environment,
+            arguments: arguments,
+        )
     }
 }

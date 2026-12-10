@@ -13,6 +13,7 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export SDKROOT="${SDKROOT:-$(xcrun --show-sdk-path)}"
 source "$PROJECT_DIR/tests/lib/sanitizers.sh"
 source "$PROJECT_DIR/tests/lib/common.sh"
 WINE_PREFIX_BIN="$(dirname "$FLAGON_WINE")"

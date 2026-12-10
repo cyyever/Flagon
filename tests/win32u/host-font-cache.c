@@ -17,13 +17,20 @@ typedef uint32_t ULONG;
 typedef int BOOL;
 typedef int32_t NTSTATUS;
 typedef void *HKEY;
+typedef void *HANDLE;
 typedef size_t SIZE_T;
 
 #define TRUE 1
 #define FALSE 0
 #define LF_FACESIZE 32
 #define REG_BINARY 3
+#define REG_OPTION_VOLATILE     0x00000001u
+#define REG_CREATED_NEW_KEY     0x00000001u
+#define REG_OPENED_EXISTING_KEY 0x00000002u
+#define OBJ_OPENIF              0x00000080u
+#define MUTEX_ALL_ACCESS        0x001f0001u
 #define STATUS_SUCCESS 0
+#define STATUS_ABANDONED_WAIT_0 ((NTSTATUS)0x00000080)
 #define STATUS_OBJECT_NAME_NOT_FOUND ((NTSTATUS)0xC0000034)
 #define STATUS_BUFFER_OVERFLOW ((NTSTATUS)0x80000005)
 #define STATUS_BUFFER_TOO_SMALL ((NTSTATUS)0xC0000023)
@@ -53,6 +60,19 @@ typedef struct {
     uint16_t MaximumLength;
     WCHAR *Buffer;
 } UNICODE_STRING;
+
+typedef struct {
+    ULONG Length;
+    HANDLE RootDirectory;
+    UNICODE_STRING *ObjectName;
+    ULONG Attributes;
+    void *SecurityDescriptor;
+    void *SecurityQualityOfService;
+} OBJECT_ATTRIBUTES;
+
+struct font_backend_funcs {
+    void (*load_fonts)(void);
+};
 
 typedef enum {
     KeyValuePartialInformation = 2
@@ -116,7 +136,82 @@ struct gdi_font_face {
     LIST_FOR_EACH_ENTRY(elem, tree, type, field)
 
 static struct list family_name_tree = { &family_name_tree, &family_name_tree };
+static HKEY hkcu_key = NULL;
+static HKEY wine_fonts_key = NULL;
 static HKEY wine_fonts_cache_key = (HKEY)(uintptr_t)0x1234;
+static BOOL recording_host_fonts = FALSE;
+static const struct font_backend_funcs *font_funcs = NULL;
+
+/* Mock controls for font_init() / M10 recovery tests */
+static DWORD mock_cache_key_disposition = REG_CREATED_NEW_KEY;
+static NTSTATUS mock_wait_status = STATUS_SUCCESS;
+static int mock_load_fonts_calls = 0;
+static int mock_load_fonts_while_recording = 0;
+static int mock_update_external_keys_calls = 0;
+static int mock_load_font_list_cache_calls = 0;
+static int mock_mutex_released = 0;
+static int mock_mutex_closed = 0;
+
+static struct gdi_font_face *add_test_face(const char *fam_a, const char *sec_a, const char *style_a,
+                                           const char *full_a, const char *file_a, UINT index,
+                                           UINT ntmflags, UINT weight, UINT version, UINT flags,
+                                           const struct bitmap_font_size *bmp, BOOL from_host);
+
+static void mock_backend_load_fonts(void) {
+    mock_load_fonts_calls++;
+    if (recording_host_fonts) mock_load_fonts_while_recording++;
+    add_test_face("RecoveredHostFont", "", "Regular", "RecoveredHostFont Regular",
+                  "\\??\\Z:\\System\\Library\\Fonts\\Recovered.ttf", 0, 0x40, 400, 1,
+                  ADDFONT_EXTERNAL_FONT, NULL, recording_host_fonts);
+}
+
+static const struct font_backend_funcs mock_font_funcs = {
+    .load_fonts = mock_backend_load_fonts,
+};
+
+static HKEY open_hkcu(void) { return (HKEY)(uintptr_t)0x1001; }
+static HKEY reg_create_key(HKEY root, const WCHAR *name, ULONG name_len, DWORD options, DWORD *disposition) {
+    (void)root; (void)name; (void)name_len;
+    if (options & REG_OPTION_VOLATILE) {
+        if (disposition) *disposition = mock_cache_key_disposition;
+        return (HKEY)(uintptr_t)0x1234;
+    }
+    if (disposition) *disposition = REG_OPENED_EXISTING_KEY;
+    return (HKEY)(uintptr_t)0x1002;
+}
+static UINT init_font_options(void) { return 96; }
+static void update_codepage(UINT dpi) { (void)dpi; }
+static const struct font_backend_funcs *init_freetype_lib(void) { return &mock_font_funcs; }
+static void load_system_bitmap_fonts(void) {}
+static void load_file_system_fonts(void) {}
+static NTSTATUS NtCreateMutant(HANDLE *handle, ULONG access, const OBJECT_ATTRIBUTES *attr, BOOL initial) {
+    (void)access; (void)attr; (void)initial;
+    *handle = (HANDLE)(uintptr_t)0x2001;
+    return STATUS_SUCCESS;
+}
+static NTSTATUS NtWaitForSingleObject(HANDLE handle, BOOL alertable, const void *timeout) {
+    (void)handle; (void)alertable; (void)timeout;
+    return mock_wait_status;
+}
+static NTSTATUS NtReleaseMutant(HANDLE handle, ULONG *prev_count) {
+    (void)handle; (void)prev_count;
+    mock_mutex_released++;
+    return STATUS_SUCCESS;
+}
+static NTSTATUS NtClose(HANDLE handle) {
+    (void)handle;
+    mock_mutex_closed++;
+    return STATUS_SUCCESS;
+}
+static void load_registry_fonts(void) {}
+static void update_external_font_keys(void) { mock_update_external_keys_calls++; }
+static void load_font_list_from_cache(void) { mock_load_font_list_cache_calls++; }
+static void reorder_font_list(void) {}
+static void load_gdi_font_subst(void) {}
+static void load_gdi_font_replacements(void) {}
+static void load_system_links(void) {}
+static void dump_gdi_font_list(void) {}
+static void dump_gdi_font_subst(void) {}
 
 static int lstrlenW(const WCHAR *s) {
     int n = 0;
@@ -480,11 +575,103 @@ static void test_corrupt_payloads_rejected_atomically(void) {
     puts("PASS corrupt, truncated, unaligned, and non-terminated payloads rejected with zero partial mutations");
 }
 
+static void test_host_font_cache_present_and_abandoned_recovery(void) {
+    /* M10: Verify host_font_cache_present() and font_init() recovery when a
+     * prior process crashed after creating the volatile Cache key (before
+     * writing __wine_host_fonts__) or abandoned __WINE_FONT_MUTEX__. */
+
+    /* 1. Direct unit checks on host_font_cache_present() */
+    reset_font_tree();
+    reset_registry();
+    wine_fonts_cache_key = NULL;
+    assert(host_font_cache_present() == FALSE);
+
+    wine_fonts_cache_key = (HKEY)(uintptr_t)0x1234;
+    assert(host_font_cache_present() == FALSE); /* key exists, value missing */
+
+    BYTE tiny = 0x55;
+    set_reg_value(wine_fonts_cache_key, host_fonts_cache_valueW, REG_BINARY, &tiny, 1);
+    assert(host_font_cache_present() == TRUE); /* STATUS_SUCCESS */
+
+    BYTE larger[64];
+    memset(larger, 0xAB, sizeof(larger));
+    set_reg_value(wine_fonts_cache_key, host_fonts_cache_valueW, REG_BINARY, larger, sizeof(larger));
+    assert(host_font_cache_present() == TRUE); /* STATUS_BUFFER_OVERFLOW */
+
+    /* 2. Crashed Process #1 left volatile Cache key WITHOUT value (REG_OPENED_EXISTING_KEY,
+     *    STATUS_SUCCESS on mutex): Process #2 MUST detect !host_font_cache_present() and
+     *    repopulate the cache instead of skipping load_fonts(). */
+    reset_font_tree();
+    reset_registry();
+    mock_cache_key_disposition = REG_OPENED_EXISTING_KEY;
+    mock_wait_status = STATUS_SUCCESS;
+    mock_load_fonts_calls = 0;
+    mock_load_fonts_while_recording = 0;
+    mock_update_external_keys_calls = 0;
+    mock_load_font_list_cache_calls = 0;
+    mock_mutex_released = 0;
+    mock_mutex_closed = 0;
+
+    assert(font_init() == 96);
+    assert(mock_load_fonts_calls == 1);
+    assert(mock_load_fonts_while_recording == 1);
+    assert(mock_update_external_keys_calls == 1);
+    assert(mock_load_font_list_cache_calls == 0);
+    assert(mock_mutex_released == 1 && mock_mutex_closed == 1);
+    assert(host_font_cache_present() == TRUE);
+    assert(count_total_faces() == 1);
+
+    /* 3. Process #3 starts normally with populated cache: MUST hit fast cache path
+     *    and NOT re-run font_funcs->load_fonts(). */
+    reset_font_tree();
+    mock_cache_key_disposition = REG_OPENED_EXISTING_KEY;
+    mock_wait_status = STATUS_SUCCESS;
+    mock_load_fonts_calls = 0;
+    mock_load_fonts_while_recording = 0;
+    mock_update_external_keys_calls = 0;
+    mock_load_font_list_cache_calls = 0;
+
+    assert(font_init() == 96);
+    assert(mock_load_fonts_calls == 0);
+    assert(mock_update_external_keys_calls == 0);
+    assert(mock_load_font_list_cache_calls == 1);
+    assert(count_total_faces() == 1);
+
+    /* 4. Abandoned mutex (STATUS_ABANDONED_WAIT_0): even when volatile key AND a
+     *    stale value already exist, Process #2 MUST force repopulation! */
+    reset_font_tree();
+    BYTE stale_junk[8] = { 0xDE, 0xAD, 0xBE, 0xEF, 1, 2, 3, 4 };
+    set_reg_value(wine_fonts_cache_key, host_fonts_cache_valueW, REG_BINARY, stale_junk, sizeof(stale_junk));
+    assert(host_font_cache_present() == TRUE);
+
+    mock_cache_key_disposition = REG_OPENED_EXISTING_KEY;
+    mock_wait_status = STATUS_ABANDONED_WAIT_0;
+    mock_load_fonts_calls = 0;
+    mock_load_fonts_while_recording = 0;
+    mock_update_external_keys_calls = 0;
+    mock_load_font_list_cache_calls = 0;
+
+    assert(font_init() == 96);
+    assert(mock_load_fonts_calls == 1);
+    assert(mock_load_fonts_while_recording == 1);
+    assert(mock_update_external_keys_calls == 1);
+    assert(mock_load_font_list_cache_calls == 0);
+    assert(count_total_faces() == 1);
+
+    /* Verify stale_junk was replaced with a valid serialized cache blob */
+    reset_font_tree();
+    assert(load_host_fonts_from_cache() == TRUE);
+    assert(count_total_faces() == 1);
+
+    puts("PASS host_font_cache_present() and abandoned-mutex / missing-value repopulation (M10)");
+}
+
 int main(void) {
     test_roundtrip_and_filtering();
     test_empty_and_missing_and_memory_font();
     test_large_cache_buffer_growth();
     test_corrupt_payloads_rejected_atomically();
+    test_host_font_cache_present_and_abandoned_recovery();
     reset_font_tree();
     reset_registry();
     return 0;

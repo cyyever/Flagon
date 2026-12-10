@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <new>
 
 using namespace flagon::media;
@@ -17,6 +18,7 @@ using namespace flagon::media;
 /* ---------------- Video Converter ---------------- */
 
 struct flagon_video_converter {
+    std::mutex mu;
     UniqueSwsContext sws;
     AVPixelFormat src_fmt = AV_PIX_FMT_NONE;
     AVPixelFormat dst_fmt = AV_PIX_FMT_NONE;
@@ -94,6 +96,8 @@ extern "C" flagon_status_t flagon_video_converter_convert(
     if (!conv || !src || !dst)
         return FLAGON_ERR_INVALID_ARG;
 
+    std::scoped_lock lock(conv->mu);
+
     uint8_t *src_planes[4];
     uint8_t *dst_planes[4];
     int src_linesizes[4];
@@ -123,6 +127,7 @@ extern "C" flagon_status_t flagon_video_converter_convert(
 /* ---------------- Audio Resampler ---------------- */
 
 struct flagon_audio_resampler {
+    std::mutex mu;
     UniqueSwrContext swr;
     AVSampleFormat in_swr_fmt = AV_SAMPLE_FMT_NONE;
     AVSampleFormat out_swr_fmt = AV_SAMPLE_FMT_NONE;
@@ -248,6 +253,8 @@ extern "C" flagon_status_t flagon_audio_resampler_push(
     if (!src)
         return FLAGON_ERR_INVALID_ARG;
 
+    std::scoped_lock lock(resampler->mu);
+
     const int in_frames = static_cast<int>(src_size / resampler->in_block_align);
     if (in_frames == 0)
         return FLAGON_OK;
@@ -262,6 +269,8 @@ extern "C" flagon_status_t flagon_audio_resampler_pull(
 {
     if (!resampler || !dst || !dst_size || !remaining)
         return FLAGON_ERR_INVALID_ARG;
+
+    std::scoped_lock lock(resampler->mu);
 
     *dst_size = 0;
     *remaining = static_cast<uint32_t>(resampler->fifo.size());
@@ -285,6 +294,7 @@ extern "C" flagon_status_t flagon_audio_resampler_drain(flagon_audio_resampler_t
 {
     if (!resampler)
         return FLAGON_ERR_INVALID_ARG;
+    std::scoped_lock lock(resampler->mu);
     return resampler->convert_frames(nullptr, 0);
 }
 
@@ -293,6 +303,7 @@ extern "C" flagon_status_t flagon_audio_resampler_flush(flagon_audio_resampler_t
     if (!resampler)
         return FLAGON_ERR_INVALID_ARG;
 
+    std::scoped_lock lock(resampler->mu);
     resampler->fifo.clear();
     swr_close(resampler->swr.get());
     if (swr_init(resampler->swr.get()) < 0)

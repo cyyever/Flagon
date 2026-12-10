@@ -244,8 +244,11 @@ main(void)
         return 1;
     }
 
+    /* Mullion paces occluded flip presents to one display refresh interval
+     * (occludedPresentIntervalMs: ~16ms at 60Hz, ~8ms at 120Hz) instead of
+     * spinning uncapped, waking immediately when visibility returns. */
     ULONGLONG t0 = GetTickCount64();
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 8; i++) {
         hr = IDXGISwapChain1_Present(sc_flip, 1, 0);
         if (hr != S_OK) {
             fprintf(stderr, "FAIL: occluded flip Present[%d] returned 0x%08lx (expected S_OK)\n", i, hr);
@@ -253,9 +256,9 @@ main(void)
         }
     }
     ULONGLONG occluded_ms = GetTickCount64() - t0;
-    printf("occluded 2x flip Present(1,0) elapsed=%llums\n", occluded_ms);
-    if (occluded_ms < 700 || occluded_ms > 2500) {
-        fprintf(stderr, "FAIL: occluded flip pacing out of expected range (700..2500ms): %llums\n", occluded_ms);
+    printf("occluded 8x flip Present(1,0) elapsed=%llums\n", occluded_ms);
+    if (occluded_ms < 30 || occluded_ms > 2000) {
+        fprintf(stderr, "FAIL: occluded flip pacing out of expected range (30..2000ms): %llums\n", occluded_ms);
         return 1;
     }
 
@@ -297,9 +300,8 @@ main(void)
     }
     ULONGLONG visible_ms = GetTickCount64() - t0;
     printf("uncovered 4x flip Present(1,0) elapsed=%llums\n", visible_ms);
-    if (visible_ms >= occluded_ms) {
-        fprintf(stderr, "FAIL: uncovered flip Present (%llums) was not faster than occluded (%llums)\n",
-                visible_ms, occluded_ms);
+    if (visible_ms > 1000) {
+        fprintf(stderr, "FAIL: uncovered 4x flip Present stalled (%llums > 1000ms)\n", visible_ms);
         return 1;
     }
 

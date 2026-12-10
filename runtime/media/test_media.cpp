@@ -7,12 +7,15 @@
 #include "ffmpeg_raii.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <pthread.h>
+#include <sched.h>
 #include <vector>
 
 #ifndef MF_TEST_DIR
@@ -690,6 +693,438 @@ void test_multichannel_audio_downmix() {
     std::printf("  PASS (out_bytes=%u RMS=%.4f)\n", out_bytes, rms);
 }
 
+/* 8. Multi-threaded concurrency stress tests (Wave 3 C4):
+ *    Verify mutex serialization on shared video converter, audio resampler,
+ *    audio decoder, and video decoder across concurrent streaming & flush threads. */
+
+struct PacketSlice {
+    const uint8_t *data;
+    uint32_t size;
+    int64_t pts;
+};
+
+std::vector<PacketSlice> parse_length_prefixed_packets(const std::vector<uint8_t> &raw, int64_t step_pts) {
+    std::vector<PacketSlice> pkts;
+    size_t pos = 0;
+    int64_t pts = 0;
+    while (pos + 4 <= raw.size()) {
+        uint32_t len = 0;
+        std::memcpy(&len, raw.data() + pos, 4);
+        pos += 4;
+        if (len == 0 || pos + len > raw.size()) break;
+        pkts.push_back(PacketSlice{raw.data() + pos, len, pts});
+        pos += len;
+        pts += step_pts;
+    }
+    return pkts;
+}
+
+void test_concurrent_video_converter() {
+    std::printf("[TEST] concurrent_video_converter (4 threads x 150 frames)...\n");
+
+    constexpr uint32_t w = 64, h = 48;
+    constexpr uint32_t nv12_size = w * h + w * (h / 2);
+    flagon_video_format in_fmt{};
+    in_fmt.pix_fmt = FLAGON_PIX_FMT_NV12;
+    in_fmt.width = w;
+    in_fmt.height = h;
+    flagon_video_format out_fmt{};
+    out_fmt.pix_fmt = FLAGON_PIX_FMT_BGRA;
+    out_fmt.width = w;
+    out_fmt.height = h;
+    out_fmt.stride = static_cast<int32_t>(w * 4);
+
+    flagon_video_converter_t *conv = nullptr;
+    CHECK(flagon_video_converter_create(&in_fmt, &out_fmt, &conv) == FLAGON_OK && conv != nullptr,
+          "concurrent video converter create failed");
+    std::unique_ptr<flagon_video_converter_t, decltype(&flagon_video_converter_destroy)>
+        guard(conv, flagon_video_converter_destroy);
+
+    struct WorkerArg {
+        flagon_video_converter_t *conv;
+        uint8_t luma;
+        std::atomic<int> *errors;
+    };
+
+    auto worker = [](void *raw) -> void * {
+        auto *arg = static_cast<WorkerArg *>(raw);
+        std::vector<uint8_t> src(nv12_size, 128);
+        std::memset(src.data(), arg->luma, w * h);
+        std::vector<uint8_t> dst(w * h * 4, 0);
+        for (int i = 0; i < 150; ++i) {
+            if (flagon_video_converter_convert(arg->conv, src.data(), nv12_size,
+                                               dst.data(), static_cast<uint32_t>(dst.size())) != FLAGON_OK) {
+                arg->errors->fetch_add(1, std::memory_order_relaxed);
+                break;
+            }
+            /* Neutral UV=128 maps luma closely to B=G=R; verify no cross-thread scratch corruption. */
+            const bool expect_bright = arg->luma >= 180;
+            if ((expect_bright && dst[0] < 160) || (!expect_bright && dst[0] > 100)) {
+                arg->errors->fetch_add(1, std::memory_order_relaxed);
+                break;
+            }
+        }
+        return nullptr;
+    };
+
+    std::atomic<int> errors{0};
+    constexpr uint8_t lumas[4] = {32, 220, 40, 210};
+    WorkerArg args[4];
+    pthread_t th[4];
+    for (int t = 0; t < 4; ++t) {
+        args[t] = WorkerArg{conv, lumas[t], &errors};
+        CHECK(pthread_create(&th[t], nullptr, worker, &args[t]) == 0, "pthread_create failed");
+    }
+    for (int t = 0; t < 4; ++t) pthread_join(th[t], nullptr);
+
+    CHECK(errors.load() == 0, "concurrent video converter reported %d error(s)", errors.load());
+    std::printf("  PASS (4 threads serialized cleanly with intact output)\n");
+}
+
+void test_concurrent_audio_resampler() {
+    std::printf("[TEST] concurrent_audio_resampler (push/pull/drain/flush)...\n");
+
+    flagon_audio_format in_fmt{FLAGON_SAMPLE_FMT_S24, 2, 44100, 0};
+    flagon_audio_format out_fmt{FLAGON_SAMPLE_FMT_S24, 2, 48000, 0};
+    flagon_audio_resampler_t *rs = nullptr;
+    CHECK(flagon_audio_resampler_create(&in_fmt, &out_fmt, &rs) == FLAGON_OK && rs != nullptr,
+          "concurrent resampler create failed");
+    std::unique_ptr<flagon_audio_resampler_t, decltype(&flagon_audio_resampler_destroy)>
+        guard(rs, flagon_audio_resampler_destroy);
+
+    constexpr uint32_t kChunkFrames = 240;
+    std::vector<uint8_t> pcm(kChunkFrames * 2 * 3, 0);
+    for (size_t i = 0; i < kChunkFrames * 2; ++i) {
+        pcm[i * 3 + 0] = static_cast<uint8_t>(i & 0xff);
+        pcm[i * 3 + 1] = static_cast<uint8_t>((i * 7) & 0xff);
+        pcm[i * 3 + 2] = 0x20;
+    }
+
+    struct Shared {
+        flagon_audio_resampler_t *rs;
+        const std::vector<uint8_t> *pcm;
+        std::atomic<bool> stop{false};
+        std::atomic<int> errors{0};
+        std::atomic<int> flushes{0};
+        std::atomic<int> pulls{0};
+    } shared{rs, &pcm};
+
+    auto producer = [](void *raw) -> void * {
+        auto *s = static_cast<Shared *>(raw);
+        for (int i = 0; i < 200; ++i) {
+            if (flagon_audio_resampler_push(s->rs, s->pcm->data(),
+                                            static_cast<uint32_t>(s->pcm->size())) != FLAGON_OK) {
+                s->errors.fetch_add(1, std::memory_order_relaxed);
+                break;
+            }
+            if ((i & 15) == 15) {
+                if (flagon_audio_resampler_drain(s->rs) != FLAGON_OK) {
+                    s->errors.fetch_add(1, std::memory_order_relaxed);
+                    break;
+                }
+            }
+        }
+        return nullptr;
+    };
+
+    auto consumer = [](void *raw) -> void * {
+        auto *s = static_cast<Shared *>(raw);
+        uint8_t buf[1024];
+        while (!s->stop.load(std::memory_order_acquire)) {
+            uint32_t got = 0, rem = 0;
+            const auto st = flagon_audio_resampler_pull(s->rs, buf, sizeof(buf), &got, &rem);
+            if (st == FLAGON_OK) {
+                s->pulls.fetch_add(1, std::memory_order_relaxed);
+            } else if (st != FLAGON_ERR_NEED_MORE_INPUT) {
+                s->errors.fetch_add(1, std::memory_order_relaxed);
+                break;
+            } else {
+                sched_yield();
+            }
+        }
+        return nullptr;
+    };
+
+    auto flusher = [](void *raw) -> void * {
+        auto *s = static_cast<Shared *>(raw);
+        while (!s->stop.load(std::memory_order_acquire)) {
+            if (flagon_audio_resampler_flush(s->rs) != FLAGON_OK) {
+                s->errors.fetch_add(1, std::memory_order_relaxed);
+                break;
+            }
+            s->flushes.fetch_add(1, std::memory_order_relaxed);
+            sched_yield();
+        }
+        return nullptr;
+    };
+
+    pthread_t t_prod, t_cons, t_flush;
+    CHECK(pthread_create(&t_cons, nullptr, consumer, &shared) == 0, "consumer thread failed");
+    CHECK(pthread_create(&t_flush, nullptr, flusher, &shared) == 0, "flusher thread failed");
+    CHECK(pthread_create(&t_prod, nullptr, producer, &shared) == 0, "producer thread failed");
+    pthread_join(t_prod, nullptr);
+    shared.stop.store(true, std::memory_order_release);
+    pthread_join(t_cons, nullptr);
+    pthread_join(t_flush, nullptr);
+
+    CHECK(shared.errors.load() == 0, "concurrent resampler reported %d error(s)", shared.errors.load());
+
+    /* Verify resampler remains completely functional after concurrent flush storm */
+    CHECK(flagon_audio_resampler_flush(rs) == FLAGON_OK, "post-stress flush failed");
+    CHECK(flagon_audio_resampler_push(rs, pcm.data(), static_cast<uint32_t>(pcm.size())) == FLAGON_OK,
+          "post-stress push failed");
+    CHECK(flagon_audio_resampler_drain(rs) == FLAGON_OK, "post-stress drain failed");
+    uint8_t out[4096];
+    uint32_t got = 0, rem = 0;
+    CHECK(flagon_audio_resampler_pull(rs, out, sizeof(out), &got, &rem) == FLAGON_OK && got > 0,
+          "post-stress pull produced no data");
+    std::printf("  PASS (pulls=%d flushes=%d, post-stress replay clean)\n",
+                shared.pulls.load(), shared.flushes.load());
+}
+
+void test_concurrent_audio_decoder() {
+    std::printf("[TEST] concurrent_audio_decoder (AAC process_input/output/drain/flush)...\n");
+
+    std::vector<uint8_t> raw;
+    CHECK(read_file("aacencdata.bin", raw), "failed to read aacencdata.bin");
+    const auto pkts = parse_length_prefixed_packets(raw, 232200);
+    CHECK(!pkts.empty(), "no AAC packets parsed");
+
+    const uint8_t asc[2] = {0x12, 0x08};
+    flagon_audio_decoder_config cfg{};
+    cfg.codec = FLAGON_AUDIO_CODEC_AAC;
+    cfg.channels = 1;
+    cfg.sample_rate = 44100;
+    cfg.bits_per_sample = 16;
+    cfg.avg_bytes_per_sec = 12000;
+    cfg.output.sample_fmt = FLAGON_SAMPLE_FMT_S24;
+    cfg.output.channels = 1;
+    cfg.output.sample_rate = 44100;
+
+    flagon_audio_decoder_t *dec = nullptr;
+    CHECK(flagon_audio_decoder_create(&cfg, asc, sizeof(asc), &dec) == FLAGON_OK && dec != nullptr,
+          "concurrent AAC create failed");
+    std::unique_ptr<flagon_audio_decoder_t, decltype(&flagon_audio_decoder_destroy)>
+        guard(dec, flagon_audio_decoder_destroy);
+
+    struct Shared {
+        flagon_audio_decoder_t *dec;
+        const std::vector<PacketSlice> *pkts;
+        std::atomic<bool> stop{false};
+        std::atomic<int> errors{0};
+        std::atomic<int> outputs{0};
+        std::atomic<int> flushes{0};
+    } shared{dec, &pkts};
+
+    auto feeder = [](void *raw_arg) -> void * {
+        auto *s = static_cast<Shared *>(raw_arg);
+        for (int pass = 0; pass < 3; ++pass) {
+            for (size_t i = 0; i < s->pkts->size(); ++i) {
+                const auto &p = (*s->pkts)[i];
+                flagon_packet pkt{p.data, p.size, FLAGON_PKT_FLAG_HAS_PTS, p.pts, 232200};
+                const auto st = flagon_audio_decoder_process_input(s->dec, &pkt);
+                if (st != FLAGON_OK) {
+                    s->errors.fetch_add(1, std::memory_order_relaxed);
+                    return nullptr;
+                }
+            }
+            if (flagon_audio_decoder_drain(s->dec) != FLAGON_OK) {
+                s->errors.fetch_add(1, std::memory_order_relaxed);
+                return nullptr;
+            }
+        }
+        return nullptr;
+    };
+
+    auto reader = [](void *raw_arg) -> void * {
+        auto *s = static_cast<Shared *>(raw_arg);
+        uint8_t buf[2048];
+        while (!s->stop.load(std::memory_order_acquire)) {
+            flagon_audio_out_info info{};
+            const auto st = flagon_audio_decoder_process_output(s->dec, buf, sizeof(buf), &info);
+            if (st == FLAGON_OK) {
+                s->outputs.fetch_add(1, std::memory_order_relaxed);
+            } else if (st != FLAGON_ERR_NEED_MORE_INPUT) {
+                s->errors.fetch_add(1, std::memory_order_relaxed);
+                break;
+            } else {
+                sched_yield();
+            }
+        }
+        return nullptr;
+    };
+
+    auto flusher = [](void *raw_arg) -> void * {
+        auto *s = static_cast<Shared *>(raw_arg);
+        while (!s->stop.load(std::memory_order_acquire)) {
+            if (flagon_audio_decoder_flush(s->dec) != FLAGON_OK) {
+                s->errors.fetch_add(1, std::memory_order_relaxed);
+                break;
+            }
+            s->flushes.fetch_add(1, std::memory_order_relaxed);
+            sched_yield();
+        }
+        return nullptr;
+    };
+
+    pthread_t t_feed, t_read, t_flush;
+    CHECK(pthread_create(&t_read, nullptr, reader, &shared) == 0, "AAC reader thread failed");
+    CHECK(pthread_create(&t_flush, nullptr, flusher, &shared) == 0, "AAC flusher thread failed");
+    CHECK(pthread_create(&t_feed, nullptr, feeder, &shared) == 0, "AAC feeder thread failed");
+    pthread_join(t_feed, nullptr);
+    shared.stop.store(true, std::memory_order_release);
+    pthread_join(t_read, nullptr);
+    pthread_join(t_flush, nullptr);
+
+    CHECK(shared.errors.load() == 0, "concurrent AAC decoder reported %d error(s)", shared.errors.load());
+
+    /* Post-stress sanity check: clean flush + full decode must still succeed */
+    CHECK(flagon_audio_decoder_flush(dec) == FLAGON_OK, "post-stress AAC flush failed");
+    uint8_t buf[4096];
+    size_t total_bytes = 0;
+    for (const auto &p : pkts) {
+        flagon_packet pkt{p.data, p.size, FLAGON_PKT_FLAG_HAS_PTS, p.pts, 232200};
+        CHECK(flagon_audio_decoder_process_input(dec, &pkt) == FLAGON_OK, "post-stress AAC input failed");
+        flagon_audio_out_info info{};
+        while (flagon_audio_decoder_process_output(dec, buf, sizeof(buf), &info) == FLAGON_OK)
+            total_bytes += info.size;
+    }
+    CHECK(flagon_audio_decoder_drain(dec) == FLAGON_OK, "post-stress AAC drain failed");
+    flagon_audio_out_info info{};
+    while (flagon_audio_decoder_process_output(dec, buf, sizeof(buf), &info) == FLAGON_OK)
+        total_bytes += info.size;
+    CHECK(total_bytes > 0, "post-stress AAC produced zero PCM");
+    std::printf("  PASS (outputs=%d flushes=%d post_bytes=%zu)\n",
+                shared.outputs.load(), shared.flushes.load(), total_bytes);
+}
+
+void test_concurrent_video_decoder() {
+    std::printf("[TEST] concurrent_video_decoder (WMV1 process_input/output/drain/flush)...\n");
+
+    std::vector<uint8_t> raw;
+    CHECK(read_file("wmvencdata.bin", raw), "failed to read wmvencdata.bin");
+    const auto pkts = parse_length_prefixed_packets(raw, 333333);
+    CHECK(!pkts.empty(), "no WMV1 packets parsed");
+
+    flagon_video_decoder_config cfg{};
+    cfg.codec = FLAGON_VIDEO_CODEC_WMV1;
+    cfg.codec_tag = 0x31564d57u;
+    cfg.width = 96;
+    cfg.height = 96;
+    cfg.flags = FLAGON_VIDEO_DEC_FLAG_LOW_LATENCY;
+    cfg.output.pix_fmt = FLAGON_PIX_FMT_NV12;
+    cfg.output.width = 96;
+    cfg.output.height = 96;
+
+    flagon_video_decoder_t *dec = nullptr;
+    CHECK(flagon_video_decoder_create(&cfg, nullptr, 0, &dec) == FLAGON_OK && dec != nullptr,
+          "concurrent WMV1 create failed");
+    std::unique_ptr<flagon_video_decoder_t, decltype(&flagon_video_decoder_destroy)>
+        guard(dec, flagon_video_decoder_destroy);
+
+    struct Shared {
+        flagon_video_decoder_t *dec;
+        const std::vector<PacketSlice> *pkts;
+        flagon_video_format out_fmt;
+        std::atomic<bool> stop{false};
+        std::atomic<int> errors{0};
+        std::atomic<int> frames{0};
+        std::atomic<int> flushes{0};
+    } shared{dec, &pkts, cfg.output};
+
+    auto feeder = [](void *raw_arg) -> void * {
+        auto *s = static_cast<Shared *>(raw_arg);
+        for (int pass = 0; pass < 4; ++pass) {
+            for (const auto &p : *s->pkts) {
+                flagon_packet pkt{p.data, p.size, FLAGON_PKT_FLAG_HAS_PTS, p.pts, 333333};
+                const auto st = flagon_video_decoder_process_input(s->dec, &pkt);
+                if (st != FLAGON_OK && st != FLAGON_ERR_BUSY) {
+                    s->errors.fetch_add(1, std::memory_order_relaxed);
+                    return nullptr;
+                }
+            }
+            if (flagon_video_decoder_drain(s->dec) != FLAGON_OK) {
+                s->errors.fetch_add(1, std::memory_order_relaxed);
+                return nullptr;
+            }
+        }
+        return nullptr;
+    };
+
+    auto reader = [](void *raw_arg) -> void * {
+        auto *s = static_cast<Shared *>(raw_arg);
+        std::vector<uint8_t> buf(96 * 96 * 4, 0);
+        while (!s->stop.load(std::memory_order_acquire)) {
+            flagon_video_out_info info{};
+            const auto st = flagon_video_decoder_process_output(
+                s->dec, buf.data(), static_cast<uint32_t>(buf.size()), 0, &info);
+            if (st == FLAGON_OK) {
+                s->frames.fetch_add(1, std::memory_order_relaxed);
+            } else if (st != FLAGON_ERR_NEED_MORE_INPUT && st != FLAGON_ERR_MEDIA_CHANGED) {
+                s->errors.fetch_add(1, std::memory_order_relaxed);
+                break;
+            } else {
+                sched_yield();
+            }
+        }
+        return nullptr;
+    };
+
+    auto flusher = [](void *raw_arg) -> void * {
+        auto *s = static_cast<Shared *>(raw_arg);
+        int i = 0;
+        while (!s->stop.load(std::memory_order_acquire)) {
+            if (flagon_video_decoder_flush(s->dec) != FLAGON_OK) {
+                s->errors.fetch_add(1, std::memory_order_relaxed);
+                break;
+            }
+            if ((i++ & 3) == 0) {
+                if (flagon_video_decoder_set_output_format(s->dec, &s->out_fmt) != FLAGON_OK) {
+                    s->errors.fetch_add(1, std::memory_order_relaxed);
+                    break;
+                }
+            }
+            s->flushes.fetch_add(1, std::memory_order_relaxed);
+            sched_yield();
+        }
+        return nullptr;
+    };
+
+    pthread_t t_feed, t_read, t_flush;
+    CHECK(pthread_create(&t_read, nullptr, reader, &shared) == 0, "WMV1 reader thread failed");
+    CHECK(pthread_create(&t_flush, nullptr, flusher, &shared) == 0, "WMV1 flusher thread failed");
+    CHECK(pthread_create(&t_feed, nullptr, feeder, &shared) == 0, "WMV1 feeder thread failed");
+    pthread_join(t_feed, nullptr);
+    shared.stop.store(true, std::memory_order_release);
+    pthread_join(t_read, nullptr);
+    pthread_join(t_flush, nullptr);
+
+    CHECK(shared.errors.load() == 0, "concurrent WMV1 decoder reported %d error(s)", shared.errors.load());
+
+    /* Post-stress sanity check: clean flush + decode produces valid frames */
+    CHECK(flagon_video_decoder_flush(dec) == FLAGON_OK, "post-stress WMV1 flush failed");
+    std::vector<uint8_t> buf(96 * 96 * 4, 0);
+    int post_frames = 0;
+    for (const auto &p : pkts) {
+        flagon_packet pkt{p.data, p.size, FLAGON_PKT_FLAG_HAS_PTS, p.pts, 333333};
+        CHECK(flagon_video_decoder_process_input(dec, &pkt) == FLAGON_OK, "post-stress WMV1 input failed");
+        flagon_video_out_info info{};
+        while (flagon_video_decoder_process_output(dec, buf.data(), static_cast<uint32_t>(buf.size()), 0, &info) ==
+               FLAGON_OK) {
+            ++post_frames;
+        }
+    }
+    CHECK(flagon_video_decoder_drain(dec) == FLAGON_OK, "post-stress WMV1 drain failed");
+    flagon_video_out_info info{};
+    while (flagon_video_decoder_process_output(dec, buf.data(), static_cast<uint32_t>(buf.size()), 0, &info) ==
+           FLAGON_OK) {
+        ++post_frames;
+    }
+    CHECK(post_frames >= 1, "post-stress WMV1 produced zero frames");
+    std::printf("  PASS (frames=%d flushes=%d post_frames=%d)\n",
+                shared.frames.load(), shared.flushes.load(), post_frames);
+}
+
 } /* namespace */
 
 int main() {
@@ -703,6 +1138,10 @@ int main() {
     test_aac_decoder(FLAGON_SAMPLE_FMT_S24);
     test_wma2_decoder();
     test_multichannel_audio_downmix();
+    test_concurrent_video_converter();
+    test_concurrent_audio_resampler();
+    test_concurrent_audio_decoder();
+    test_concurrent_video_decoder();
 
     if (g_failures > 0) {
         std::fprintf(stderr, "\nFAILED: %d test failure(s)\n", g_failures);

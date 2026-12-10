@@ -62,7 +62,9 @@ import Foundation
 import OSLog
 public final class Bottle: @unchecked Sendable {
     public let url: URL
+    var visibleProgramURLs: [URL] { [] }
     init(_ url: URL) { self.url = url }
+    func updateRunningPrograms(_ urls: Set<URL>) {}
 }
 struct WineRuntime {
     let wineURL: URL
@@ -246,7 +248,9 @@ struct Result {
             str(repo / 'Flagon/Core/Extensions/Logger+Extensions.swift'),
             str(repo / 'Flagon/Core/Extensions/Process+Extensions.swift'),
             str(repo / 'Flagon/Core/Wine/ProcessStream.swift'),
-            str(repo / 'Flagon/Core/Wine/Wine.swift'), str(probe),
+            str(repo / 'Flagon/Core/Wine/Wine.swift'),
+            str(repo / 'Flagon/Core/Wine/WineProcesses.swift'),
+            str(repo / 'Flagon/Core/Wine/WineServerStop.swift'), str(probe),
         ], check=True)
         subprocess.run([str(binary), str(helper), str(work / 'command.log')], check=True, timeout=30,
                        env={**os.environ, 'CFFIXED_USER_HOME': str(work)})
