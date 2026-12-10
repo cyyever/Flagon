@@ -333,13 +333,11 @@ private extension PinView {
     }
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
-        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) })
+        guard let provider = providers.first(where: { $0.canLoadObject(ofClass: URL.self) })
         else { return false }
 
-        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
-            guard let data = item as? Data,
-                let url = URL(dataRepresentation: data, relativeTo: nil)
-            else { return }
+        _ = provider.loadObject(ofClass: URL.self) { url, _ in
+            guard let url else { return }
             let ext = url.pathExtension.lowercased()
             guard ext == "exe" || ext == "msi" || ext == "bat" else { return }
             Task { @MainActor in
