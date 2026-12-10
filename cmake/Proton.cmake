@@ -69,8 +69,6 @@ add_custom_command(
         "${FLAGON_X86_DEPS}/lib/libvulkan.a"
         "${FLAGON_FFMPEG_STAMP}"
         "${FLAGON_MEDIA_LIB}"
-        "${FLAGON_WMQUEUE_I386_LIB}"
-        "${FLAGON_WMQUEUE_X86_64_LIB}"
         "${FLAGON_X87JIT_NTDLL_LIB}"
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     COMMENT "Building and staging Proton x86_64 + wineserver (${CMAKE_BUILD_TYPE})"

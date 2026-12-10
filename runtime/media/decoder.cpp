@@ -166,6 +166,11 @@ int sws_cs_from_frame(const AVFrame *f) noexcept {
 struct flagon_audio_decoder {
     std::mutex mu;
     UniqueAVCodecContext avctx;
+    UniqueAVCodecParserContext parser;
+    UniqueAVMem parse_buf;
+    size_t parse_buf_cap = 0;
+    AVCodecID codec_id = AV_CODEC_ID_NONE;
+    bool use_parser = false;
     UniqueAVPacket pkt;
     UniqueAVFrame frame;
 
@@ -288,6 +293,35 @@ struct flagon_audio_decoder {
         }
         return FLAGON_OK;
     }
+
+    flagon_status_t send_packet_bytes(const uint8_t *data, int size, int64_t pts, int64_t duration) noexcept {
+        av_packet_unref(pkt.get());
+        if (av_new_packet(pkt.get(), size) < 0)
+            return FLAGON_ERR_NO_MEMORY;
+
+        std::memcpy(pkt->data, data, static_cast<size_t>(size));
+        pkt->pts = pts;
+        pkt->dts = pts;
+        pkt->duration = duration;
+
+        int ret = avcodec_send_packet(avctx.get(), pkt.get());
+        if (ret == AVERROR(EAGAIN)) {
+            const flagon_status_t st = drain_frames();
+            if (st != FLAGON_OK) {
+                av_packet_unref(pkt.get());
+                return st;
+            }
+            ret = avcodec_send_packet(avctx.get(), pkt.get());
+        }
+        av_packet_unref(pkt.get());
+
+        if (ret < 0) {
+            if (ret == AVERROR_INVALIDDATA)
+                return FLAGON_OK;
+            return FLAGON_ERR_FAILED;
+        }
+        return drain_frames();
+    }
 };
 
 extern "C" flagon_status_t flagon_audio_decoder_check(flagon_audio_codec_t codec)
@@ -356,6 +390,14 @@ extern "C" flagon_status_t flagon_audio_decoder_create(
     if (avcodec_open2(dec->avctx.get(), codec, nullptr) < 0)
         return FLAGON_ERR_FAILED;
 
+    dec->codec_id = codec_id;
+    if (cfg->flags & FLAGON_AUDIO_DEC_FLAG_PARSE_STREAM) {
+        dec->parser.reset(av_parser_init(codec_id));
+        if (!dec->parser)
+            return FLAGON_ERR_NOT_SUPPORTED;
+        dec->use_parser = true;
+    }
+
     *out = dec.release();
     return FLAGON_OK;
 }
@@ -380,41 +422,58 @@ extern "C" flagon_status_t flagon_audio_decoder_process_input(
 
     if (dec->draining) {
         avcodec_flush_buffers(dec->avctx.get());
+        if (dec->use_parser)
+            dec->parser.reset(av_parser_init(dec->codec_id));
         dec->draining = false;
     }
 
-    av_packet_unref(dec->pkt.get());
-    if (av_new_packet(dec->pkt.get(), static_cast<int>(pkt->size)) < 0)
-        return FLAGON_ERR_NO_MEMORY;
+    const int64_t in_pts = (pkt->flags & FLAGON_PKT_FLAG_HAS_PTS) ? pkt->pts : AV_NOPTS_VALUE;
 
-    std::memcpy(dec->pkt->data, pkt->data, pkt->size);
-    if (pkt->flags & FLAGON_PKT_FLAG_HAS_PTS) {
-        dec->pkt->pts = pkt->pts;
-        dec->pkt->dts = pkt->pts;
-    } else {
-        dec->pkt->pts = AV_NOPTS_VALUE;
-        dec->pkt->dts = AV_NOPTS_VALUE;
+    if (!dec->parser) {
+        return dec->send_packet_bytes(
+            static_cast<const uint8_t *>(pkt->data),
+            static_cast<int>(pkt->size),
+            in_pts,
+            pkt->duration);
     }
-    dec->pkt->duration = pkt->duration;
 
-    int ret = avcodec_send_packet(dec->avctx.get(), dec->pkt.get());
-    if (ret == AVERROR(EAGAIN)) {
-        const flagon_status_t st = dec->drain_frames();
-        if (st != FLAGON_OK) {
-            av_packet_unref(dec->pkt.get());
-            return st;
+    /* av_parser_parse2 requires AV_INPUT_BUFFER_PADDING_SIZE zeroed bytes past input end. */
+    const size_t needed = static_cast<size_t>(pkt->size) + AV_INPUT_BUFFER_PADDING_SIZE;
+    if (needed > dec->parse_buf_cap) {
+        void *mem = av_malloc(needed);
+        if (!mem)
+            return FLAGON_ERR_NO_MEMORY;
+        dec->parse_buf.reset(mem);
+        dec->parse_buf_cap = needed;
+    }
+    auto *cur = static_cast<uint8_t *>(dec->parse_buf.get());
+    std::memcpy(cur, pkt->data, pkt->size);
+    std::memset(cur + pkt->size, 0, AV_INPUT_BUFFER_PADDING_SIZE);
+
+    int remaining = static_cast<int>(pkt->size);
+    int64_t parse_pts = in_pts;
+    while (remaining > 0) {
+        uint8_t *out_data = nullptr;
+        int out_size = 0;
+        const int consumed = av_parser_parse2(
+            dec->parser.get(), dec->avctx.get(),
+            &out_data, &out_size,
+            cur, remaining,
+            parse_pts, parse_pts, 0);
+        if (consumed < 0)
+            return FLAGON_ERR_FAILED;
+        cur += consumed;
+        remaining -= consumed;
+        parse_pts = AV_NOPTS_VALUE;
+        if (out_size > 0) {
+            const flagon_status_t st = dec->send_packet_bytes(out_data, out_size, dec->parser->pts, 0);
+            if (st != FLAGON_OK)
+                return st;
         }
-        ret = avcodec_send_packet(dec->avctx.get(), dec->pkt.get());
+        if (consumed == 0 && out_size == 0)
+            break;
     }
-    av_packet_unref(dec->pkt.get());
-
-    if (ret < 0) {
-        if (ret == AVERROR_INVALIDDATA)
-            return FLAGON_OK;
-        return FLAGON_ERR_FAILED;
-    }
-
-    return dec->drain_frames();
+    return FLAGON_OK;
 }
 
 extern "C" flagon_status_t flagon_audio_decoder_process_output(
@@ -474,6 +533,18 @@ extern "C" flagon_status_t flagon_audio_decoder_drain(flagon_audio_decoder_t *de
     std::scoped_lock lock(dec->mu);
 
     if (!dec->draining) {
+        if (dec->parser) {
+            uint8_t *out_data = nullptr;
+            int out_size = 0;
+            av_parser_parse2(dec->parser.get(), dec->avctx.get(),
+                             &out_data, &out_size, nullptr, 0,
+                             AV_NOPTS_VALUE, AV_NOPTS_VALUE, 0);
+            if (out_size > 0) {
+                const flagon_status_t pst = dec->send_packet_bytes(out_data, out_size, dec->parser->pts, 0);
+                if (pst != FLAGON_OK)
+                    return pst;
+            }
+        }
         avcodec_send_packet(dec->avctx.get(), nullptr);
         dec->draining = true;
     }
@@ -493,6 +564,8 @@ extern "C" flagon_status_t flagon_audio_decoder_flush(flagon_audio_decoder_t *de
     std::scoped_lock lock(dec->mu);
 
     avcodec_flush_buffers(dec->avctx.get());
+    if (dec->use_parser)
+        dec->parser.reset(av_parser_init(dec->codec_id));
     dec->swr.reset();
     dec->swr_in_layout.reset();
     dec->fifo.clear();

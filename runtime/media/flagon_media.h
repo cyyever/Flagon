@@ -152,6 +152,8 @@ struct flagon_video_out_info
     int64_t duration; /* 100ns units */
 };
 
+#define FLAGON_AUDIO_DEC_FLAG_PARSE_STREAM 1u
+
 struct flagon_audio_decoder_config
 {
     flagon_audio_codec_t codec;
@@ -161,6 +163,7 @@ struct flagon_audio_decoder_config
     uint32_t block_align;
     uint32_t avg_bytes_per_sec;
     uint32_t channel_mask;
+    uint32_t flags;
     struct flagon_audio_format output;
 };
 
@@ -323,11 +326,6 @@ flagon_status_t flagon_audio_resampler_push_packet(flagon_audio_resampler_t *res
 flagon_status_t flagon_audio_resampler_pull_info(flagon_audio_resampler_t *resampler,
                                                  void *dst, uint32_t dst_capacity,
                                                  struct flagon_audio_out_info *info);
-flagon_status_t flagon_audio_resampler_push(flagon_audio_resampler_t *resampler,
-                                            const void *src, uint32_t src_size);
-flagon_status_t flagon_audio_resampler_pull(flagon_audio_resampler_t *resampler,
-                                            void *dst, uint32_t dst_capacity,
-                                            uint32_t *dst_size, uint32_t *remaining);
 flagon_status_t flagon_audio_resampler_drain(flagon_audio_resampler_t *resampler);
 flagon_status_t flagon_audio_resampler_flush(flagon_audio_resampler_t *resampler);
 
@@ -367,6 +365,69 @@ flagon_status_t flagon_video_decoder_process_output(flagon_video_decoder_t *dec,
                                                     struct flagon_video_out_info *info);
 flagon_status_t flagon_video_decoder_drain(flagon_video_decoder_t *dec);
 flagon_status_t flagon_video_decoder_flush(flagon_video_decoder_t *dec);
+
+/* ---------------- Unified Media Reader Pipeline ---------------- */
+
+typedef struct flagon_reader flagon_reader_t;
+
+#define FLAGON_READER_SAMPLE_FLAG_CLEANPOINT    0x1u
+#define FLAGON_READER_SAMPLE_FLAG_DISCONTINUITY 0x2u
+
+struct flagon_reader_sample_info
+{
+    uint32_t stream;       /* demuxer stream index */
+    uint32_t size;         /* chunk bytes written (or required size on BUFFER_TOO_SMALL) */
+    uint64_t pts;          /* 100ns units */
+    uint64_t duration;     /* 100ns units */
+    uint32_t flags;        /* FLAGON_READER_SAMPLE_FLAG_* */
+    uint32_t video_width;  /* current decoded video width (0 for audio) */
+    uint32_t video_height; /* current decoded video height (0 for audio) */
+};
+
+flagon_status_t flagon_reader_create(flagon_demuxer_t *demuxer,
+                                     uint32_t stream_count,
+                                     flagon_reader_t **out);
+void flagon_reader_destroy(flagon_reader_t *reader);
+
+flagon_status_t flagon_reader_configure_video(flagon_reader_t *reader,
+                                              uint32_t stream_idx,
+                                              const struct flagon_video_decoder_config *dec_cfg,
+                                              const void *extradata,
+                                              uint32_t extradata_size,
+                                              uint32_t is_raw,
+                                              const struct flagon_video_format *raw_in_fmt,
+                                              uint64_t default_duration,
+                                              uint32_t reset_if_started);
+
+flagon_status_t flagon_reader_configure_audio(flagon_reader_t *reader,
+                                              uint32_t stream_idx,
+                                              const struct flagon_audio_decoder_config *dec_cfg,
+                                              const void *extradata,
+                                              uint32_t extradata_size,
+                                              uint32_t is_raw,
+                                              const struct flagon_audio_format *raw_in_fmt,
+                                              uint32_t max_chunk_bytes,
+                                              uint32_t reset_if_started);
+
+/* Pass -1 for selected or read_compressed to leave unchanged. */
+flagon_status_t flagon_reader_set_stream_mode(flagon_reader_t *reader,
+                                              uint32_t stream_idx,
+                                              int32_t selected,
+                                              int32_t read_compressed);
+
+flagon_status_t flagon_reader_seek(flagon_reader_t *reader,
+                                   int64_t start_pts,
+                                   uint32_t has_stop,
+                                   int64_t stop_pts);
+
+/* target_stream < 0 picks earliest-PTS ready selected stream.
+ * Returns FLAGON_ERR_BUFFER_TOO_SMALL (setting info->size & info->stream) without popping
+ * if dst == NULL or dst_cap < chunk size. */
+flagon_status_t flagon_reader_read_sample(flagon_reader_t *reader,
+                                          int32_t target_stream,
+                                          void *dst,
+                                          uint32_t dst_cap,
+                                          struct flagon_reader_sample_info *info);
 
 #ifdef __cplusplus
 }

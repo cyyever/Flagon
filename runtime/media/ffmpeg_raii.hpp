@@ -99,16 +99,23 @@ struct AVBSFContextDeleter {
     }
 };
 
-using UniqueAVCodecContext  = std::unique_ptr<AVCodecContext, AVCodecContextDeleter>;
-using UniqueAVFrame         = std::unique_ptr<AVFrame, AVFrameDeleter>;
-using UniqueAVPacket        = std::unique_ptr<AVPacket, AVPacketDeleter>;
-using UniqueSwsContext      = std::unique_ptr<SwsContext, SwsContextDeleter>;
-using UniqueSwrContext      = std::unique_ptr<SwrContext, SwrContextDeleter>;
-using UniqueAVAudioFifo     = std::unique_ptr<AVAudioFifo, AVAudioFifoDeleter>;
-using UniqueAVMem           = std::unique_ptr<void, AVMallocDeleter>;
-using UniqueAVFormatContext = std::unique_ptr<AVFormatContext, AVFormatContextDeleter>;
-using UniqueAVIOContext     = std::unique_ptr<AVIOContext, AVIOContextDeleter>;
-using UniqueAVBSFContext    = std::unique_ptr<AVBSFContext, AVBSFContextDeleter>;
+struct AVCodecParserContextDeleter {
+    void operator()(AVCodecParserContext *p) const noexcept {
+        if (p) av_parser_close(p);
+    }
+};
+
+using UniqueAVCodecContext       = std::unique_ptr<AVCodecContext, AVCodecContextDeleter>;
+using UniqueAVFrame              = std::unique_ptr<AVFrame, AVFrameDeleter>;
+using UniqueAVPacket             = std::unique_ptr<AVPacket, AVPacketDeleter>;
+using UniqueSwsContext           = std::unique_ptr<SwsContext, SwsContextDeleter>;
+using UniqueSwrContext           = std::unique_ptr<SwrContext, SwrContextDeleter>;
+using UniqueAVAudioFifo          = std::unique_ptr<AVAudioFifo, AVAudioFifoDeleter>;
+using UniqueAVMem                = std::unique_ptr<void, AVMallocDeleter>;
+using UniqueAVFormatContext      = std::unique_ptr<AVFormatContext, AVFormatContextDeleter>;
+using UniqueAVIOContext          = std::unique_ptr<AVIOContext, AVIOContextDeleter>;
+using UniqueAVBSFContext         = std::unique_ptr<AVBSFContext, AVBSFContextDeleter>;
+using UniqueAVCodecParserContext = std::unique_ptr<AVCodecParserContext, AVCodecParserContextDeleter>;
 
 /* ---------------- Scoped AVChannelLayout ---------------- */
 

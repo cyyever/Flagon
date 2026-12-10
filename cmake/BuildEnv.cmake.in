@@ -50,6 +50,4 @@ include("@CMAKE_SOURCE_DIR@/cmake/BuildPolicy.cmake")
 
 set(FLAGON_MEDIA_DIR        "@CMAKE_BINARY_DIR@/runtime/media")
 set(FLAGON_MEDIA_LIB        "@CMAKE_BINARY_DIR@/runtime/media/libflagon_media.a")
-set(FLAGON_WMQUEUE_I386_LIB "@CMAKE_BINARY_DIR@/runtime/media/libflagon_wmqueue-i386.a")
-set(FLAGON_WMQUEUE_X86_64_LIB "@CMAKE_BINARY_DIR@/runtime/media/libflagon_wmqueue-x86_64.a")
 set(FLAGON_X87JIT_NTDLL_LIB   "@CMAKE_BINARY_DIR@/runtime/x87-jit/libx87jit-i386-ntdll.a")

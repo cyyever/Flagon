@@ -9,6 +9,7 @@ flagon_require_llvm_mingw()
 set(_src "${VENDOR_DIR}/dxvk")
 flagon_check_submodule_pin("vendor/dxvk" "DXVK")
 flagon_apply_patches("${_src}" "${REPO_ROOT}/patches/dxvk" "DXVK")
+flagon_apply_patches("${_src}/subprojects/dxbc-spirv" "${REPO_ROOT}/patches/dxbc-spirv" "dxbc-spirv")
 
 set(ENV{PATH} "${BREW_PREFIX}/bin:/usr/bin:/bin")
 

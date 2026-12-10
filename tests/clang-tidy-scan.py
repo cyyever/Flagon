@@ -78,7 +78,7 @@ def source_path(entry):
 
 
 def ninja_entries(build_dir):
-    targets = ["flagon-media", "flagon-wmqueue", "x87-jit"]
+    targets = ["flagon-media", "x87-jit"]
     cache = (build_dir / "CMakeCache.txt").read_text()
     if "FLAGON_BUILD_TESTS:BOOL=ON" in cache:
         targets += ["flagon-media-tests", "flagon-http-tests"]

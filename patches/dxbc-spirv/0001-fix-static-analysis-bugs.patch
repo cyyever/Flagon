@@ -1,0 +1,71 @@
+diff --git a/ir/ir.cpp b/ir/ir.cpp
+index f6bcb59..2ace537 100644
+--- a/ir/ir.cpp
++++ b/ir/ir.cpp
+@@ -44,6 +44,9 @@ ScalarType Type::resolveFlattenedType(uint32_t index) const {
+   for (uint32_t i = 0u; i < m_members.size(); i++)
+     componentCount += getBaseType(i).getVectorSize();
+ 
++  if (!componentCount)
++    return ScalarType::eVoid;
++
+   index %= componentCount;
+ 
+   uint32_t start = 0u;
+diff --git a/ir/passes/ir_pass_buffer_indexing.cpp b/ir/passes/ir_pass_buffer_indexing.cpp
+index 2a561fb..dcf7fba 100644
+--- a/ir/passes/ir_pass_buffer_indexing.cpp
++++ b/ir/passes/ir_pass_buffer_indexing.cpp
+@@ -311,10 +311,7 @@ small_vector<BufferIndexingPass::IndexedLoad, 256> BufferIndexingPass::getIndexe
+ 
+                 if (!scalarOp.getType().isScalarType()) {
+                   isIndexedSelect = false;
+-                  break;
+-                }
+-
+-                if (scalarOp.getOpCode() == OpCode::eIAdd && m_builder.getOpForOperand(scalarOp, 1u).isConstant()) {
++                } else if (scalarOp.getOpCode() == OpCode::eIAdd && m_builder.getOpForOperand(scalarOp, 1u).isConstant()) {
+                   loadInfo.indexBase = m_builder.getOpForOperand(scalarOp, 0u).getDef();
+                   loadInfo.indexOffset = uint32_t(m_builder.getOpForOperand(scalarOp, 1u).getOperand(0u));
+                 } else {
+diff --git a/ir/passes/ir_pass_propagate_resource_types.cpp b/ir/passes/ir_pass_propagate_resource_types.cpp
+index 9d7d36c..62c4029 100644
+--- a/ir/passes/ir_pass_propagate_resource_types.cpp
++++ b/ir/passes/ir_pass_propagate_resource_types.cpp
+@@ -1425,7 +1425,8 @@ void PropagateResourceTypesPass::rewriteDeclaration(SsaDef def, const PropagateR
+ 
+ void PropagateResourceTypesPass::rewritePartialVectorLoad(const Type& type, SsaDef def) {
+   auto loadOp = m_builder.getOp(def);
+-  auto loadType = loadOp.getType();
++  auto origType = loadOp.getType();
++  auto loadType = origType;
+ 
+   /* Sparse feedback is being obnoxious *again* so figure out the
+    * actual type of the load first. */
+@@ -1529,7 +1530,7 @@ void PropagateResourceTypesPass::rewritePartialVectorLoad(const Type& type, SsaD
+ 
+     auto dataDef = m_builder.addBefore(def, std::move(swizzleOp));
+ 
+-    swizzleOp = Op::CompositeConstruct(loadOp.getType(), feedback, dataDef);
++    swizzleOp = Op::CompositeConstruct(origType, feedback, dataDef);
+   }
+ 
+   /* Replace load op with the composite op */
+diff --git a/ir/passes/ir_pass_scalarize.cpp b/ir/passes/ir_pass_scalarize.cpp
+index 7e3f218..5c28a37 100644
+--- a/ir/passes/ir_pass_scalarize.cpp
++++ b/ir/passes/ir_pass_scalarize.cpp
+@@ -302,7 +302,12 @@ uint32_t ScalarizePass::determineVectorSize(ScalarType type) const {
+   if (!m_options.subDwordVectors)
+     return 1u;
+ 
+-  return std::max(1u, uint32_t(sizeof(uint32_t) / byteSize(type)));
++  uint32_t size = byteSize(type);
++
++  if (!size)
++    return 1u;
++
++  return std::max(1u, uint32_t(sizeof(uint32_t) / size));
+ }
+ 
+ 

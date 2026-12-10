@@ -175,6 +175,20 @@ void test_video_converter() {
     std::printf("  PASS (NV12->BGRA top-down/bottom-up, BGRA->YV12 2x downscale)\n");
 }
 
+flagon_status_t push_pcm(flagon_audio_resampler_t *r, const void *src, uint32_t size) {
+    const flagon_packet pkt{src, size, 0, 0, 0};
+    return flagon_audio_resampler_push_packet(r, &pkt);
+}
+
+flagon_status_t pull_pcm(flagon_audio_resampler_t *r, void *dst, uint32_t cap,
+                         uint32_t *got, uint32_t *rem) {
+    flagon_audio_out_info info{};
+    const flagon_status_t st = flagon_audio_resampler_pull_info(r, dst, cap, &info);
+    *got = info.size;
+    *rem = info.remaining;
+    return st;
+}
+
 /* 2. Audio Resampler: 44.1kHz S16 -> 48kHz F32 + drain + RMS + flush + S24 roundtrip */
 void test_audio_resampler() {
     std::printf("[TEST] audio_resampler...\n");
@@ -196,8 +210,8 @@ void test_audio_resampler() {
         in_pcm[i * 2 + 1] = v;
     }
 
-    CHECK(flagon_audio_resampler_push(r, in_pcm.data(),
-                                      static_cast<uint32_t>(in_pcm.size() * sizeof(int16_t))) == FLAGON_OK,
+    CHECK(push_pcm(r, in_pcm.data(),
+                   static_cast<uint32_t>(in_pcm.size() * sizeof(int16_t))) == FLAGON_OK,
           "resampler push failed");
     CHECK(flagon_audio_resampler_drain(r) == FLAGON_OK, "resampler drain failed");
 
@@ -206,7 +220,7 @@ void test_audio_resampler() {
     for (;;) {
         uint32_t got = 0, rem = 0;
         const flagon_status_t st =
-            flagon_audio_resampler_pull(r, chunk, sizeof(chunk), &got, &rem);
+            pull_pcm(r, chunk, sizeof(chunk), &got, &rem);
         if (st == FLAGON_ERR_NEED_MORE_INPUT) break;
         CHECK(st == FLAGON_OK, "resampler pull failed: %d", st);
         const size_t n = got / sizeof(float);
@@ -223,10 +237,10 @@ void test_audio_resampler() {
     CHECK(rms > 0.30 && rms < 0.40, "unexpected resampled RMS: %.4f (expected ~0.3535)", rms);
 
     /* Flush should clear buffered state cleanly */
-    CHECK(flagon_audio_resampler_push(r, in_pcm.data(), 400) == FLAGON_OK, "push before flush failed");
+    CHECK(push_pcm(r, in_pcm.data(), 400) == FLAGON_OK, "push before flush failed");
     CHECK(flagon_audio_resampler_flush(r) == FLAGON_OK, "flush failed");
     uint32_t got = 0, rem = 0;
-    CHECK(flagon_audio_resampler_pull(r, chunk, sizeof(chunk), &got, &rem) == FLAGON_ERR_NEED_MORE_INPUT,
+    CHECK(pull_pcm(r, chunk, sizeof(chunk), &got, &rem) == FLAGON_ERR_NEED_MORE_INPUT,
           "expected empty FIFO after flush");
     flagon_audio_resampler_destroy(r);
 
@@ -236,9 +250,9 @@ void test_audio_resampler() {
     CHECK(flagon_audio_resampler_create(&s24_fmt, &s24_fmt, &r) == FLAGON_OK, "s24 create failed");
     uint8_t s24_in[3 * 4] = {0x12, 0x34, 0x56, 0x00, 0x00, 0x7f, 0x00, 0x00, 0x80, 0xff, 0xff, 0x7f};
     uint8_t s24_out[3 * 4] = {};
-    CHECK(flagon_audio_resampler_push(r, s24_in, sizeof(s24_in)) == FLAGON_OK, "s24 push failed");
+    CHECK(push_pcm(r, s24_in, sizeof(s24_in)) == FLAGON_OK, "s24 push failed");
     CHECK(flagon_audio_resampler_drain(r) == FLAGON_OK, "s24 drain failed");
-    CHECK(flagon_audio_resampler_pull(r, s24_out, sizeof(s24_out), &got, &rem) == FLAGON_OK &&
+    CHECK(pull_pcm(r, s24_out, sizeof(s24_out), &got, &rem) == FLAGON_OK &&
               got == sizeof(s24_in),
           "s24 pull failed: got=%u", got);
     CHECK(std::memcmp(s24_in, s24_out, sizeof(s24_in)) == 0, "s24 round-trip mismatch");
@@ -284,7 +298,7 @@ void test_audio_resampler_fragments() {
                 auto pull = [&]() {
                     uint32_t got = 0, remaining = 0;
                     for (;;) {
-                        const auto status = flagon_audio_resampler_pull(raw, chunk, sizeof(chunk), &got, &remaining);
+                        const auto status = pull_pcm(raw, chunk, sizeof(chunk), &got, &remaining);
                         if (status == FLAGON_ERR_NEED_MORE_INPUT) return true;
                         if (status != FLAGON_OK || !got) return false;
                         output.insert(output.end(), chunk, chunk + got);
@@ -292,11 +306,11 @@ void test_audio_resampler_fragments() {
                 };
                 CHECK(flagon_audio_resampler_flush(raw) == FLAGON_OK, "fragment flush failed");
                 uint32_t got = 99, remaining = 99;
-                CHECK(flagon_audio_resampler_pull(raw, chunk, sizeof(chunk), &got, &remaining) ==
+                CHECK(pull_pcm(raw, chunk, sizeof(chunk), &got, &remaining) ==
                           FLAGON_ERR_NEED_MORE_INPUT && got == 0 && remaining == 0,
                       "flush exposed stale PCM");
                 // Prime the stream, then discard both queued PCM and resampler delay.
-                CHECK(flagon_audio_resampler_push(raw, input.data(), 91 * 2 * input_bytes) == FLAGON_OK,
+                CHECK(push_pcm(raw, input.data(), 91 * 2 * input_bytes) == FLAGON_OK,
                       "flush prime failed");
                 CHECK(flagon_audio_resampler_flush(raw) == FLAGON_OK, "primed flush failed");
                 size_t offset = 0;
@@ -305,8 +319,8 @@ void test_audio_resampler_fragments() {
                 while (offset < frames) {
                     const size_t wanted = pass == 0 ? frames : fragments[block++ % 6];
                     const size_t count = std::min(wanted, frames - offset);
-                    CHECK(flagon_audio_resampler_push(raw, input.data() + offset * 2 * input_bytes,
-                                                      static_cast<uint32_t>(count * 2 * input_bytes)) == FLAGON_OK,
+                    CHECK(push_pcm(raw, input.data() + offset * 2 * input_bytes,
+                                   static_cast<uint32_t>(count * 2 * input_bytes)) == FLAGON_OK,
                           "fragment push failed");
                     offset += count;
                     if (pass == 1) CHECK(pull(), "interleaved fragment pull failed");
@@ -318,7 +332,7 @@ void test_audio_resampler_fragments() {
                 else CHECK(output == reference, "fragmented PCM differs: format %d -> %d pass %u",
                            input_fmt, output_fmt, pass);
                 CHECK(flagon_audio_resampler_drain(raw) == FLAGON_OK, "repeated drain failed");
-                CHECK(flagon_audio_resampler_pull(raw, chunk, sizeof(chunk), &got, &remaining) ==
+                CHECK(pull_pcm(raw, chunk, sizeof(chunk), &got, &remaining) ==
                           FLAGON_ERR_NEED_MORE_INPUT, "repeated drain duplicated PCM");
             }
         }
@@ -671,11 +685,11 @@ void test_multichannel_audio_downmix() {
 
     std::vector<int16_t> out_pcm(kFrames * 2 * 2, 0);
     uint32_t out_bytes = 0, remaining = 0;
-    CHECK(flagon_audio_resampler_push(
+    CHECK(push_pcm(
               rs, in_pcm.data(), static_cast<uint32_t>(in_pcm.size() * sizeof(int16_t))) == FLAGON_OK,
           "6ch->2ch resampler push failed");
     CHECK(flagon_audio_resampler_drain(rs) == FLAGON_OK, "6ch->2ch resampler drain failed");
-    CHECK(flagon_audio_resampler_pull(
+    CHECK(pull_pcm(
               rs, out_pcm.data(), static_cast<uint32_t>(out_pcm.size() * sizeof(int16_t)),
               &out_bytes, &remaining) == FLAGON_OK,
           "6ch->2ch resampler pull failed");
@@ -814,8 +828,8 @@ void test_concurrent_audio_resampler() {
     auto producer = [](void *raw) -> void * {
         auto *s = static_cast<Shared *>(raw);
         for (int i = 0; i < 200; ++i) {
-            if (flagon_audio_resampler_push(s->rs, s->pcm->data(),
-                                            static_cast<uint32_t>(s->pcm->size())) != FLAGON_OK) {
+            if (push_pcm(s->rs, s->pcm->data(),
+                         static_cast<uint32_t>(s->pcm->size())) != FLAGON_OK) {
                 s->errors.fetch_add(1, std::memory_order_relaxed);
                 break;
             }
@@ -834,7 +848,7 @@ void test_concurrent_audio_resampler() {
         uint8_t buf[1024];
         while (!s->stop.load(std::memory_order_acquire)) {
             uint32_t got = 0, rem = 0;
-            const auto st = flagon_audio_resampler_pull(s->rs, buf, sizeof(buf), &got, &rem);
+            const auto st = pull_pcm(s->rs, buf, sizeof(buf), &got, &rem);
             if (st == FLAGON_OK) {
                 s->pulls.fetch_add(1, std::memory_order_relaxed);
             } else if (st != FLAGON_ERR_NEED_MORE_INPUT) {
@@ -873,12 +887,12 @@ void test_concurrent_audio_resampler() {
 
     /* Verify resampler remains completely functional after concurrent flush storm */
     CHECK(flagon_audio_resampler_flush(rs) == FLAGON_OK, "post-stress flush failed");
-    CHECK(flagon_audio_resampler_push(rs, pcm.data(), static_cast<uint32_t>(pcm.size())) == FLAGON_OK,
+    CHECK(push_pcm(rs, pcm.data(), static_cast<uint32_t>(pcm.size())) == FLAGON_OK,
           "post-stress push failed");
     CHECK(flagon_audio_resampler_drain(rs) == FLAGON_OK, "post-stress drain failed");
     uint8_t out[4096];
     uint32_t got = 0, rem = 0;
-    CHECK(flagon_audio_resampler_pull(rs, out, sizeof(out), &got, &rem) == FLAGON_OK && got > 0,
+    CHECK(pull_pcm(rs, out, sizeof(out), &got, &rem) == FLAGON_OK && got > 0,
           "post-stress pull produced no data");
     std::printf("  PASS (pulls=%d flushes=%d, post-stress replay clean)\n",
                 shared.pulls.load(), shared.flushes.load());
@@ -1590,6 +1604,181 @@ void test_demuxer_mp4_udta_names() {
     std::printf("  PASS (udta/name[0]='%s', udta/name[1]='%s')\n", name_buf, name_buf1);
 }
 
+/* ---------------- Test 19: Unframed MP3 parser + resample/downmix ---------------- */
+
+void test_mp3_stream_parser_decoder() {
+    std::printf("[TEST] MP3 stream parser (137B unaligned chunks, U8/S16/F32, 0.5x rate, mono, flush/replay)...\n");
+
+    std::vector<uint8_t> mp3_raw;
+    CHECK(read_file("mp3encdata.bin", mp3_raw) && !mp3_raw.empty(), "failed to read mp3encdata.bin");
+    if (mp3_raw.empty()) return;
+
+    struct Case {
+        flagon_sample_fmt_t fmt;
+        uint32_t channels;
+        uint32_t rate;
+        uint32_t bps;
+    };
+    const Case cases[] = {
+        {FLAGON_SAMPLE_FMT_S16, 2, 48000, 2},
+        {FLAGON_SAMPLE_FMT_U8,  1, 24000, 1},
+        {FLAGON_SAMPLE_FMT_F32, 1, 12000, 4},
+    };
+
+    for (const auto &c : cases) {
+        flagon_audio_decoder_config cfg{};
+        cfg.codec = FLAGON_AUDIO_CODEC_MP3;
+        cfg.channels = 2;
+        cfg.sample_rate = 48000;
+        cfg.flags = FLAGON_AUDIO_DEC_FLAG_PARSE_STREAM;
+        cfg.output.sample_fmt = c.fmt;
+        cfg.output.channels = c.channels;
+        cfg.output.sample_rate = c.rate;
+
+        flagon_audio_decoder_t *dec = nullptr;
+        CHECK(flagon_audio_decoder_create(&cfg, nullptr, 0, &dec) == FLAGON_OK && dec,
+              "MP3 parser decoder create failed");
+        if (!dec) return;
+
+        auto decode_pass = [&](size_t &total) {
+            total = 0;
+            std::vector<uint8_t> out(16384);
+            /* Feed in prime-sized 137-byte unaligned chunks to force frame splits */
+            for (size_t off = 0; off < mp3_raw.size(); off += 137) {
+                const size_t n = std::min<size_t>(137, mp3_raw.size() - off);
+                flagon_packet pkt{mp3_raw.data() + off, static_cast<uint32_t>(n),
+                                  off == 0 ? FLAGON_PKT_FLAG_HAS_PTS : 0u, 1000000LL, 0};
+                CHECK(flagon_audio_decoder_process_input(dec, &pkt) == FLAGON_OK,
+                      "MP3 parser process_input failed");
+                for (;;) {
+                    flagon_audio_out_info info{};
+                    const auto st = flagon_audio_decoder_process_output(
+                        dec, out.data(), static_cast<uint32_t>(out.size()), &info);
+                    if (st == FLAGON_ERR_NEED_MORE_INPUT) break;
+                    CHECK(st == FLAGON_OK, "MP3 parser process_output failed (%d)", st);
+                    total += info.size;
+                }
+            }
+            CHECK(flagon_audio_decoder_drain(dec) == FLAGON_OK, "MP3 parser drain failed");
+            for (;;) {
+                flagon_audio_out_info info{};
+                const auto st = flagon_audio_decoder_process_output(
+                    dec, out.data(), static_cast<uint32_t>(out.size()), &info);
+                if (st == FLAGON_ERR_NEED_MORE_INPUT) break;
+                CHECK(st == FLAGON_OK, "MP3 parser post-drain output failed (%d)", st);
+                total += info.size;
+            }
+        };
+
+        size_t pass1 = 0, pass2 = 0;
+        decode_pass(pass1);
+        CHECK(pass1 > 1000, "MP3 pass1 decoded too few bytes: %zu", pass1);
+        CHECK(flagon_audio_decoder_flush(dec) == FLAGON_OK, "MP3 flush failed");
+        decode_pass(pass2);
+        CHECK(pass2 == pass1, "MP3 flush/replay byte mismatch: pass1=%zu pass2=%zu", pass1, pass2);
+
+        flagon_audio_decoder_destroy(dec);
+    }
+
+    std::printf("  PASS (all 3 MP3 parser modes + flush/replay clean)\n");
+}
+
+/* ---------------- Test 20: Unified Reader Pipeline (demux+resample+chunk+seek) ---------------- */
+
+void test_reader_pipeline() {
+    std::printf("[TEST] unified reader pipeline (WAV resample + chunk split + retry + seek + stop-time)...\n");
+
+    const auto wav = build_test_wav(48000, 2, 4800); /* 100ms = 1,000,000 100ns */
+    MemStream ms{wav.data(), wav.size(), 0};
+    flagon_demux_open_info open_info{};
+    flagon_demuxer_t *demux = nullptr;
+    CHECK(flagon_demuxer_create("reader.wav", mem_read_cb, mem_seek_cb, &ms, &open_info, &demux) == FLAGON_OK && demux,
+          "reader test WAV demuxer create failed");
+    if (!demux) return;
+
+    struct DemuxGuard {
+        flagon_demuxer_t *p;
+        ~DemuxGuard() { flagon_demuxer_destroy(p); }
+    } dguard{demux};
+
+    flagon_reader_t *reader = nullptr;
+    CHECK(flagon_reader_create(demux, open_info.stream_count, &reader) == FLAGON_OK && reader,
+          "flagon_reader_create failed");
+    if (!reader) return;
+
+    struct ReaderGuard {
+        flagon_reader_t *p;
+        ~ReaderGuard() { flagon_reader_destroy(p); }
+    } rguard{reader};
+
+    /* Configure raw PCM audio with resampling (48k S16 stereo -> 44.1k F32 stereo)
+     * and small 1024-byte max_chunk to exercise aligned splitting & discontinuity clearing. */
+    flagon_audio_decoder_config acfg{};
+    acfg.output = {FLAGON_SAMPLE_FMT_F32, 2, 44100, 0};
+    flagon_audio_format raw_in = {FLAGON_SAMPLE_FMT_S16, 2, 48000, 0};
+    CHECK(flagon_reader_configure_audio(reader, 0, &acfg, nullptr, 0, 1, &raw_in, 1024, 0) == FLAGON_OK,
+          "configure_audio failed");
+
+    /* First call with tiny buffer must return BUFFER_TOO_SMALL without popping */
+    flagon_reader_sample_info info{};
+    uint8_t tiny[4];
+    CHECK(flagon_reader_read_sample(reader, -1, tiny, sizeof(tiny), &info) == FLAGON_ERR_BUFFER_TOO_SMALL,
+          "expected BUFFER_TOO_SMALL");
+    CHECK(info.size > 0 && info.size <= 1024 && (info.size % 8) == 0,
+          "unexpected chunk size %u", info.size);
+
+    std::vector<uint8_t> buf(4096);
+    size_t total_bytes = 0;
+    size_t chunks = 0;
+    uint64_t prev_pts = 0;
+    for (;;) {
+        const auto st = flagon_reader_read_sample(reader, -1, buf.data(), static_cast<uint32_t>(buf.size()), &info);
+        if (st == FLAGON_ERR_EOF) break;
+        CHECK(st == FLAGON_OK, "read_sample failed (%d)", st);
+        CHECK(info.stream == 0 && info.size > 0 && info.size <= 1024 && (info.size % 8) == 0,
+              "bad chunk: stream=%u size=%u", info.stream, info.size);
+        if (chunks == 0) {
+            CHECK((info.flags & FLAGON_READER_SAMPLE_FLAG_DISCONTINUITY) != 0,
+                  "first chunk must carry DISCONTINUITY");
+        } else {
+            CHECK((info.flags & FLAGON_READER_SAMPLE_FLAG_DISCONTINUITY) == 0,
+                  "subsequent chunk must clear DISCONTINUITY");
+            CHECK(info.pts >= prev_pts, "non-monotonic PTS: %llu < %llu",
+                  (unsigned long long)info.pts, (unsigned long long)prev_pts);
+        }
+        prev_pts = info.pts;
+        total_bytes += info.size;
+        chunks++;
+    }
+    /* ~100ms @ 44.1kHz * 2ch * 4B = ~35280 bytes */
+    CHECK(chunks >= 30 && total_bytes >= 34000 && total_bytes <= 36500,
+          "unexpected resampled total: chunks=%zu bytes=%zu", chunks, total_bytes);
+
+    /* Seek back to 0 with compressed passthrough mode and stop_time=500000 (50ms) */
+    CHECK(flagon_reader_set_stream_mode(reader, 0, 1, 1) == FLAGON_OK, "set_stream_mode failed");
+    CHECK(flagon_reader_seek(reader, 0, 1, 500000) == FLAGON_OK, "reader seek failed");
+    size_t comp_bytes = 0;
+    size_t comp_chunks = 0;
+    for (;;) {
+        const auto st = flagon_reader_read_sample(reader, 0, buf.data(), static_cast<uint32_t>(buf.size()), &info);
+        if (st == FLAGON_ERR_EOF) break;
+        if (st == FLAGON_ERR_BUFFER_TOO_SMALL) {
+            buf.resize(info.size);
+            continue;
+        }
+        CHECK(st == FLAGON_OK, "compressed read_sample failed (%d)", st);
+        if (comp_chunks == 0)
+            CHECK((info.flags & FLAGON_READER_SAMPLE_FLAG_DISCONTINUITY) != 0, "post-seek discontinuity missing");
+        comp_bytes += info.size;
+        comp_chunks++;
+    }
+    CHECK(comp_bytes > 0 && comp_bytes < wav.size(),
+          "stop_time did not cap compressed read: comp_bytes=%zu wav=%zu", comp_bytes, wav.size());
+
+    std::printf("  PASS (resampled chunks=%zu bytes=%zu; post-seek stop_time comp_bytes=%zu)\n",
+                chunks, total_bytes, comp_bytes);
+}
+
 } /* namespace */
 
 int main() {
@@ -1611,6 +1800,8 @@ int main() {
     test_decoder_discard_mode();
     test_resampler_pts_clock();
     test_demuxer_mp4_udta_names();
+    test_mp3_stream_parser_decoder();
+    test_reader_pipeline();
 
     if (g_failures > 0) {
         std::fprintf(stderr, "\nFAILED: %d test failure(s)\n", g_failures);

@@ -1,0 +1,126 @@
+diff --git a/src/d3d9/d3d9_bridge.cpp b/src/d3d9/d3d9_bridge.cpp
+index 6beda766..72d65993 100644
+--- a/src/d3d9/d3d9_bridge.cpp
++++ b/src/d3d9/d3d9_bridge.cpp
+@@ -311,7 +311,7 @@ namespace dxvk {
+ 
+     const void* srcMapPtr = static_cast<const uint8_t*>(SrcTex->GetData(SrcSubresource)) + SrcOffset;
+     void* dstMapPtr = static_cast<uint8_t*>(DstTex->GetData(DstSubresource)) + DstOffset;
+-    VkDeviceSize dirtySize = BlockCount.width * BlockCount.height * BlockCount.depth * FormatInfo->elementSize;
++    VkDeviceSize dirtySize = VkDeviceSize(BlockCount.width) * BlockCount.height * BlockCount.depth * FormatInfo->elementSize;
+     D3D9BufferSlice slice = m_device->AllocStagingBuffer(dirtySize);
+     util::packImageData(
+       dstMapPtr, srcMapPtr, SrcPitch, 0, DstPitch, 0, VK_IMAGE_TYPE_2D, alignedExtent, 1, FormatInfo,
+diff --git a/src/d3d9/d3d9_common_texture.cpp b/src/d3d9/d3d9_common_texture.cpp
+index bfaaa222..f34e45df 100644
+--- a/src/d3d9/d3d9_common_texture.cpp
++++ b/src/d3d9/d3d9_common_texture.cpp
+@@ -412,8 +412,8 @@ namespace dxvk {
+     const VkExtent3D blockCount = util::computeBlockCount(
+       mipExtent, blockSize);
+ 
+-    return std::min(GetPlaneCount(), 2u)
+-         * align(elementSize * blockCount.width, 4)
++    return VkDeviceSize(std::min(GetPlaneCount(), 2u))
++         * align(VkDeviceSize(elementSize) * blockCount.width, VkDeviceSize(4))
+          * blockCount.height
+          * blockCount.depth;
+   }
+diff --git a/src/d3d9/d3d9_device.cpp b/src/d3d9/d3d9_device.cpp
+index 6244c57e..11facb17 100644
+--- a/src/d3d9/d3d9_device.cpp
++++ b/src/d3d9/d3d9_device.cpp
+@@ -5378,7 +5378,7 @@ namespace dxvk {
+       // Get the mapping pointer from MapTexture to map the texture and keep track of that
+       // in case it is unmappable.
+       const void* mapPtr = MapTexture(pSrcTexture, SrcSubresource);
+-      VkDeviceSize dirtySize = extentBlockCount.width * extentBlockCount.height * extentBlockCount.depth * formatInfo->elementSize;
++      VkDeviceSize dirtySize = VkDeviceSize(extentBlockCount.width) * extentBlockCount.height * extentBlockCount.depth * formatInfo->elementSize;
+       D3D9BufferSlice slice = AllocStagingBuffer(dirtySize);
+       const void* srcData = reinterpret_cast<const uint8_t*>(mapPtr) + copySrcOffset;
+       util::packImageData(
+diff --git a/src/d3d9/d3d9_initializer.cpp b/src/d3d9/d3d9_initializer.cpp
+index a9980357..916c1fbd 100644
+--- a/src/d3d9/d3d9_initializer.cpp
++++ b/src/d3d9/d3d9_initializer.cpp
+@@ -122,8 +122,8 @@ namespace dxvk {
+       VkExtent3D mipExtent = pTexture->GetExtentMip(0);
+       const DxvkFormatInfo* formatInfo = lookupFormatInfo(pTexture->GetFormatMapping().Format);
+       VkExtent3D blockCount = util::computeBlockCount(mipExtent, formatInfo->blockSize);
+-      uint32_t pitch = blockCount.width * formatInfo->elementSize;
+-      uint32_t alignedPitch = align(pitch, 4);
++      VkDeviceSize pitch = VkDeviceSize(blockCount.width) * formatInfo->elementSize;
++      VkDeviceSize alignedPitch = align(pitch, VkDeviceSize(4));
+ 
+       util::packImageData(
+         mapPtr,
+diff --git a/src/d3d9/d3d9_interop.cpp b/src/d3d9/d3d9_interop.cpp
+index 7594eb15..24ef5ad8 100644
+--- a/src/d3d9/d3d9_interop.cpp
++++ b/src/d3d9/d3d9_interop.cpp
+@@ -270,7 +270,14 @@ namespace dxvk {
+   bool STDMETHODCALLTYPE D3D9VkInteropDevice::WaitForResource(
+           IDirect3DResource9*  pResource,
+           DWORD                MapFlags) {
+-    return m_device->WaitForResource(*GetDxvkResource(pResource), DxvkCsThread::SynchronizeAll, MapFlags);
++    if (!pResource)
++      return false;
++
++    auto resource = GetDxvkResource(pResource);
++    if (!resource)
++      return false;
++
++    return m_device->WaitForResource(*resource, DxvkCsThread::SynchronizeAll, MapFlags);
+   }
+ 
+   HRESULT STDMETHODCALLTYPE D3D9VkInteropDevice::CreateImage(
+diff --git a/src/dxvk/dxvk_gpu_query.cpp b/src/dxvk/dxvk_gpu_query.cpp
+index cac562c4..d41a6f7d 100644
+--- a/src/dxvk/dxvk_gpu_query.cpp
++++ b/src/dxvk/dxvk_gpu_query.cpp
+@@ -195,8 +195,11 @@ namespace dxvk {
+   Rc<DxvkGpuQuery> DxvkGpuQueryAllocator::allocQuery() {
+     std::lock_guard<dxvk::mutex> lock(m_mutex);
+ 
+-    if (!m_free)
++    if (!m_free) {
+       createQueryPool();
++      if (!m_free)
++        return nullptr;
++    }
+ 
+     return std::exchange(m_free, m_free->m_next);
+   }
+@@ -339,6 +342,8 @@ namespace dxvk {
+     const Rc<DxvkCommandList>&  cmd,
+     const Rc<DxvkQuery>&        query) {
+     Rc<DxvkGpuQuery> q = m_pool->allocQuery(query->type());
++    if (!q)
++      return;
+ 
+     query->begin();
+     query->addGpuQuery(q);
+@@ -406,6 +411,8 @@ namespace dxvk {
+     // a new GPU query and assign it to all virtual queries.
+     if ((m_activeTypes & getQueryTypeBit(type)) && !array.queries.empty()) {
+       array.gpuQuery = m_pool->allocQuery(type);
++      if (!array.gpuQuery)
++        return;
+       auto handle = array.gpuQuery->getQuery();
+ 
+       // If any active occlusion query has the precise flag set, we need
+diff --git a/src/dxvk/dxvk_util.cpp b/src/dxvk/dxvk_util.cpp
+index 3137c3e4..3f53b78b 100644
+--- a/src/dxvk/dxvk_util.cpp
++++ b/src/dxvk/dxvk_util.cpp
+@@ -346,7 +346,9 @@ namespace dxvk::util {
+           VkClearColorValue           color,
+           VkComponentMapping          mapping) {
+     VkClearColorValue result;
+-    auto swizzles = &mapping.r;
++    std::array<VkComponentSwizzle, 4> swizzles = {
++      mapping.r, mapping.g, mapping.b, mapping.a
++    };
+ 
+     for (uint32_t i = 0; i < 4; i++) {
+       uint32_t index = getComponentIndex(swizzles[i], i);

@@ -284,11 +284,12 @@ if [ -x "$WINE" ]; then
             local exe="$TMPDIR_PE/mft-ffmpeg-audio-decoder.exe"
             local load_log="$TMPDIR_PE/mft-ffmpeg-audio-decoder-loaddll.log"
             "$PE_CC64" "${PE_OPT_FLAGS[@]}" -o "$exe" "$PROJECT_DIR/tests/media/mft-ffmpeg-audio-decoder-test.c" \
-                -lole32 -lmfplat -lmfuuid -lmsdmo -lwmcodecdspuuid -lstrmiids -ldmoguids -lm
+                -lole32 -lmfplat -lmfuuid -lmsdmo -lmsacm32 -lwmcodecdspuuid -lstrmiids -ldmoguids -lm
             WINEPREFIX="$TMPDIR_PE/prefix" WINEDEBUG=+loaddll \
                 perl -e 'alarm 45; exec @ARGV' "$WINE" "$exe" \
                 "Z:$PROJECT_DIR/vendor/proton-wine/dlls/mf/tests/aacencdata.bin" \
-                "Z:$PROJECT_DIR/vendor/proton-wine/dlls/mf/tests/wmaencdata.bin" 2>"$load_log"
+                "Z:$PROJECT_DIR/vendor/proton-wine/dlls/mf/tests/wmaencdata.bin" \
+                "Z:$PROJECT_DIR/vendor/proton-wine/dlls/mf/tests/mp3encdata.bin" 2>"$load_log"
             if grep -qi 'winegstreamer\.dll' "$load_log"; then
                 echo "FAIL: winegstreamer.dll was loaded during FFmpeg audio decoder test!"
                 grep -i 'winegstreamer' "$load_log"
@@ -343,7 +344,7 @@ if [ -x "$WINE" ]; then
         run_runtime_media_asan() {
             cmake --preset test -S "$PROJECT_DIR" &&
                 cmake --build "$PROJECT_DIR/build/cmake-test" --target flagon-media-tests &&
-                ctest --test-dir "$PROJECT_DIR/build/cmake-test" -R '^flagon_(media|wm_queue)_unit$' --output-on-failure
+                ctest --test-dir "$PROJECT_DIR/build/cmake-test" -R '^flagon_media_unit$' --output-on-failure
         }
         run_case "runtime-media-asan" run_runtime_media_asan
         run_case "ws2_32-fd-write-rearm" \

@@ -25,6 +25,8 @@
 #include <mfidl.h>
 #include <mfobjects.h>
 #include <mftransform.h>
+#include <mmreg.h>
+#include <msacm.h>
 #include <oaidl.h>
 #include <uuids.h>
 #include <wmcodecdsp.h>
@@ -668,12 +670,219 @@ cleanup:
     return rc;
 }
 
+static int test_mp3_dmo(const BYTE *mp3_data, DWORD mp3_len)
+{
+    const char *label = "mp3dmod/IMediaObject/MP3->PCM16";
+    IMediaObject *dmo = NULL;
+    DMO_MEDIA_TYPE mt;
+    WAVEFORMATEX wfx;
+    HRESULT hr;
+    int rc = 1;
+    DWORD offset = 0, total_out_samples = 0;
+    double sum_sq = 0.0;
+
+    hr = CoCreateInstance(&CLSID_CMP3DecMediaObject, NULL, CLSCTX_INPROC_SERVER,
+                          &IID_IMediaObject, (void **)&dmo);
+    if (FAILED(hr))
+    {
+        fprintf(stderr, "FAIL [%s]: CoCreateInstance hr=0x%08lx\n", label, (unsigned long)hr);
+        goto cleanup;
+    }
+
+    memset(&wfx, 0, sizeof(wfx));
+    wfx.wFormatTag = WAVE_FORMAT_MPEGLAYER3;
+    wfx.nChannels = 2;
+    wfx.nSamplesPerSec = 48000;
+    wfx.nAvgBytesPerSec = 16000;
+    wfx.nBlockAlign = 1;
+    memset(&mt, 0, sizeof(mt));
+    mt.majortype = MEDIATYPE_Audio;
+    mt.subtype = MFAudioFormat_MP3;
+    mt.formattype = FORMAT_WaveFormatEx;
+    mt.cbFormat = sizeof(wfx);
+    mt.pbFormat = (BYTE *)&wfx;
+    if (FAILED(hr = IMediaObject_SetInputType(dmo, 0, &mt, 0)))
+    {
+        fprintf(stderr, "FAIL [%s]: SetInputType hr=0x%08lx\n", label, (unsigned long)hr);
+        goto cleanup;
+    }
+
+    memset(&wfx, 0, sizeof(wfx));
+    wfx.wFormatTag = WAVE_FORMAT_PCM;
+    wfx.nChannels = 2;
+    wfx.nSamplesPerSec = 48000;
+    wfx.wBitsPerSample = 16;
+    wfx.nBlockAlign = 4;
+    wfx.nAvgBytesPerSec = 48000 * 4;
+    mt.subtype = MEDIASUBTYPE_PCM;
+    if (FAILED(hr = IMediaObject_SetOutputType(dmo, 0, &mt, 0)))
+    {
+        fprintf(stderr, "FAIL [%s]: SetOutputType hr=0x%08lx\n", label, (unsigned long)hr);
+        goto cleanup;
+    }
+
+    /* Feed arbitrary 512-byte unaligned chunks to exercise AVCodecParserContext framing */
+    while (offset < mp3_len)
+    {
+        DWORD chunk = mp3_len - offset > 512 ? 512 : mp3_len - offset;
+        IMediaBuffer *in_mb = create_dmo_buffer(chunk, mp3_data + offset, chunk);
+        offset += chunk;
+        hr = IMediaObject_ProcessInput(dmo, 0, in_mb, 0, 0, 0);
+        IMediaBuffer_Release(in_mb);
+        if (FAILED(hr))
+        {
+            fprintf(stderr, "FAIL [%s]: ProcessInput hr=0x%08lx\n", label, (unsigned long)hr);
+            goto cleanup;
+        }
+
+        for (;;)
+        {
+            IMediaBuffer *out_mb = create_dmo_buffer(32768, NULL, 0);
+            DMO_OUTPUT_DATA_BUFFER odb = {out_mb, 0, 0, 0};
+            DWORD status = 0;
+            hr = IMediaObject_ProcessOutput(dmo, 0, 1, &odb, &status);
+            if (hr == S_FALSE)
+            {
+                IMediaBuffer_Release(out_mb);
+                break;
+            }
+            if (FAILED(hr))
+            {
+                IMediaBuffer_Release(out_mb);
+                fprintf(stderr, "FAIL [%s]: ProcessOutput hr=0x%08lx\n", label, (unsigned long)hr);
+                goto cleanup;
+            }
+            BYTE *ptr = NULL;
+            DWORD cur = 0;
+            IMediaBuffer_GetBufferAndLength(out_mb, &ptr, &cur);
+            const int16_t *s = (const int16_t *)ptr;
+            DWORD n = cur / sizeof(int16_t);
+            for (DWORD i = 0; i < n; ++i)
+            {
+                double v = s[i] / 32768.0;
+                sum_sq += v * v;
+            }
+            total_out_samples += n;
+            IMediaBuffer_Release(out_mb);
+            if (!(odb.dwStatus & DMO_OUTPUT_DATA_BUFFERF_INCOMPLETE))
+                break;
+        }
+    }
+
+    {
+        double rms = total_out_samples ? sqrt(sum_sq / total_out_samples) : 0.0;
+        printf("[%s] decoded=%lu pcm16 samples, RMS=%.5f\n",
+               label, (unsigned long)total_out_samples, rms);
+        if (total_out_samples < 4096 || rms < 0.001)
+        {
+            fprintf(stderr, "FAIL [%s]: unexpected output (samples=%lu, rms=%.5f)\n",
+                    label, (unsigned long)total_out_samples, rms);
+            goto cleanup;
+        }
+    }
+
+    rc = 0;
+cleanup:
+    if (dmo) IMediaObject_Release(dmo);
+    return rc;
+}
+
+static int test_l3codeca_acm(const BYTE *mp3_data, DWORD mp3_len)
+{
+    const char *label = "l3codeca.acm/ACM/MP3->PCM16";
+    MPEGLAYER3WAVEFORMAT src_fmt;
+    WAVEFORMATEX dst_fmt;
+    HACMSTREAM has = NULL;
+    ACMSTREAMHEADER hdr;
+    BYTE *dst_buf = NULL;
+    DWORD dst_cap = 262144;
+    MMRESULT mr;
+    int rc = 1;
+
+    memset(&src_fmt, 0, sizeof(src_fmt));
+    src_fmt.wfx.wFormatTag = WAVE_FORMAT_MPEGLAYER3;
+    src_fmt.wfx.nChannels = 2;
+    src_fmt.wfx.nSamplesPerSec = 48000;
+    src_fmt.wfx.nAvgBytesPerSec = 16000;
+    src_fmt.wfx.nBlockAlign = 1;
+    src_fmt.wfx.cbSize = MPEGLAYER3_WFX_EXTRA_BYTES;
+    src_fmt.wID = MPEGLAYER3_ID_MPEG;
+    src_fmt.fdwFlags = MPEGLAYER3_FLAG_PADDING_OFF;
+    src_fmt.nBlockSize = 384;
+    src_fmt.nFramesPerBlock = 1;
+
+    memset(&dst_fmt, 0, sizeof(dst_fmt));
+    dst_fmt.wFormatTag = WAVE_FORMAT_PCM;
+    dst_fmt.nChannels = 2;
+    dst_fmt.nSamplesPerSec = 48000;
+    dst_fmt.wBitsPerSample = 16;
+    dst_fmt.nBlockAlign = 4;
+    dst_fmt.nAvgBytesPerSec = 48000 * 4;
+
+    mr = acmStreamOpen(&has, NULL, &src_fmt.wfx, &dst_fmt, NULL, 0, 0, 0);
+    if (mr != MMSYSERR_NOERROR)
+    {
+        fprintf(stderr, "FAIL [%s]: acmStreamOpen mr=%u\n", label, mr);
+        goto cleanup;
+    }
+
+    dst_buf = (BYTE *)malloc(dst_cap);
+    if (!dst_buf)
+        goto cleanup;
+
+    memset(&hdr, 0, sizeof(hdr));
+    hdr.cbStruct = sizeof(hdr);
+    hdr.pbSrc = (BYTE *)mp3_data;
+    hdr.cbSrcLength = mp3_len;
+    hdr.pbDst = dst_buf;
+    hdr.cbDstLength = dst_cap;
+
+    if ((mr = acmStreamPrepareHeader(has, &hdr, 0)) != MMSYSERR_NOERROR)
+    {
+        fprintf(stderr, "FAIL [%s]: acmStreamPrepareHeader mr=%u\n", label, mr);
+        goto cleanup;
+    }
+    mr = acmStreamConvert(has, &hdr, ACM_STREAMCONVERTF_START | ACM_STREAMCONVERTF_END);
+    acmStreamUnprepareHeader(has, &hdr, 0);
+    if (mr != MMSYSERR_NOERROR)
+    {
+        fprintf(stderr, "FAIL [%s]: acmStreamConvert mr=%u\n", label, mr);
+        goto cleanup;
+    }
+
+    {
+        const int16_t *s = (const int16_t *)dst_buf;
+        DWORD n = hdr.cbDstLengthUsed / sizeof(int16_t);
+        double sum_sq = 0.0;
+        for (DWORD i = 0; i < n; ++i)
+        {
+            double v = s[i] / 32768.0;
+            sum_sq += v * v;
+        }
+        double rms = n ? sqrt(sum_sq / n) : 0.0;
+        printf("[%s] decoded=%lu pcm16 samples, RMS=%.5f\n", label, (unsigned long)n, rms);
+        if (n < 4096 || rms < 0.001)
+        {
+            fprintf(stderr, "FAIL [%s]: unexpected output (samples=%lu, rms=%.5f)\n",
+                    label, (unsigned long)n, rms);
+            goto cleanup;
+        }
+    }
+
+    rc = 0;
+cleanup:
+    free(dst_buf);
+    if (has) acmStreamClose(has, 0);
+    return rc;
+}
+
 int main(int argc, char **argv)
 {
     const char *aac_path = argc > 1 ? argv[1] : "vendor/proton-wine/dlls/mf/tests/aacencdata.bin";
     const char *wma_path = argc > 2 ? argv[2] : "vendor/proton-wine/dlls/mf/tests/wmaencdata.bin";
-    BYTE *aac_data = NULL, *wma_data = NULL;
-    DWORD aac_len = 0, wma_len = 0;
+    const char *mp3_path = argc > 3 ? argv[3] : NULL;
+    BYTE *aac_data = NULL, *wma_data = NULL, *mp3_data = NULL;
+    DWORD aac_len = 0, wma_len = 0, mp3_len = 0;
     int failures = 0;
 
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
@@ -689,8 +898,18 @@ int main(int argc, char **argv)
     failures += test_wma_mft(wma_data, wma_len);
     failures += test_wma_dmo(wma_data, wma_len);
 
+    if (mp3_path)
+    {
+        mp3_data = read_file_all(mp3_path, &mp3_len);
+        if (!mp3_data)
+            return 2;
+        failures += test_mp3_dmo(mp3_data, mp3_len);
+        failures += test_l3codeca_acm(mp3_data, mp3_len);
+    }
+
     free(aac_data);
     free(wma_data);
+    free(mp3_data);
     MFShutdown();
     CoUninitialize();
 
@@ -700,6 +919,6 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    printf("PASS: all FFmpeg audio decoder MFT/DMO tests passed\n");
+    printf("PASS: all FFmpeg audio decoder MFT/DMO/ACM tests passed\n");
     return 0;
 }

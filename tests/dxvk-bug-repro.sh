@@ -59,3 +59,22 @@ for test in align guard-move guard-self-move sampler rendering swvp; do
 done
 build thread "$WORK/fixed-tsan"
 "$WORK/fixed-tsan" lazy
+
+# dxbc-spirv IR pass regressions (ASan + UBSan + LSan)
+DXBC="$DXVK/subprojects/dxbc-spirv"
+"$CXX" -std=c++26 -O1 -g -fno-omit-frame-pointer -Wno-deprecated-declarations -I"$DXBC" \
+    -fsanitize=address,undefined -fno-sanitize-recover=all \
+    "$ROOT/tests/dxvk/dxbc_spirv_repro.cpp" \
+    "$DXBC/ir/ir.cpp" \
+    "$DXBC/ir/ir_builder.cpp" \
+    "$DXBC/ir/ir_utils.cpp" \
+    "$DXBC/ir/ir_dominance.cpp" \
+    "$DXBC/ir/ir_divergence.cpp" \
+    "$DXBC/ir/ir_disasm.cpp" \
+    "$DXBC/ir/passes/ir_pass_lower_consume.cpp" \
+    "$DXBC/ir/passes/ir_pass_scalarize.cpp" \
+    "$DXBC/ir/passes/ir_pass_propagate_resource_types.cpp" \
+    "$DXBC/util/util_log.cpp" \
+    "$DXBC/util/util_float16.cpp" \
+    -o "$WORK/dxbc-spirv-repro"
+"$WORK/dxbc-spirv-repro"

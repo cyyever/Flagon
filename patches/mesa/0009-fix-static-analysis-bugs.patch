@@ -1,0 +1,227 @@
+--- a/src/kosmickrisp/vulkan/kk_cmd_draw.c
++++ b/src/kosmickrisp/vulkan/kk_cmd_draw.c
+@@ -2075,7 +2075,8 @@
+    /* For direct draws, we can check now if any over-read the index buffer */
+    for (uint32_t i = 0; i < data->draw_count; i++) {
+       const VkDrawIndexedIndirectCommand *draw = &data->indexed_draws[i];
+-      if ((draw->firstIndex + draw->indexCount) * data->index_buffer_el_size_B >
++      if (((uint64_t)draw->firstIndex + draw->indexCount) *
++             data->index_buffer_el_size_B >
+           data->index_buffer.range)
+          return true;
+    }
+@@ -2527,8 +2528,8 @@
+    };
+ 
+    if (data->indirect) {
+-      uint64_t addr =
+-         data->indirect_command.addr + draw_id * data->indirect_command.stride;
++      uint64_t addr = data->indirect_command.addr +
++                      (uint64_t)draw_id * data->indirect_command.stride;
+       draw.grid = kk_grid_indirect(addr);
+    } else if (data->indexed) {
+       VkDrawIndexedIndirectCommand draw_cmd = data->indexed_draws[draw_id];
+@@ -2537,7 +2538,7 @@
+       draw.vertex_offset = draw_cmd.vertexOffset;
+ 
+       uint64_t index_offset =
+-         draw_cmd.firstIndex * data->index_buffer_el_size_B;
++         (uint64_t)draw_cmd.firstIndex * data->index_buffer_el_size_B;
+       draw.index.gpu.addr += index_offset;
+       draw.index.gpu.range = index_offset < draw.index.gpu.range
+                                 ? draw.index.gpu.range - index_offset
+--- a/src/kosmickrisp/vulkan/kk_physical_device.c
++++ b/src/kosmickrisp/vulkan/kk_physical_device.c
+@@ -1136,8 +1136,10 @@
+          return;
+       }
+ 
+-      int index = atoi(list);
+-      settings->disabled_workarounds |= BITFIELD64_BIT(index);
++      char *end = NULL;
++      long index = strtol(list, &end, 10);
++      if (end != list && index >= 0 && index < 64)
++         settings->disabled_workarounds |= BITFIELD64_BIT(index);
+    }
+ 
+    /* No longer needed workarounds (to be deleted in code eventually) */
+--- a/src/vulkan/wsi/wsi_common_metal.c
++++ b/src/vulkan/wsi/wsi_common_metal.c
+@@ -488,7 +488,7 @@
+    const struct wsi_metal_swapchain *metal_chain =
+       container_of(chain, struct wsi_metal_swapchain, base);
+    struct wsi_metal_image *metal_image = container_of(image, struct wsi_metal_image, base);
+-   VkResult result;
++   VkResult result = VK_SUCCESS;
+    int queue_count = chain->blit.queue != NULL ? 1 : wsi->queue_family_count;
+ 
+    for (uint32_t i = 0; i < queue_count; i++) {
+@@ -622,6 +622,8 @@
+                               img_mem_barrier_count, img_mem_barriers);
+ 
+       result = wsi->EndCommandBuffer(image->blit.cmd_buffers[i]);
++      if (result != VK_SUCCESS)
++         return result;
+ 
+       wsi->metal.encode_drawable_present(image->blit.cmd_buffers[i], metal_image->drawable);
+    }
+diff --git a/src/kosmickrisp/vulkan/kk_cmd_copy.c b/src/kosmickrisp/vulkan/kk_cmd_copy.c
+index 9f7ada9e..99afa24c 100644
+--- a/src/kosmickrisp/vulkan/kk_cmd_copy.c
++++ b/src/kosmickrisp/vulkan/kk_cmd_copy.c
+@@ -390,7 +390,7 @@ kk_CmdCopyImage2(VkCommandBuffer commandBuffer,
+             src_format, buffer_stride_B, region->extent.height);
+          const uint32_t layer_count =
+             vk_image_subresource_layer_count(&src->vk, &region->srcSubresource);
+-         buffer_size += buffer_size_2d_B * layer_count;
++         buffer_size += (size_t)buffer_size_2d_B * layer_count;
+       }
+    }
+ 
+diff --git a/src/kosmickrisp/vulkan/kk_descriptor_set.c b/src/kosmickrisp/vulkan/kk_descriptor_set.c
+index c817d18b..242e746b 100644
+--- a/src/kosmickrisp/vulkan/kk_descriptor_set.c
++++ b/src/kosmickrisp/vulkan/kk_descriptor_set.c
+@@ -506,8 +506,8 @@ kk_CreateDescriptorPool(VkDevice _device,
+       uint32_t stride, alignment;
+       kk_descriptor_stride_align_for_type(pCreateInfo->pPoolSizes[i].type,
+                                           type_list, &stride, &alignment);
+-      mem_size +=
+-         MAX2(stride, max_align) * pCreateInfo->pPoolSizes[i].descriptorCount;
++      mem_size += (uint64_t)MAX2(stride, max_align) *
++                  pCreateInfo->pPoolSizes[i].descriptorCount;
+    }
+ 
+    /* Individual descriptor sets are aligned to the min UBO alignment to
+@@ -518,7 +518,7 @@ kk_CreateDescriptorPool(VkDevice _device,
+     * conservative here.)  Allocate enough extra space that we can chop it
+     * into maxSets pieces and align each one of them to 32B.
+     */
+-   mem_size += kk_min_cbuf_alignment() * pCreateInfo->maxSets;
++   mem_size += (uint64_t)kk_min_cbuf_alignment() * pCreateInfo->maxSets;
+ 
+    if (mem_size) {
+       result = kk_alloc_bo(dev, &dev->vk.base, mem_size, 0u, &pool->bo);
+diff --git a/src/kosmickrisp/vulkan/kk_descriptor_set_layout.c b/src/kosmickrisp/vulkan/kk_descriptor_set_layout.c
+index 74f9d5ed..4e48026e 100644
+--- a/src/kosmickrisp/vulkan/kk_descriptor_set_layout.c
++++ b/src/kosmickrisp/vulkan/kk_descriptor_set_layout.c
+@@ -435,7 +435,7 @@ kk_GetDescriptorSetLayoutSupport(
+              * check for whether or not the max buffer size is big enough, we
+              * keep non_variable_size aligned to max_align.
+              */
+-            non_variable_size += stride * binding->descriptorCount;
++            non_variable_size += (uint64_t)stride * binding->descriptorCount;
+             non_variable_size = align64(non_variable_size, max_align);
+          }
+       }
+@@ -443,7 +443,7 @@ kk_GetDescriptorSetLayoutSupport(
+ 
+    uint64_t buffer_size = non_variable_size;
+    if (variable_stride > 0) {
+-      buffer_size += variable_stride * variable_count;
++      buffer_size += (uint64_t)variable_stride * variable_count;
+       buffer_size = align64(buffer_size, max_align);
+    }
+ 
+diff --git a/src/kosmickrisp/vulkan/kk_image.c b/src/kosmickrisp/vulkan/kk_image.c
+index dd4ad75a..e3ae2ff8 100644
+--- a/src/kosmickrisp/vulkan/kk_image.c
++++ b/src/kosmickrisp/vulkan/kk_image.c
+@@ -1068,7 +1068,8 @@ vk_image_to_memory_copy_to_mtl_texture_memory_copy(
+    copy.mtl_data.image_origin =
+       vk_offset_3d_to_mtl_origin(&region->imageOffset);
+    copy.mtl_data.image_level = region->imageSubresource.mipLevel;
+-   copy.buffer_slice_size_B = buffer_size_2d_B * region->imageExtent.depth;
++   copy.buffer_slice_size_B =
++      (size_t)buffer_size_2d_B * region->imageExtent.depth;
+ 
+    return copy;
+ }
+diff --git a/src/util/u_printf.c b/src/util/u_printf.c
+index 07cc61e2..2689bbca 100644
+--- a/src/util/u_printf.c
++++ b/src/util/u_printf.c
+@@ -233,7 +233,7 @@ u_printf_impl(FILE *out, const char *buffer, size_t buffer_size,
+           * PRI macro (e.g. PRIi64 → "li") without a second allocation. */
+          const size_t pri_headroom = 3;
+          size_t fmt_len = next_format - token;
+-         char *print_str = (char *)calloc(fmt_len + pri_headroom, sizeof(char*));
++         char *print_str = (char *)calloc(fmt_len + pri_headroom, sizeof(char));
+          memcpy(print_str, token, fmt_len);
+          /* rebase spec_pos so we can use it with print_str */
+          spec_pos += format - token;
+diff --git a/src/vulkan/runtime/vk_device.c b/src/vulkan/runtime/vk_device.c
+index 9659eab6..5500e880 100644
+--- a/src/vulkan/runtime/vk_device.c
++++ b/src/vulkan/runtime/vk_device.c
+@@ -908,12 +908,14 @@ vk_common_GetCalibratedTimestampsKHR(
+    uint64_t *pMaxDeviation)
+ {
+    VK_FROM_HANDLE(vk_device, device, _device);
+-   uint64_t begin, end;
++   uint64_t begin = 0, end = 0;
+    VkResult result;
+ 
+    /* collect timestamps as tight as possible */
+    result =
+       vk_device_get_timestamp(device, device->calibrate_time_domain, &begin);
++   if (result != VK_SUCCESS)
++      return VK_ERROR_OUT_OF_HOST_MEMORY;
+    for (uint32_t i = 0; i < timestampCount; i++) {
+       VkTimeDomainKHR domain = pTimestampInfos[i].timeDomain;
+       if (domain == VK_TIME_DOMAIN_PRESENT_STAGE_LOCAL_EXT) {
+diff --git a/src/vulkan/runtime/vk_pipeline.c b/src/vulkan/runtime/vk_pipeline.c
+index 403310d7..e7d648e3 100644
+--- a/src/vulkan/runtime/vk_pipeline.c
++++ b/src/vulkan/runtime/vk_pipeline.c
+@@ -2647,7 +2647,7 @@ vk_create_compute_pipeline(struct vk_device *device,
+ 
+    pipeline->base.stages = VK_SHADER_STAGE_COMPUTE_BIT;
+ 
+-   bool cache_hit;
++   bool cache_hit = false;
+    if (bin_info != NULL && bin_info->binaryCount > 0) {
+       VK_FROM_HANDLE(vk_pipeline_binary, binary,
+                      bin_info->pPipelineBinaries[0]);
+@@ -3751,7 +3751,7 @@ vk_create_rt_pipeline(struct vk_device *device,
+                   goto fail_stages_compile;
+             }
+          } else {
+-            bool cache_hit;
++            bool cache_hit = false;
+             result = vk_pipeline_compile_rt_shader_group(device, cache,
+                                                          pipeline_flags,
+                                                          pipeline_layout,
+diff --git a/src/vulkan/runtime/vk_pipeline_cache.c b/src/vulkan/runtime/vk_pipeline_cache.c
+index 225ba3a8..a766dd82 100644
+--- a/src/vulkan/runtime/vk_pipeline_cache.c
++++ b/src/vulkan/runtime/vk_pipeline_cache.c
+@@ -344,6 +344,9 @@ vk_pipeline_cache_lookup_object(struct vk_pipeline_cache *cache,
+    if (cache_hit != NULL)
+       *cache_hit = false;
+ 
++   if (cache == NULL)
++      return NULL;
++
+    struct vk_pipeline_cache_object key = {
+       .key_data = key_data,
+       .key_size = key_size,
+diff --git a/src/vulkan/wsi/wsi_common.c b/src/vulkan/wsi/wsi_common.c
+index 0a261f2a..8ebfe4c9 100644
+--- a/src/vulkan/wsi/wsi_common.c
++++ b/src/vulkan/wsi/wsi_common.c
+@@ -2582,10 +2582,12 @@ wsi_common_queue_present(const struct wsi_device *wsi,
+                google_timing_info.presentStageQueries = VK_PRESENT_STAGE_QUEUE_OPERATIONS_END_BIT_EXT |
+                    VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_OUT_BIT_EXT;
+             }
+-         } else {
++         } else if (present_timings_info && present_timings_info->pTimingInfos) {
+             /* VK_EXT_present_timing mode, and present_timings_info->pTimingInfos is valid. */
+             info = &present_timings_info->pTimingInfos[i];
+             present_id = present_ids2 ? present_ids2->pPresentIds[i] : 0;
++         } else {
++            continue;
+          }
+ 
+          /* Only alloc timing record if present timing feedback is requested. */

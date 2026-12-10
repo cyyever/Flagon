@@ -314,28 +314,6 @@ extern "C" flagon_status_t flagon_audio_resampler_pull_info(
     return FLAGON_OK;
 }
 
-extern "C" flagon_status_t flagon_audio_resampler_push(
-    flagon_audio_resampler_t *resampler,
-    const void *src, uint32_t src_size)
-{
-    const flagon_packet pkt{src, src_size, 0, 0, 0};
-    return flagon_audio_resampler_push_packet(resampler, &pkt);
-}
-
-extern "C" flagon_status_t flagon_audio_resampler_pull(
-    flagon_audio_resampler_t *resampler,
-    void *dst, uint32_t dst_capacity,
-    uint32_t *dst_size, uint32_t *remaining)
-{
-    if (!dst || !dst_size || !remaining)
-        return FLAGON_ERR_INVALID_ARG;
-    flagon_audio_out_info info{};
-    const flagon_status_t st = flagon_audio_resampler_pull_info(resampler, dst, dst_capacity, &info);
-    *dst_size = info.size;
-    *remaining = info.remaining;
-    return st;
-}
-
 extern "C" flagon_status_t flagon_audio_resampler_drain(flagon_audio_resampler_t *resampler)
 {
     if (!resampler)

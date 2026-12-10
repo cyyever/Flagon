@@ -127,14 +127,12 @@ _flagon_ensure_target(vulkan-validation "${FLAGON_VVL_STAMP}")
 _flagon_add_test(flagon_media_unit "runtime;host"
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
     COMMAND /usr/bin/arch -x86_64 "${FLAGON_MEDIA_TEST_BIN}")
-_flagon_add_test(flagon_wm_queue_unit "runtime;host"
-    COMMAND $<TARGET_FILE:test_wm_queue>)
 _flagon_add_test(flagon_http_unit "runtime;host"
     COMMAND $<TARGET_FILE:test_http>)
 # Preserve caller symbolizer/suppression options while enforcing leak checks.
 # ASan's common flags are read from these three variables in this order; a
 # conflicting inherited LSAN_OPTIONS/UBSAN_OPTIONS must not silently disable it.
-set_tests_properties(flagon_media_unit flagon_wm_queue_unit flagon_http_unit
+set_tests_properties(flagon_media_unit flagon_http_unit
     PROPERTIES ENVIRONMENT_MODIFICATION
     "ASAN_OPTIONS=string_append::detect_leaks=1:leak_check_at_exit=1:exitcode=77:halt_on_error=1;LSAN_OPTIONS=string_prepend:suppressions=${CMAKE_SOURCE_DIR}/tests/lsan-darwin.supp:;LSAN_OPTIONS=string_append::detect_leaks=1:leak_check_at_exit=1:exitcode=77;UBSAN_OPTIONS=string_append::detect_leaks=1:leak_check_at_exit=1:exitcode=77:halt_on_error=1")
 

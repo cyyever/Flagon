@@ -358,12 +358,11 @@ endif()
 file(WRITE "${_flags_stamp}" "${_flags_sig}\n")
 
 # Ensure C++26 runtime/media and x87-jit archives exist (when BuildProton.cmake is invoked standalone).
-if(NOT EXISTS "${FLAGON_MEDIA_LIB}" OR NOT EXISTS "${FLAGON_WMQUEUE_I386_LIB}" OR
-   NOT EXISTS "${FLAGON_WMQUEUE_X86_64_LIB}" OR NOT EXISTS "${FLAGON_X87JIT_NTDLL_LIB}")
+if(NOT EXISTS "${FLAGON_MEDIA_LIB}" OR NOT EXISTS "${FLAGON_X87JIT_NTDLL_LIB}")
     message(STATUS "=== Building C++26 runtime/media engine & x87-jit via CMake ===")
     flagon_run(
         COMMAND "${CMAKE_COMMAND}" --build "${FLAGON_CMAKE_BINARY_DIR}"
-                --target flagon-media flagon-wmqueue x87-jit --parallel "${BUILD_JOBS}"
+                --target flagon-media x87-jit --parallel "${BUILD_JOBS}"
     )
 endif()
 
@@ -375,8 +374,6 @@ set(_ffmpeg_fmt_lib "${FFMPEG_DIR}/lib/libavformat.a")
 set(_vulkan_lib "${X86_DEPS}/lib/libvulkan.a")
 set(_winedmo_so "${_build_dir}/dlls/winedmo/winedmo.so")
 set(_win32u_so  "${_build_dir}/dlls/win32u/win32u.so")
-set(_wmvcore_32 "${_build_dir}/dlls/wmvcore/i386-windows/wmvcore.dll")
-set(_wmvcore_64 "${_build_dir}/dlls/wmvcore/x86_64-windows/wmvcore.dll")
 set(_ntdll_32   "${_build_dir}/dlls/ntdll/i386-windows/ntdll.dll")
 
 if(EXISTS "${_winedmo_so}")
@@ -388,12 +385,6 @@ if(EXISTS "${_winedmo_so}")
 endif()
 if(EXISTS "${_win32u_so}" AND EXISTS "${_vulkan_lib}" AND "${_vulkan_lib}" IS_NEWER_THAN "${_win32u_so}")
     file(REMOVE "${_win32u_so}")
-endif()
-if(EXISTS "${_wmvcore_32}" AND "${FLAGON_WMQUEUE_I386_LIB}" IS_NEWER_THAN "${_wmvcore_32}")
-    file(REMOVE "${_wmvcore_32}")
-endif()
-if(EXISTS "${_wmvcore_64}" AND "${FLAGON_WMQUEUE_X86_64_LIB}" IS_NEWER_THAN "${_wmvcore_64}")
-    file(REMOVE "${_wmvcore_64}")
 endif()
 if(EXISTS "${_ntdll_32}" AND "${FLAGON_X87JIT_NTDLL_LIB}" IS_NEWER_THAN "${_ntdll_32}")
     file(REMOVE "${_ntdll_32}")
