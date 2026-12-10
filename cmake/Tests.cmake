@@ -172,6 +172,8 @@ _flagon_add_test(winemac_host_sanitizers "proton;host"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/winemac-host-sanitizers.sh")
 _flagon_add_test(winemac_quit "proton;host"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/winemac-quit-test.sh")
+_flagon_add_test(win32u_host_font_cache "proton;host"
+    COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/win32u-host-font-cache-test.sh")
 _flagon_add_test(wine_shm_rpc_abi "proton;host"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/wine-shm-rpc-abi.sh")
 _flagon_add_test(wine_pem_import "proton;host"
