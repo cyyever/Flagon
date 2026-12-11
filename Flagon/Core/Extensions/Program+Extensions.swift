@@ -40,36 +40,59 @@ extension Program {
         }
     }
 
+    private func prepareLaunch(isSteam: Bool, isEpic: Bool, isMSI: Bool) async throws -> Bool {
+        if isSteam {
+            if Steam.isSteamRunning() {
+                await showSteamAlreadyRunningAlert()
+                return false
+            }
+            await bottle.beginLaunching(
+                url,
+                status: String(localized: "launch.preparingSteam", defaultValue: "Preparing Steam…"),
+                progress: 0.12
+            )
+            try await Steam.reapSteamProcesses(in: bottle)
+            await bottle.updateLaunchingStatus(
+                String(localized: "launch.startingSteam", defaultValue: "Starting Steam…"),
+                progress: 0.24
+            )
+            return true
+        }
+        if isEpic {
+            if Epic.isEpicRunning(in: bottle) {
+                await showEpicAlreadyRunningAlert()
+                return false
+            }
+            await bottle.beginLaunching(
+                url,
+                status: String(localized: "launch.preparingEpic", defaultValue: "Preparing Epic Games…"),
+                progress: 0.12
+            )
+            try await Epic.reapEpicProcesses(in: bottle)
+            await bottle.updateLaunchingStatus(
+                String(localized: "launch.startingEpic", defaultValue: "Starting Epic Games…"),
+                progress: 0.24
+            )
+            return true
+        }
+        let displayName = url.deletingPathExtension().lastPathComponent
+        let format = NSLocalizedString(
+            isMSI ? "menu.platformInstalling" : "launch.startingProgram",
+            value: isMSI ? "Installing %@…" : "Starting %@…", comment: "")
+        await bottle.beginLaunching(url, status: String(format: format, displayName), progress: 0.18)
+        return true
+    }
+
     private func launchReserved() async {
         guard !Task.isCancelled else { return }
         let isSteam = Steam.isSteamClient(url)
+        let isEpic = Epic.isEpicClient(url)
         let isMSI = url.pathExtension.lowercased() == "msi"
-        // Steam is single-instance: if a client is already running, warn and do not
-        // start a second (their CEF trees would fight over the one -steampid). If
-        // none is running, stop confirmed Steam helpers left by the old client.
+        // Steam and Epic are single-instance storefronts whose background helpers can
+        // outlive the main client. Guard against duplicate instances and reap confirmed
+        // stale helpers in this bottle before starting a fresh client.
         do {
-            if isSteam {
-                if Steam.isSteamRunning() {
-                    await showSteamAlreadyRunningAlert()
-                    return
-                }
-                await bottle.beginLaunching(
-                    url,
-                    status: String(localized: "launch.preparingSteam", defaultValue: "Preparing Steam…"),
-                    progress: 0.12
-                )
-                try await Steam.reapSteamProcesses(in: bottle)
-                await bottle.updateLaunchingStatus(
-                    String(localized: "launch.startingSteam", defaultValue: "Starting Steam…"),
-                    progress: 0.24
-                )
-            } else {
-                let displayName = url.deletingPathExtension().lastPathComponent
-                let format = NSLocalizedString(
-                    isMSI ? "menu.platformInstalling" : "launch.startingProgram",
-                    value: isMSI ? "Installing %@…" : "Starting %@…", comment: "")
-                await bottle.beginLaunching(url, status: String(format: format, displayName), progress: 0.18)
-            }
+            guard try await prepareLaunch(isSteam: isSteam, isEpic: isEpic, isMSI: isMSI) else { return }
 
             // GOG Galaxy is single-instance too, but decides that from lock files that
             // outlive a killed process — leaving every later launch to quit silently
@@ -83,7 +106,7 @@ extension Program {
             if isMSI {
                 await MainActor.run { bottle.refreshProgramLibrary() }
             } else {
-                await waitForLaunchWindow(isSteam: isSteam)
+                await waitForLaunchWindow(isSteam: isSteam, isEpic: isEpic)
             }
         } catch {
             if isMSI { await MainActor.run { bottle.refreshProgramLibrary() } }
@@ -95,10 +118,19 @@ extension Program {
         await WineProcesses.refreshRunningPrograms(in: [bottle])
     }
 
-    private func waitForLaunchWindow(isSteam: Bool) async {
+    private func waitForLaunchWindow(isSteam: Bool, isEpic: Bool) async {
         if isSteam {
             let targetBottle = bottle
             await Steam.waitForWindowAfterLaunch(in: targetBottle) { progress, status in
+                if let status {
+                    await targetBottle.updateLaunchingStatus(status, progress: progress)
+                } else {
+                    await targetBottle.updateLaunchingProgress(progress)
+                }
+            }
+        } else if isEpic {
+            let targetBottle = bottle
+            await Epic.waitForWindowAfterLaunch(in: targetBottle) { progress, status in
                 if let status {
                     await targetBottle.updateLaunchingStatus(status, progress: progress)
                 } else {
@@ -139,6 +171,18 @@ extension Program {
         alert.informativeText = String(
             localized: "alert.steamRunning.info",
             defaultValue: "Quit the running Steam before launching it again.")
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: String(localized: "button.ok"))
+        alert.runModal()
+    }
+
+    @MainActor private func showEpicAlreadyRunningAlert() {
+        let alert = NSAlert()
+        alert.messageText = String(
+            localized: "alert.epicRunning.message", defaultValue: "Epic Games Launcher is already running")
+        alert.informativeText = String(
+            localized: "alert.epicRunning.info",
+            defaultValue: "Quit the running Epic Games Launcher or stop its bottle before launching it again.")
         alert.alertStyle = .warning
         alert.addButton(withTitle: String(localized: "button.ok"))
         alert.runModal()

@@ -43,7 +43,7 @@ flagon_write_if_changed("${_ws_obj}/toolchain.stamp" "${_ws_toolchain}")
 
 string(JOIN " " _ws_visibility ${FLAGON_NATIVE_COMPILE_OPTIONS})
 string(JOIN " " _ws_link_policy ${FLAGON_NATIVE_LINK_OPTIONS})
-set(_ws_cflags  "-std=gnu23 ${WINE_UNIX_OPT_FLAGS} -flto=thin -ftrivial-auto-var-init=zero -I\"${_wine_src}/build/server\" -I\"${_wine_src}/server\" -I\"${_wine_src}/build/include\" -I\"${_wine_src}/include\" -D__WINESRC__ -DWINE_UNIX_LIB -DBINDIR=\\\"/usr/local/bin\\\" -DDATADIR=\\\"/usr/local/share\\\" ${_ws_visibility} -fno-stack-protector -fno-strict-aliasing")
+set(_ws_cflags  "-std=gnu23 ${WINE_UNIX_OPT_FLAGS} -flto=thin -ftrivial-auto-var-init=zero -Werror=deprecated-declarations -I\"${_wine_src}/build/server\" -I\"${_wine_src}/server\" -I\"${_wine_src}/build/include\" -I\"${_wine_src}/include\" -D__WINESRC__ -DWINE_UNIX_LIB -DBINDIR=\\\"/usr/local/bin\\\" -DDATADIR=\\\"/usr/local/share\\\" ${_ws_visibility} -fno-stack-protector -fno-strict-aliasing")
 set(_ws_ninja "rule cc\n  command = ${_ws_prefix}\"${_ws_cc}\" ${_ws_cflags} -MD -MF $out.d -MT $out -c -o $out $in\n  depfile = $out.d\n  deps = gcc\n\nrule link\n  command = \"${_ws_cc}\" -flto=thin ${_ws_link_policy} -o $out $in\n\n")
 file(GLOB _ws_srcs "${_wine_src}/server/*.c")
 list(SORT _ws_srcs)

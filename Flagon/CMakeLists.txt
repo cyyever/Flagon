@@ -45,6 +45,7 @@ set(_swift_flags
     ${FLAGON_SWIFT_PLUGIN_FLAGS}
     -module-cache-path "${CMAKE_CURRENT_BINARY_DIR}/ModuleCache"
     -swift-version 6
+    -warnings-as-errors
     -module-name Flagon
     -parse-as-library
     ${FLAGON_SWIFT_OPT_FLAGS}

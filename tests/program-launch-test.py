@@ -28,7 +28,10 @@ def main():
     repo = Path(__file__).resolve().parents[1]
     production = (repo / 'Flagon/Core/Extensions/Program+Extensions.swift').read_text()
     methods = '\n\n'.join(method(production, signature) for signature in (
-        'public func launch() async {', 'private func launchReserved() async {'))
+        'public func launch() async {',
+        'private func prepareLaunch(isSteam: Bool, isEpic: Bool, isMSI: Bool) async throws -> Bool {',
+        'private func launchReserved() async {',
+    ))
     strings = json.loads((repo / 'Flagon/Resources/Localizable.xcstrings').read_text())['strings']
     with tempfile.TemporaryDirectory(prefix='flagon-program-launch-') as temporary:
         work = Path(temporary)
@@ -74,6 +77,10 @@ struct Call { let url: URL; let waitForExit: Bool }
     static var errors: [String] = []
     static var errorSnapshots: [(Int, Bool)] = []
     static var runningRefreshes: [URL] = []
+    static var epicRunning = false
+    static var epicAlerts = 0
+    static var epicReaps: [URL] = []
+    static var epicWindowWaits: [URL] = []
 }
 final class Bottle: @unchecked Sendable {
     let url: URL
@@ -97,17 +104,31 @@ final class Program: @unchecked Sendable {
     let bottle: Bottle
     init(_ url: URL, _ bottle: Bottle) { self.url = url; self.bottle = bottle }
     func generateEnvironment() -> [String: String] { [:] }
-    @MainActor func waitForLaunchWindow(isSteam: Bool) { Events.windowWaits.append(url) }
+    @MainActor func waitForLaunchWindow(isSteam: Bool, isEpic: Bool) {
+        Events.windowWaits.append(url)
+        if isEpic { Events.epicWindowWaits.append(url) }
+    }
     @MainActor func showRunError(message: String) {
         Events.errors.append(message)
         Events.errorSnapshots.append((bottle.refreshes, bottle.launching))
     }
     @MainActor func showSteamAlreadyRunningAlert() { preconditionFailure("Unexpected Steam alert") }
+    @MainActor func showEpicAlreadyRunningAlert() { Events.epicAlerts += 1 }
 }
 enum Steam {
     static func isSteamClient(_ url: URL) -> Bool { false }
     static func isSteamRunning() -> Bool { false }
     static func reapSteamProcesses(in bottle: Bottle) async throws {}
+}
+enum Epic {
+    nonisolated(unsafe) static var running = false
+    static func isEpicClient(_ url: URL) -> Bool {
+        url.lastPathComponent.caseInsensitiveCompare("EpicGamesLauncher.exe") == .orderedSame
+    }
+    static func isEpicRunning(in bottle: Bottle) -> Bool { running }
+    @MainActor static func reapEpicProcesses(in bottle: Bottle) async throws {
+        Events.epicReaps.append(bottle.url)
+    }
 }
 enum GogGalaxy {
     static func isGalaxyClient(_ url: URL) -> Bool { false }
@@ -227,6 +248,18 @@ extension Program {
         await cancellingEXE.value
         precondition(ordinary.refreshes == 0 && !ordinary.launching && Events.errors.count == 3)
         print("PASS ordinary EXE errors and cancellation retain their existing feedback without rescanning the library")
+
+        let epicBottle = try bottle("epic")
+        let epic = Program(epicBottle.url.appending(path: "EpicGamesLauncher.exe"), epicBottle)
+        Epic.running = true
+        await epic.launch()
+        precondition(Events.epicAlerts == 1 && !Events.calls.contains { $0.url == epic.url } && Events.epicReaps.isEmpty)
+        Epic.running = false
+        await epic.launch()
+        precondition(Events.epicReaps == [epicBottle.url])
+        precondition(Events.calls.contains { $0.url == epic.url && !$0.waitForExit })
+        precondition(Events.epicWindowWaits == [epic.url])
+        print("PASS Epic launch guard blocks duplicate instance, reaps stale helpers, and waits for Epic window")
     }
 }
 ''')

@@ -218,7 +218,7 @@ enum WineProcesses {
         var pathBuffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
         return pids.prefix(Int(written) / MemoryLayout<pid_t>.size).filter { pid in
             guard pid > 0, let path = executablePath(pid, buffer: &pathBuffer) else { return false }
-            return runtimeExecutables.contains(path)
+            return isManagedRuntimeExecutable(path)
         }
     }
 
@@ -324,5 +324,44 @@ enum WineProcesses {
             env: environment,
             arguments: arguments,
         )
+    }
+}
+
+extension WineProcesses {
+    private static let wrapperRootPrefixes: [String] = {
+        let root = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appending(path: Bundle.flagonBundleIdentifier, directoryHint: .isDirectory)
+            .appending(path: "AppLaunchers.noindex", directoryHint: .isDirectory)
+        var prefixes = [root.path, root.resolvingSymlinksInPath().standardizedFileURL.path]
+        if let resolved = realpath(root.path, nil) {
+            prefixes.append(String(cString: resolved))
+            free(resolved)
+        }
+        return Array(Set(prefixes)).map { $0.hasSuffix("/") ? $0 : $0 + "/" }
+    }()
+
+    static func isManagedRuntimeExecutable(_ path: String) -> Bool {
+        if runtimeExecutables.contains(path) { return true }
+        guard path.hasSuffix(".app/Contents/MacOS/wine"), !path.contains("/../") else { return false }
+        return wrapperRootPrefixes.contains { path.hasPrefix($0) }
+    }
+
+    /// PIDs whose argv matches `patterns` and whose `WINEPREFIX` or working
+    /// directory belongs to `prefix`.
+    static func matching(patterns: [String], inPrefix prefix: URL) -> [pid_t] {
+        let needles = patterns.map { $0.lowercased() }
+        guard !needles.isEmpty else { return [] }
+        let expected = prefix.resolvingSymlinksInPath().standardizedFileURL.path
+        let prefixWithSlash = expected.hasSuffix("/") ? expected : expected + "/"
+        return all().filter { pid in
+            guard let info = argvAndEnv(pid) else { return false }
+            let argvLower = info.argv.lowercased()
+            guard needles.contains(where: { argvLower.contains($0) }) else { return false }
+            if info.env["WINEPREFIX"].flatMap(canonicalPrefix) == expected {
+                return true
+            }
+            guard let cwd = workingDirectory(pid) else { return false }
+            return cwd == expected || cwd.hasPrefix(prefixWithSlash)
+        }
     }
 }

@@ -891,6 +891,62 @@
         }
       }
     },
+    "alert.epicRunning.info": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quit the running Epic Games Launcher or stop its bottle before launching it again."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "実行中の Epic Games Launcher を終了するか、ボトルを停止してからもう一度起動してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先退出正在运行的 Epic Games 启动器或停止该 Bottle，再重新启动。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請先結束正在執行的 Epic Games 啟動器或停止該 Bottle，再重新啟動。"
+          }
+        }
+      }
+    },
+    "alert.epicRunning.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Epic Games Launcher is already running"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Epic Games Launcher はすでに実行中です"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Epic Games 启动器已在运行"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Epic Games 啟動器已在執行"
+          }
+        }
+      }
+    },
     "alert.steamRunning.info": {
       "localizations": {
         "en": {
@@ -2113,6 +2169,34 @@
         }
       }
     },
+    "launch.preparingEpic": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing Epic Games…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Epic Games を準備中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在准备启动 Epic Games…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在準備啟動 Epic Games…"
+          }
+        }
+      }
+    },
     "launch.preparingSteam": {
       "localizations": {
         "en": {
@@ -2485,6 +2569,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "กำลังเริ่ม…"
+          }
+        }
+      }
+    },
+    "launch.startingEpic": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starting Epic Games…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Epic Games を起動中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在启动 Epic Games…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在啟動 Epic Games…"
           }
         }
       }

@@ -166,6 +166,8 @@ _flagon_add_test(dxvk_bug_repro "dxvk;host"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/dxvk-bug-repro.sh")
 _flagon_add_test(msync_host_sanitizers "proton;host"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/msync-host-sanitizers.sh")
+_flagon_add_test(wineserver_gui_reap_host_sanitizers "proton;host"
+    COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/wineserver-gui-reap-host-sanitizers.sh")
 _flagon_add_test(proton_races_host_sanitizers "proton;host"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/proton-races-host-sanitizers.sh")
 _flagon_add_test(proton_tidy_bugs_host_sanitizers "proton;host"
@@ -199,6 +201,14 @@ _flagon_add_test(build_codegen_contract "proton;installed"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/build-codegen-contract-test.sh")
 _flagon_add_test(proton_ntdll_sync "proton;installed"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/proton-ntdll-sync-test.sh")
+_flagon_add_test(proton_ncrypt "proton;installed"
+    COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/proton-ncrypt-test.sh")
+_flagon_add_test(wineserver_gui_reap_live "proton;installed"
+    COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/wineserver-gui-reap-live-test.sh")
+_flagon_add_test(winemac_dock_reopen "proton;installed"
+    COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/winemac-dock-reopen-test.sh")
+_flagon_add_test(cross_process_dxgi_present "mullion;proton;gpu;installed"
+    COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/cross-process-dxgi-present-test.sh")
 _flagon_add_test(wmvcore_media "proton;installed"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/wmvcore-media-test.py")
 set_tests_properties(wmvcore_media PROPERTIES TIMEOUT 420)
@@ -209,6 +219,9 @@ _flagon_add_test(bundle_relocation "installed;bundle"
 set_tests_properties(bundle_relocation PROPERTIES TIMEOUT 480)
 _flagon_add_test(app_runtime "host;bundle"
     COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/app-runtime-test.py"
+        --swiftc "${FLAGON_SWIFTC}" --sdk "${FLAGON_SWIFT_SDK}")
+_flagon_add_test(app_launcher_wrapper "host;bundle"
+    COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/app-launcher-wrapper-test.py"
         --swiftc "${FLAGON_SWIFTC}" --sdk "${FLAGON_SWIFT_SDK}")
 _flagon_add_test(app_install "host;bundle"
     COMMAND /usr/bin/python3 "${CMAKE_SOURCE_DIR}/tests/app-install-test.py")

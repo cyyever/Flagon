@@ -136,7 +136,7 @@ file(WRITE "${_contents}/Info.plist" "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 <key>CFBundleExecutable</key><string>wine</string>
 <key>CFBundleIdentifier</key><string>dev.cyyever.Flagon.wine-game</string>
 <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-<key>CFBundleName</key><string>Flagon Game</string>
+<key>CFBundleName</key><string>Flagon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>1.0</string>
 <key>CFBundleVersion</key><string>1</string>

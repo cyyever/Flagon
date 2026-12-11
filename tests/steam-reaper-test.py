@@ -45,6 +45,10 @@ public final class Bottle: @unchecked Sendable {
         do {
             if mode == "normal" {
                 try await Steam.reapSteamProcesses(in: Bottle(url: prefix))
+            } else if mode == "epic-normal" {
+                try await Epic.reapEpicProcesses(in: Bottle(url: prefix))
+            } else if mode == "epic-idle" {
+                await Epic.reapOrphanedHelpersIfIdle(in: prefix, gracePeriod: .zero)
             } else {
                 let pid = Int32(CommandLine.arguments[3])!
                 guard let target = SteamProcessReaper.target(pid, in: prefix) else {
@@ -75,6 +79,9 @@ public final class Bottle: @unchecked Sendable {
         } catch SteamProcessReaper.Failure.timedOut { outcome = "timedOut" }
         catch SteamProcessReaper.Failure.identityChanged { outcome = "identityChanged" }
         catch SteamProcessReaper.Failure.clientRunning { outcome = "clientRunning" }
+        catch StorefrontProcessReaper.Failure.timedOut { outcome = "timedOut" }
+        catch StorefrontProcessReaper.Failure.identityChanged { outcome = "identityChanged" }
+        catch StorefrontProcessReaper.Failure.clientRunning { outcome = "clientRunning" }
         catch is CancellationError { outcome = "cancelled" }
         let duration = start.duration(to: .now).components
         let seconds = Double(duration.seconds) + Double(duration.attoseconds) / 1e18
@@ -88,8 +95,10 @@ public final class Bottle: @unchecked Sendable {
             '-module-cache-path', str(work / 'module-cache'), '-o', str(probe),
             str(repo / 'Flagon/Core/Extensions/Bundle+Extensions.swift'),
             str(repo / 'Flagon/Core/Wine/WineProcesses.swift'),
+            str(repo / 'Flagon/Core/Platforms/StorefrontProcessReaper.swift'),
             str(repo / 'Flagon/Core/Platforms/Steam+LaunchGuard.swift'),
-            str(repo / 'Flagon/Core/Platforms/SteamProcessReaper.swift'), str(source),
+            str(repo / 'Flagon/Core/Platforms/SteamProcessReaper.swift'),
+            str(repo / 'Flagon/Core/Platforms/Epic+LaunchGuard.swift'), str(source),
         ], check=True)
         helper_source = work / 'helper.c'
         helper_source.write_text(r'''#include <signal.h>
@@ -193,6 +202,48 @@ int main(void) {
             retained.wait(timeout=2)
             assert retained.stdout.read() == 'TERM\n'
             print('PASS the deadline propagates a timeout without killing beyond its budget', flush=True)
+
+            # Epic orphan helper cleanup and active-game / client-running guards
+            epic_sibling = start(wine, r'C:\Program Files (x86)\Epic Games\Epic Online Services\EpicOnlineServicesUserHelper.exe',
+                                 prefix=sibling, mode='exit', shifted=True)
+            epic_helper = start(wine, r'C:\Program Files (x86)\Epic Games\Epic Online Services\EpicOnlineServicesUserHelper.exe',
+                                mode='exit', shifted=True)
+            epic_overlay = start(wine, r'C:\Program Files (x86)\Epic Games\EOSOverlayRenderer-Win64-Shipping.exe',
+                                 mode='exit', shifted=True)
+            epic_web = start(wine, r'C:\Program Files\Epic Games\Launcher\Engine\Binaries\Win64\EpicWebHelper.exe',
+                             mode='exit', shifted=True)
+            epic_client = start(wine, r'C:\Program Files\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe',
+                                mode='exit', shifted=True)
+            assert inspect('epic-normal')['outcome'] == 'clientRunning'
+            assert all(p.poll() is None for p in (epic_helper, epic_overlay, epic_web, epic_sibling))
+            epic_client.kill()
+            epic_client.wait(timeout=2)
+            print('PASS a running EpicGamesLauncher prevents Epic orphan cleanup', flush=True)
+
+            # Idle post-exit cleanup must NOT reap while a non-helper game (protected[0]) is running
+            assert inspect('epic-idle')['outcome'] == 'stopped'
+            assert all(p.poll() is None for p in (epic_helper, epic_overlay, epic_web, epic_sibling))
+            print('PASS Epic idle cleanup leaves helpers alone while a non-helper game is running', flush=True)
+
+            # Pre-launch reap stops only target-bottle Epic helpers while preserving sibling & non-Epic processes
+            assert inspect('epic-normal')['outcome'] == 'stopped'
+            for p in (epic_helper, epic_overlay, epic_web):
+                assert p.wait(timeout=2) == 0 and p.stdout.read() == 'TERM\n'
+            assert epic_sibling.poll() is None and all(p.poll() is None for p in protected)
+            print('PASS Epic pre-launch reap stops confirmed helpers and preserves sibling bottle and non-Epic processes', flush=True)
+
+            # Idle post-exit cleanup DOES reap when only Epic helpers + Wine system daemons remain
+            for p in protected:
+                if p.poll() is None:
+                    p.kill()
+                    p.wait(timeout=2)
+            sys_daemon = start(wine, r'C:\windows\system32\winedevice.exe', mode='exit', shifted=True)
+            idle_eos = start(wine, r'C:\Program Files (x86)\Epic Games\Epic Online Services\EpicOnlineServicesUserHelper.exe',
+                             mode='exit', shifted=True)
+            assert inspect('epic-idle')['outcome'] == 'stopped'
+            assert idle_eos.wait(timeout=2) == 0 and idle_eos.stdout.read() == 'TERM\n'
+            assert sys_daemon.poll() is None and epic_sibling.poll() is None
+            print('PASS Epic post-exit idle cleanup reaps orphaned EOS helpers while preserving Wine system daemons', flush=True)
         finally:
             for process in processes:
                 if process.poll() is None:

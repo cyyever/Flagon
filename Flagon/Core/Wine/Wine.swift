@@ -115,6 +115,18 @@ public class Wine {
         )
     }
 
+    private static func resolveLauncher(
+        for url: URL, in bottle: Bottle, directExe: Bool
+    ) throws -> (executable: URL, wineLoader: String?) {
+        let runtime = try WineRuntime.bundled()
+        guard directExe else { return (runtime.wineURL, nil) }
+        let displayName = AppLauncherWrapper.displayName(for: url, in: bottle)
+        if let wrapped = try? AppLauncherWrapper.prepare(displayName: displayName, runtime: runtime) {
+            return (wrapped, wrapped.path)
+        }
+        return (runtime.wineURL, nil)
+    }
+
     /// Convert a file URL inside `<bottle>/drive_c/` to a native Windows `C:\...` path
     /// so `.exe` launches can invoke Wine directly without a `start /unix` hop.
     private static func windowsPath(for url: URL, in bottle: Bottle) -> String {
@@ -158,16 +170,19 @@ public class Wine {
             directExe
             ? [windowsPath(for: url, in: bottle)] + args
             : ["start", "/unix", url.path(percentEncoded: false)] + args
-        let launcher = try WineRuntime.bundled().wineURL
+        let launcher = try resolveLauncher(for: url, in: bottle, directExe: directExe)
         let process = Process()
-        process.executableURL = launcher
+        process.executableURL = launcher.executable
         process.arguments = launchArgs
         process.currentDirectoryURL =
             directExe
             ? url.deletingLastPathComponent()
-            : launcher.deletingLastPathComponent()
+            : launcher.executable.deletingLastPathComponent()
         // As in `runProcess`, merge Flagon's environment with inherited values.
-        let wineEnv = constructWineEnvironment(for: bottle, environment: environment)
+        var wineEnv = constructWineEnvironment(for: bottle, environment: environment)
+        if let customLoader = launcher.wineLoader {
+            wineEnv["WINELOADER"] = customLoader
+        }
         process.environment = ProcessInfo.processInfo.environment
             .filter { !$0.key.hasPrefix("DYLD_") }
             .merging(wineEnv, uniquingKeysWith: { $1 })
@@ -364,6 +379,9 @@ private extension Wine {
             // versions translate AVX/AVX2; advertise it so games can detect
             // those instructions without a per-bottle preference.
             "ROSETTA_ADVERTISE_AVX": "1",
+            // Let wineserver reap orphaned background helpers (e.g. storefront
+            // web helpers / crash reporters) once the last GUI process exits.
+            "PROTON_REAP_BACKGROUND_HELPERS": "1",
         ]
         result.merge(environment, uniquingKeysWith: { $1 })
         return result
@@ -376,6 +394,7 @@ private extension Wine {
         var result: [String: String] = [
             "WINEPREFIX": bottle.url.path,
             "WINEDEBUG": "-all",
+            "PROTON_REAP_BACKGROUND_HELPERS": "1",
         ]
         result.merge(environment, uniquingKeysWith: { $1 })
         return result
