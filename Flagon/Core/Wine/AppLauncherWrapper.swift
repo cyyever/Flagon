@@ -46,7 +46,7 @@ enum AppLauncherWrapper {
         }
         let exeName = programURL.lastPathComponent
         if let platform = GamingPlatform.all.first(where: { platform in
-            platform.installedExecutablePaths.contains {
+            (platform.installedUserLocalExecutablePaths + platform.installedExecutablePaths).contains {
                 URL(fileURLWithPath: $0).lastPathComponent.caseInsensitiveCompare(exeName) == .orderedSame
             }
         }) {

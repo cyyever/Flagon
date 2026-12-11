@@ -255,6 +255,32 @@ extension Program {
         check(selected === platformBottle, "real installed client wins over an earlier same-name empty bottle")
         try fm.removeItem(at: epic64)
 
+        // Epic Games Launcher v2 (per-user AppData/Local) supersedes legacy Program Files v1 pins.
+        let epicV2 = prefix.appending(path: "drive_c/users/steamuser/AppData/Local/Epic Games/Launcher/EpicGamesLauncher.exe")
+        try fm.createDirectory(at: epic64.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("v1 client".utf8).write(to: epic64)
+        try fm.createDirectory(at: epicV2.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("v2 client".utf8).write(to: epicV2)
+        platformBottle.settings.pins = []
+        Program(url: epic64, bottle: platformBottle).pin(name: "Epic Games")
+        platformBottle.refreshProgramLibrary()
+        check(epic.installedExecutable(in: prefix) == epicV2,
+              "per-user Epic Games Launcher v2 takes priority over legacy Program Files v1")
+        check(platformBottle.pinnedPrograms.map(\.url) == [epicV2] && platformBottle.installedPrograms.isEmpty,
+              "legacy v1 Epic pin resolves directly to installed EGLv2 without duplicating the card")
+        try fm.removeItem(at: epic64)
+        platformBottle.refreshProgramLibrary()
+        check(platformBottle.pinnedPrograms.map(\.url) == [epicV2],
+              "legacy v1 Epic pin continues resolving to EGLv2 after v1 is uninstalled")
+        let priorLaunched = InstallerCalls.launched
+        InstallerCalls.launched = []
+        try await GamingPlatformInstaller.install(epic, in: platformBottle)
+        check(InstallerCalls.launched == [epicV2],
+              "add-platform launches upgraded EGLv2 instead of legacy pinned v1")
+        InstallerCalls.launched = priorLaunched
+        try fm.removeItem(at: epicV2)
+        platformBottle.settings.pins = []
+
         let gog = GamingPlatform.all.first { $0.id == "gog" }!
         let gogClient = gog.executableCandidates(in: prefix)[0]
         try fm.createDirectory(at: gogClient.deletingLastPathComponent(), withIntermediateDirectories: true)

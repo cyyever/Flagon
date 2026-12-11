@@ -129,11 +129,19 @@ public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, 
     private func updateProgramLibrary() {
         var seen: Set<String> = []
         let pins = settings.pins.compactMap { pin -> PinnedProgramEntry? in
-            guard let url = pin.url,
-                BottlePaths.isRegularFile(url),
-                seen.insert(BottlePaths.identity(url)).inserted
+            guard let pinnedURL = pin.url else { return nil }
+            let pinnedID = BottlePaths.identity(pinnedURL)
+            // When a storefront self-upgrades into a newer per-user install (e.g. Epic v1 ->
+            // EGLv2 under AppData/Local), resolve legacy pins straight to the upgraded client.
+            let upgradedURL = detectedPlatforms.first { detected in
+                detected.candidates.contains(pinnedID)
+                    && detected.entry.platform.isUserLocalExecutable(detected.entry.url, in: url)
+            }?.entry.url
+            let resolvedURL = upgradedURL ?? pinnedURL
+            guard BottlePaths.isRegularFile(resolvedURL),
+                seen.insert(BottlePaths.identity(resolvedURL)).inserted
             else { return nil }
-            return PinnedProgramEntry(pin: pin, url: url, id: "\(pin.name)//\(url)")
+            return PinnedProgramEntry(pin: pin, url: resolvedURL, id: "\(pin.name)//\(resolvedURL)")
         }
         let installed = detectedPlatforms.compactMap { detected -> InstalledPlatformEntry? in
             guard seen.isDisjoint(with: detected.candidates),
