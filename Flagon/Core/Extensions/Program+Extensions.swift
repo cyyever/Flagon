@@ -85,9 +85,10 @@ extension Program {
 
     private func launchReserved() async {
         guard !Task.isCancelled else { return }
-        let isSteam = Steam.isSteamClient(url)
-        let isEpic = Epic.isEpicClient(url)
-        let isMSI = url.pathExtension.lowercased() == "msi"
+        let launchURL = bottle.resolvedProgramURL(for: url)
+        let isSteam = Steam.isSteamClient(launchURL)
+        let isEpic = Epic.isEpicClient(launchURL)
+        let isMSI = launchURL.pathExtension.lowercased() == "msi"
         // Steam and Epic are single-instance storefronts whose background helpers can
         // outlive the main client. Guard against duplicate instances and reap confirmed
         // stale helpers in this bottle before starting a fresh client.
@@ -101,11 +102,12 @@ extension Program {
                 GogGalaxy.clearStaleLocks(in: bottle)
             }
             try await Wine.runProgram(
-                at: url, bottle: bottle, environment: generateEnvironment(), waitForExit: isMSI
+                at: launchURL, bottle: bottle, environment: generateEnvironment(), waitForExit: isMSI
             )
-            if isMSI {
+            if isMSI || launchURL != url {
                 await MainActor.run { bottle.refreshProgramLibrary() }
-            } else {
+            }
+            if !isMSI {
                 await waitForLaunchWindow(isSteam: isSteam, isEpic: isEpic)
             }
         } catch {

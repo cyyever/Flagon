@@ -27,6 +27,7 @@ final class BottleVM: ObservableObject, @unchecked Sendable {
     var bottlesList = BottleData()
     @Published var bottles: [Bottle] = [] {
         didSet {
+            for bottle in bottles { bottle.startWatchingProgramLibrary() }
             guard bottles.map(ObjectIdentifier.init) != oldValue.map(ObjectIdentifier.init) else { return }
             bottleObservers = bottles.map { bottle in
                 bottle.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in

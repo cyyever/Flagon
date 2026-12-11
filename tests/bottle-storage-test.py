@@ -272,6 +272,8 @@ extension Program {
         platformBottle.refreshProgramLibrary()
         check(platformBottle.pinnedPrograms.map(\.url) == [epicV2],
               "legacy v1 Epic pin continues resolving to EGLv2 after v1 is uninstalled")
+        check(platformBottle.resolvedProgramURL(for: epic64) == epicV2,
+              "launch-time resolution redirects a stale legacy Epic URL to EGLv2")
         let priorLaunched = InstallerCalls.launched
         InstallerCalls.launched = []
         try await GamingPlatformInstaller.install(epic, in: platformBottle)
@@ -326,6 +328,39 @@ extension Program {
         check(try Data(contentsOf: index) == untouchedIndex && fm.fileExists(atPath: external.path),
               "creation leaves unrelated index and external directories untouched")
 
+        // FSEvents keeps cards live while Flagon runs, without an explicit refresh.
+        let watchedRoot = newBottle.url.resolvingSymlinksInPath()
+        try fm.createDirectory(at: newBottle.url.appending(path: "drive_c/users/steamuser"), withIntermediateDirectories: true)
+        let liveV1 = newBottle.url.appending(path: "drive_c/Program Files (x86)/Epic Games/Launcher/Portal/Binaries/Win64/EpicGamesLauncher.exe")
+        let liveV2 = newBottle.url.appending(path: "drive_c/users/steamuser/AppData/Local/Epic Games/Launcher/EpicGamesLauncher.exe")
+        let affected = { (path: String) in newBottle.programLibraryAffected(by: [watchedRoot.appending(path: path).path]) }
+        check(affected("drive_c/Program Files (x86)/Epic Games/Launcher/Portal/Binaries/Win64")
+              && affected("drive_c/users/steamuser/AppData/Local/Epic Games/Launcher"),
+              "changes in a storefront candidate directory are relevant")
+        check(affected("drive_c") && affected("drive_c/program files (x86)/epic games"),
+              "ancestor and case-insensitive candidate changes are relevant")
+        check(!affected("drive_c/Program Files/Some Game/Data")
+              && !affected("drive_c/users/steamuser/AppData/Local/EpicGamesLauncher/Saved/Logs")
+              && !newBottle.programLibraryAffected(by: [root.appending(path: "elsewhere").path]),
+              "unrelated game, log and out-of-bottle writes are ignored")
+        func eventually(_ condition: () -> Bool) async throws -> Bool {
+            for _ in 0..<150 where !condition() { try await Task.sleep(for: .milliseconds(100)) }
+            return condition()
+        }
+        let installedIDs = { newBottle.installedPrograms.map { BottlePaths.identity($0.url) } }
+        try fm.createDirectory(at: liveV1.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("v1 client".utf8).write(to: liveV1)
+        let surfaced = try await eventually { installedIDs() == [BottlePaths.identity(liveV1)] }
+        check(surfaced, "watcher surfaces a newly installed storefront client")
+        try fm.createDirectory(at: liveV2.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("v2 client".utf8).write(to: liveV2)
+        try fm.removeItem(at: liveV1.deletingLastPathComponent())
+        let followed = try await eventually { installedIDs() == [BottlePaths.identity(liveV2)] }
+        check(followed, "watcher follows a storefront self-update to its new executable")
+        try fm.removeItem(at: liveV2)
+        let dropped = try await eventually { installedIDs().isEmpty }
+        check(dropped, "watcher drops an uninstalled client card")
+
         let refreshes = Task { @MainActor in
             for _ in 0..<96 {
                 vm.loadBottles()
@@ -372,7 +407,8 @@ extension Program {
             'Core/SemanticVersion.swift', 'Core/Extensions/Bundle+Extensions.swift',
             'Core/Extensions/Logger+Extensions.swift', 'Core/Bottles/BottleData.swift',
             'Core/Bottles/BottleSettings.swift', 'Core/Bottles/ProgramSettings.swift',
-            'Core/Bottles/Bottle.swift', 'Core/Bottles/Program.swift', 'Models/BottleVM.swift',
+            'Core/Bottles/Bottle.swift', 'Core/Bottles/DirectoryEventWatcher.swift',
+            'Core/Bottles/Program.swift', 'Models/BottleVM.swift',
             'Core/Bottles/BottlePaths.swift', 'Core/Platforms/GamingPlatform.swift',
             'Core/Platforms/GamingPlatformInstaller.swift',
         ]

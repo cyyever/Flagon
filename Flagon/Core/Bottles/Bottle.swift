@@ -126,6 +126,55 @@ public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, 
         updateProgramLibrary()
     }
 
+    /// Resolve a storefront launch card against the bottle's current filesystem.
+    /// Storefront self-updates can move a client while an existing `Program`
+    /// retains the previous executable URL.
+    public func resolvedProgramURL(for requestedURL: URL) -> URL {
+        let requestedID = BottlePaths.identity(requestedURL)
+        guard let platform = GamingPlatform.all.first(where: {
+            $0.executableCandidates(in: url).contains { BottlePaths.identity($0) == requestedID }
+        }) else {
+            return requestedURL
+        }
+        return platform.installedExecutable(in: url) ?? requestedURL
+    }
+
+    private var programLibraryWatcher: DirectoryEventWatcher?
+
+    /// Keep library cards live while Flagon runs (e.g. a storefront self-update moving its
+    /// client). Offline changes are covered by `refreshProgramLibrary()` on load/activation.
+    public func startWatchingProgramLibrary() {
+        guard programLibraryWatcher == nil, isAvailable else { return }
+        programLibraryWatcher = DirectoryEventWatcher(root: url) { [weak self] batch in
+            guard let self, batch.requiresRescan || self.programLibraryAffected(by: batch.directories)
+            else { return }
+            self.refreshProgramLibrary()
+        }
+    }
+
+    /// Whether a changed directory can alter a card: it holds, or is an ancestor of,
+    /// a storefront candidate or a pinned executable. Unrelated writes are ignored.
+    func programLibraryAffected(by changedDirectories: [String]) -> Bool {
+        let bases = [url.standardizedFileURL.pathComponents, BottlePaths.components(url)]
+        let watched = Set(
+            (GamingPlatform.all.flatMap { $0.executableCandidates(in: url) } + settings.pins.compactMap(\.url))
+                .compactMap { Self.relativeComponents(of: $0.deletingLastPathComponent(), under: bases) }
+        )
+        return changedDirectories.contains { path in
+            guard let changed = Self.relativeComponents(of: URL(filePath: path), under: bases) else { return false }
+            return watched.contains { $0.starts(with: changed) }
+        }
+    }
+
+    /// Case-insensitive like APFS; candidates may not exist yet, so unresolved paths are tried too.
+    private static func relativeComponents(of target: URL, under bases: [[String]]) -> [String]? {
+        let components = target.standardizedFileURL.pathComponents.map { $0.lowercased() }
+        for base in bases.map({ $0.map { $0.lowercased() } }) where components.starts(with: base) {
+            return Array(components.dropFirst(base.count))
+        }
+        return nil
+    }
+
     private func updateProgramLibrary() {
         var seen: Set<String> = []
         let pins = settings.pins.compactMap { pin -> PinnedProgramEntry? in
