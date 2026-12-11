@@ -207,6 +207,10 @@ _flagon_add_test(wineserver_gui_reap_live "proton;installed"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/wineserver-gui-reap-live-test.sh")
 _flagon_add_test(winemac_dock_reopen "proton;installed"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/winemac-dock-reopen-test.sh")
+_flagon_add_test(winemac_cross_process_cursor "proton;installed"
+    COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/winemac-cross-process-cursor-test.sh")
+_flagon_add_test(ws2_nla_lookup "proton;installed"
+    COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/ws2-nla-lookup-test.sh")
 _flagon_add_test(cross_process_dxgi_present "mullion;proton;gpu;installed"
     COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/tests/cross-process-dxgi-present-test.sh")
 _flagon_add_test(wmvcore_media "proton;installed"

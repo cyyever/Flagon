@@ -129,6 +129,20 @@ def output_hashes(outputs):
     return result
 
 
+def settle_source_times(sources, outputs):
+    """Keep content-verified sources from looking newer than outputs to make.
+
+    Generator bootstraps rewrite configure and config.h.in with identical
+    content. Make would then run config.status --recheck outside the explicit
+    configure environment (for example without PKG_CONFIG_LIBDIR).
+    """
+    oldest = min(path.stat().st_mtime_ns for path in outputs)
+    for path in sources:
+        info = path.stat()
+        if info.st_mtime_ns > oldest:
+            os.utime(path, ns=(info.st_atime_ns, oldest))
+
+
 def write_state(stamp, state):
     with tempfile.NamedTemporaryFile(mode="w", dir=stamp.parent, prefix=stamp.name, delete=False) as output:
         json.dump(state, output, sort_keys=True)
@@ -169,7 +183,8 @@ def run_cached(source, trees, search_path, outputs, stamp, cwd, command, *, tool
     for tree in trees:
         fingerprint.tree(tree)
     tool_inputs(fingerprint, search_path, tool_names)
-    for path in configuration_sources(source):
+    sources = configuration_sources(source)
+    for path in sources:
         fingerprint.tree(path)
     expected = fingerprint.digest.hexdigest()
     build_inputs = expected
@@ -179,6 +194,7 @@ def run_cached(source, trees, search_path, outputs, stamp, cwd, command, *, tool
         if (state["schema"] == SCHEMA and state["inputs"] == expected
                 and state["outputs"] == output_hashes(outputs)):
             print("Wine configure inputs and outputs unchanged; reusing configuration.", flush=True)
+            settle_source_times(sources, outputs)
             return False
     except (OSError, ValueError, KeyError, TypeError, RuntimeError):
         state = {}

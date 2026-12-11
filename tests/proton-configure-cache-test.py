@@ -63,6 +63,17 @@ class ConfigureCacheTest(unittest.TestCase):
         (self.source / "server/main.c").write_text("changed C implementation\n")
         self.assertFalse(self.run_cache())
 
+    def test_regenerated_identical_sources_do_not_trigger_make_recheck(self):
+        self.run_cache()
+        outputs_time = min(path.stat().st_mtime_ns for path in self.outputs)
+        future = outputs_time + 60_000_000_000
+        for name in ("configure", "include/config.h.in", "server/Makefile.in"):
+            os.utime(self.source / name, ns=(future, future))
+        self.assertFalse(self.run_cache())
+        for name in ("configure", "include/config.h.in", "server/Makefile.in"):
+            self.assertLessEqual((self.source / name).stat().st_mtime_ns, outputs_time, name)
+        self.assertEqual((self.build / "count").read_text(), "1")
+
     def test_config_and_makefile_graph_content(self):
         self.run_cache()
         for name in ("configure", "configure.ac", "aclocal.m4", "VERSION", "include/config.h.in", "server/Makefile.in"):
