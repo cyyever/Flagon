@@ -73,6 +73,14 @@ struct WineRuntime {
         WineRuntime(wineURL: URL(fileURLWithPath: CommandLine.arguments[1]))
     }
 }
+enum AppLauncherWrapper {
+    static func displayName(for programURL: URL, in bottle: Bottle) -> String {
+        programURL.deletingPathExtension().lastPathComponent
+    }
+    static func prepare(displayName: String, runtime: WineRuntime) throws -> URL {
+        runtime.wineURL
+    }
+}
 extension FileHandle {
     func writeInfo(for process: Process) {}
     func writeInfo(for bottle: Bottle) {}
