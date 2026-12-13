@@ -46,6 +46,16 @@ public final class Bottle: @unchecked Sendable {
         let epicExe = try AppLauncherWrapper.prepare(displayName: "Epic Games", runtime: runtime1, root: wrappers)
         let bundleURL = epicExe.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let plistURL = bundleURL.appending(path: "Contents/Info.plist")
+        precondition(bundleURL.lastPathComponent == "Epic Games.app", "Dock uses the bundle filename")
+        let steam = try AppLauncherWrapper.prepare(displayName: "Steam", runtime: runtime1, root: wrappers)
+        let steamBundle = steam.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        precondition(steamBundle.lastPathComponent == "Steam.app")
+        let steamInfo = try PropertyListSerialization.propertyList(
+            from: Data(contentsOf: steamBundle.appending(path: "Contents/Info.plist")), format: nil
+        ) as! [String: Any]
+        precondition((steamInfo["CFBundleIdentifier"] as? String) ==
+            Bundle.flagonBundleIdentifier + ".wine-game.f71a850301976cee")
+        print("PASS Dock uses readable bundle filenames and the Steam identifier stays stable")
 
         let fm = FileManager.default
         precondition(fm.isExecutableFile(atPath: epicExe.path))

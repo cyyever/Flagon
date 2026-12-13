@@ -86,8 +86,7 @@ enum AppLauncherWrapper {
             at: bundleURL,
             bundleName: bundleName,
             runtime: runtime,
-            gameContents: gameContents,
-            root: root
+            gameContents: gameContents
         )
         return wineExecutable
     }
@@ -96,10 +95,10 @@ enum AppLauncherWrapper {
         at bundleURL: URL,
         bundleName: String,
         runtime: WineRuntime,
-        gameContents: URL,
-        root: URL
+        gameContents: URL
     ) throws {
         let fileManager = FileManager.default
+        let root = bundleURL.deletingLastPathComponent()
         try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
 
         let stageURL = root.appending(
@@ -120,7 +119,7 @@ enum AppLauncherWrapper {
             try fileManager.createSymbolicLink(at: link, withDestinationURL: target)
         }
 
-        let bundleSlug = bundleURL.deletingPathExtension().lastPathComponent
+        let bundleSlug = root.lastPathComponent
         let bundleID = "\(Bundle.flagonBundleIdentifier).wine-game.\(bundleSlug)"
         let plist: [String: Any] = [
             "CFBundleExecutable": "wine",
@@ -149,10 +148,15 @@ enum AppLauncherWrapper {
         }
     }
 
-    static func wrapperBundleURL(for displayName: String, root: URL = wrappersRoot) -> URL {
+    private static func wrapperBundleURL(for displayName: String, root: URL) -> URL {
         let digest = SHA256.hash(data: Data(displayName.utf8))
         let hex = digest.prefix(8).map { String(format: "%02x", $0) }.joined()
-        return root.appending(path: "\(hex).app", directoryHint: .isDirectory)
+        // The Dock can show the bundle filename even when CFBundleDisplayName is set.
+        // Keep the stable hash in the parent and reserve four bytes for ".app".
+        var filename = displayName[...]
+        while filename.utf8.count > 251 { filename = filename.dropLast() }
+        return root.appending(path: hex, directoryHint: .isDirectory)
+            .appending(component: "\(filename.isEmpty ? "Flagon" : String(filename)).app", directoryHint: .isDirectory)
     }
 
     private static func isUpToDate(
