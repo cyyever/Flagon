@@ -121,14 +121,13 @@ public enum Epic {
         var missingTicksAfterSawEpic = 0
         for _ in 0..<180 {  // ~45s at 250ms
             guard !Task.isCancelled else { return }
-            let snapshot = WineProcesses.bottleSnapshot(inPrefix: bottle.url)
-            if Steam.hasVisibleWindow(ownedBy: snapshot.pids) {
+            if Steam.hasVisibleBottleWindow(in: bottle) {
                 await onProgress(1.0, String(localized: "launch.ready", defaultValue: "Ready"))
                 try? await Task.sleep(for: .milliseconds(350))
                 return
             }
 
-            let milestone = launchMilestone(forLowercasedArgvs: snapshot.lowercasedArgvs)
+            let milestone = launchMilestone(forLowercasedArgvs: WineProcesses.argvs(inPrefix: bottle.url))
             if milestone.epicRunning {
                 sawEpic = true
                 missingTicksAfterSawEpic = 0

@@ -207,12 +207,13 @@ enum WineProcesses {
     /// Never classify an unrelated native process by its argv or working directory:
     /// callers use these results to terminate stale Wine processes.
     static func all() -> [pid_t] {
-        let needed = proc_listpids(UInt32(PROC_ALL_PIDS), 0, nil, 0)
+        let uid = getuid()
+        let needed = proc_listpids(UInt32(PROC_UID_ONLY), uid, nil, 0)
         guard needed > 0 else { return [] }
         let capacity = Int(needed) / MemoryLayout<pid_t>.size + 32
         var pids = [pid_t](repeating: 0, count: capacity)
         let written = proc_listpids(
-            UInt32(PROC_ALL_PIDS), 0, &pids, Int32(capacity * MemoryLayout<pid_t>.size))
+            UInt32(PROC_UID_ONLY), uid, &pids, Int32(capacity * MemoryLayout<pid_t>.size))
         guard written > 0 else { return [] }
         // Reuse the path storage across the process snapshot.
         var pathBuffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
@@ -220,6 +221,23 @@ enum WineProcesses {
             guard pid > 0, let path = executablePath(pid, buffer: &pathBuffer) else { return false }
             return isManagedRuntimeExecutable(path)
         }
+    }
+
+    /// True when `pid` is a managed Wine runtime process belonging to `prefix`
+    /// (by `workingDirectory` or `WINEPREFIX`). Avoids scanning all system PIDs
+    /// when the caller already has a small candidate set (e.g., on-screen window owners).
+    static func belongsToBottle(_ pid: pid_t, inPrefix prefix: URL) -> Bool {
+        guard pid > 0 else { return false }
+        var pathBuffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        guard let path = executablePath(pid, buffer: &pathBuffer), isManagedRuntimeExecutable(path) else {
+            return false
+        }
+        let expected = prefix.resolvingSymlinksInPath().standardizedFileURL.path
+        let prefixWithSlash = expected.hasSuffix("/") ? expected : expected + "/"
+        if let cwd = workingDirectory(pid), cwd == expected || cwd.hasPrefix(prefixWithSlash) {
+            return true
+        }
+        return argvAndEnv(pid)?.env["WINEPREFIX"].flatMap(canonicalPrefix) == expected
     }
 
     private static func executablePath(_ pid: pid_t, buffer: inout [CChar]) -> String? {
@@ -344,28 +362,6 @@ extension WineProcesses {
         if runtimeExecutables.contains(path) { return true }
         guard path.hasSuffix(".app/Contents/MacOS/wine"), !path.contains("/../") else { return false }
         return wrapperRootPrefixes.contains { path.hasPrefix($0) }
-    }
-
-    /// Single-pass snapshot of managed Wine PIDs and their lowercased argvs belonging
-    /// to `prefix` (matched by `WINEPREFIX` or working directory).
-    static func bottleSnapshot(inPrefix prefix: URL) -> (pids: Set<pid_t>, lowercasedArgvs: [String]) {
-        let expected = prefix.resolvingSymlinksInPath().standardizedFileURL.path
-        let prefixWithSlash = expected.hasSuffix("/") ? expected : expected + "/"
-        var matchedPIDs: Set<pid_t> = []
-        var matchedArgvs: [String] = []
-        for pid in all() {
-            let info = argvAndEnv(pid)
-            let matchesEnv = info?.env["WINEPREFIX"].flatMap(canonicalPrefix) == expected
-            let matchesCWD =
-                !matchesEnv
-                && (workingDirectory(pid).map { $0 == expected || $0.hasPrefix(prefixWithSlash) } ?? false)
-            guard matchesEnv || matchesCWD else { continue }
-            matchedPIDs.insert(pid)
-            if let argv = info?.argv {
-                matchedArgvs.append(argv.lowercased())
-            }
-        }
-        return (matchedPIDs, matchedArgvs)
     }
 
     /// PIDs whose `WINEPREFIX` or working directory belongs to `prefix`.

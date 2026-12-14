@@ -44,29 +44,29 @@ public enum Steam {
 
     /// True when any Wine process running inside `bottle` has mapped a visible,
     /// normal-layer window onto the macOS screen. Uses `CGWindowListCopyWindowInfo`
-    /// (window metadata only — no Screen Recording or Accessibility permission needed).
+    /// first so only the handful of on-screen window owners are inspected instead
+    /// of scanning every running PID.
     public static func hasVisibleBottleWindow(in bottle: Bottle) -> Bool {
-        hasVisibleWindow(ownedBy: WineProcesses.pids(inPrefix: bottle.url))
-    }
-
-    static func hasVisibleWindow(ownedBy pids: Set<pid_t>) -> Bool {
-        guard !pids.isEmpty,
+        guard
             let raw = CGWindowListCopyWindowInfo(
                 [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
             ) as? [[String: Any]]
         else {
             return false
         }
+        var checkedPIDs: Set<pid_t> = []
         for entry in raw {
-            guard let ownerPID = entry[kCGWindowOwnerPID as String] as? pid_t,
-                pids.contains(ownerPID),
-                let layer = entry[kCGWindowLayer as String] as? Int,
-                layer == 0
+            guard let layer = entry[kCGWindowLayer as String] as? Int,
+                layer == 0,
+                let boundsDict = entry[kCGWindowBounds as String] as? NSDictionary,
+                let rect = CGRect(dictionaryRepresentation: boundsDict),
+                rect.width >= 80, rect.height >= 60,
+                let ownerPID = entry[kCGWindowOwnerPID as String] as? pid_t,
+                checkedPIDs.insert(ownerPID).inserted
             else { continue }
-            guard let boundsDict = entry[kCGWindowBounds as String] as? NSDictionary,
-                let rect = CGRect(dictionaryRepresentation: boundsDict)
-            else { continue }
-            if rect.width >= 80, rect.height >= 60 { return true }
+            if WineProcesses.belongsToBottle(ownerPID, inPrefix: bottle.url) {
+                return true
+            }
         }
         return false
     }
@@ -107,14 +107,13 @@ public enum Steam {
         var missingTicksAfterSawSteam = 0
         for _ in 0..<180 {  // ~45s at 250ms
             guard !Task.isCancelled else { return }
-            let snapshot = WineProcesses.bottleSnapshot(inPrefix: bottle.url)
-            if hasVisibleWindow(ownedBy: snapshot.pids) {
+            if hasVisibleBottleWindow(in: bottle) {
                 await onProgress(1.0, String(localized: "launch.ready", defaultValue: "Ready"))
                 try? await Task.sleep(for: .milliseconds(350))
                 return
             }
 
-            let milestone = launchMilestone(forLowercasedArgvs: snapshot.lowercasedArgvs)
+            let milestone = launchMilestone(forLowercasedArgvs: WineProcesses.argvs(inPrefix: bottle.url))
             if milestone.steamRunning {
                 sawSteam = true
                 missingTicksAfterSawSteam = 0
