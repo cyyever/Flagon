@@ -46,7 +46,10 @@ public enum Steam {
     /// normal-layer window onto the macOS screen. Uses `CGWindowListCopyWindowInfo`
     /// (window metadata only — no Screen Recording or Accessibility permission needed).
     public static func hasVisibleBottleWindow(in bottle: Bottle) -> Bool {
-        let pids = WineProcesses.pids(inPrefix: bottle.url)
+        hasVisibleWindow(ownedBy: WineProcesses.pids(inPrefix: bottle.url))
+    }
+
+    static func hasVisibleWindow(ownedBy pids: Set<pid_t>) -> Bool {
         guard !pids.isEmpty,
             let raw = CGWindowListCopyWindowInfo(
                 [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
@@ -104,13 +107,14 @@ public enum Steam {
         var missingTicksAfterSawSteam = 0
         for _ in 0..<180 {  // ~45s at 250ms
             guard !Task.isCancelled else { return }
-            if hasVisibleBottleWindow(in: bottle) {
+            let snapshot = WineProcesses.bottleSnapshot(inPrefix: bottle.url)
+            if hasVisibleWindow(ownedBy: snapshot.pids) {
                 await onProgress(1.0, String(localized: "launch.ready", defaultValue: "Ready"))
                 try? await Task.sleep(for: .milliseconds(350))
                 return
             }
 
-            let milestone = launchMilestone(forLowercasedArgvs: WineProcesses.argvs(inPrefix: bottle.url))
+            let milestone = launchMilestone(forLowercasedArgvs: snapshot.lowercasedArgvs)
             if milestone.steamRunning {
                 sawSteam = true
                 missingTicksAfterSawSteam = 0

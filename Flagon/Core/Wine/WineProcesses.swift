@@ -346,6 +346,28 @@ extension WineProcesses {
         return wrapperRootPrefixes.contains { path.hasPrefix($0) }
     }
 
+    /// Single-pass snapshot of managed Wine PIDs and their lowercased argvs belonging
+    /// to `prefix` (matched by `WINEPREFIX` or working directory).
+    static func bottleSnapshot(inPrefix prefix: URL) -> (pids: Set<pid_t>, lowercasedArgvs: [String]) {
+        let expected = prefix.resolvingSymlinksInPath().standardizedFileURL.path
+        let prefixWithSlash = expected.hasSuffix("/") ? expected : expected + "/"
+        var matchedPIDs: Set<pid_t> = []
+        var matchedArgvs: [String] = []
+        for pid in all() {
+            let info = argvAndEnv(pid)
+            let matchesEnv = info?.env["WINEPREFIX"].flatMap(canonicalPrefix) == expected
+            let matchesCWD =
+                !matchesEnv
+                && (workingDirectory(pid).map { $0 == expected || $0.hasPrefix(prefixWithSlash) } ?? false)
+            guard matchesEnv || matchesCWD else { continue }
+            matchedPIDs.insert(pid)
+            if let argv = info?.argv {
+                matchedArgvs.append(argv.lowercased())
+            }
+        }
+        return (matchedPIDs, matchedArgvs)
+    }
+
     /// PIDs whose `WINEPREFIX` or working directory belongs to `prefix`.
     static func pids(inPrefix prefix: URL) -> Set<pid_t> {
         let expected = prefix.resolvingSymlinksInPath().standardizedFileURL.path

@@ -90,7 +90,7 @@ struct WineDropletIndicator: View {
     var size: CGFloat = 20
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
             let timestamp = context.date.timeIntervalSinceReferenceDate
             let phase = (timestamp * 1.15).truncatingRemainder(dividingBy: 1.0)
             Canvas { ctx, canvasSize in
@@ -261,7 +261,7 @@ private struct WinePourMetalView: NSViewRepresentable {
         view.colorPixelFormat = .bgra8Unorm
         view.clearColor = MTLClearColorMake(0, 0, 0, 0)
         view.layer?.isOpaque = false
-        view.preferredFramesPerSecond = 60
+        view.preferredFramesPerSecond = 30
         view.enableSetNeedsDisplay = false
         view.isPaused = false
         view.delegate = context.coordinator
@@ -295,6 +295,7 @@ private struct WinePourMetalView: NSViewRepresentable {
         func mtkView(_: MTKView, drawableSizeWillChange _: CGSize) {}
 
         func draw(in view: MTKView) {
+            guard view.window?.occlusionState.contains(.visible) == true else { return }
             guard
                 let pipeline = WinePourMetalResources.pipelineState,
                 let queue = WinePourMetalResources.commandQueue,

@@ -168,7 +168,7 @@ struct ContentView: View {
             guard scenePhase == .active, !bottleVM.bottles.isEmpty else { return }
             while !Task.isCancelled {
                 await WineProcesses.refreshRunningPrograms(in: bottleVM.bottles)
-                try? await Task.sleep(for: .seconds(2.5))
+                try? await Task.sleep(for: .seconds(5.0))
             }
         }
     }
