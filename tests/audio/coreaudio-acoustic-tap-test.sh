@@ -215,6 +215,9 @@ run_tap_case "wasapi-vdsp-lr" "$WINE64" "$WORK/acoustic64.exe" \
 run_tap_case "wasapi-prefill-stall" "$WINE64" "$WORK/acoustic64.exe" \
     'm["frames"] > 30000 && m["l_peak"] >= 0.20 && m["l_peak"] <= 0.30 && m["r_peak"] >= 0.20 && m["r_peak"] <= 0.30 && m["max_gap"] <= 16' 1
 
+run_tap_case "wasapi-event-fixed-period" "$WINE64" "$WORK/acoustic64.exe" \
+    'm["frames"] > 30000 && m["l_peak"] >= 0.20 && m["l_peak"] <= 0.30 && m["r_peak"] >= 0.20 && m["r_peak"] <= 0.30 && m["max_gap"] <= 16'
+
 if [ -x "$WORK/acoustic32.exe" ]; then
     run_tap_case "xaudio2-6ch" "$WINE32" "$WORK/acoustic32.exe" \
         'm["frames"] > 30000 && m["l_peak"] >= 0.15 && m["r_peak"] >= 0.15 && m["max_gap"] <= 16' 1

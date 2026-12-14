@@ -137,6 +137,7 @@ static int run_wasapi_mode(const char *mode, DWORD duration_ms)
     HANDLE burn_threads[4] = {};
     UINT32 burn_count = 0;
     bool inject_stalls = false;
+    bool fixed_period_event = false;
     bool stall1_done = false, stall2_done = false;
     UINT32 buf = 0, quantum = 0, pad = 0;
     double phase = 0.0;
@@ -194,16 +195,20 @@ static int run_wasapi_mode(const char *mode, DWORD duration_ms)
     } else if (strcmp(mode, "wasapi-prefill-stall") == 0) {
         if (sv) ISimpleAudioVolume_SetMasterVolume(sv, 1.0f, NULL);
         inject_stalls = true;
+    } else if (strcmp(mode, "wasapi-event-fixed-period") == 0) {
+        if (sv) ISimpleAudioVolume_SetMasterVolume(sv, 1.0f, NULL);
+        fixed_period_event = true;
     } else {
         fprintf(stderr, "Unknown WASAPI mode: %s\n", mode);
         goto done;
     }
 
-    /* Pre-fill buffer in 10ms quanta before Start(). */
+    /* Pre-fill buffer in 10ms quanta before Start() (2 quanta for fixed-period engines). */
     pad = 0;
-    while (pad + quantum <= buf) {
+    UINT32 prefill_limit = fixed_period_event ? (quantum * 2 < buf ? quantum * 2 : buf) : buf;
+    while (pad + quantum <= prefill_limit) {
         BYTE *p = NULL;
-        hr = IAudioRenderClient_GetBuffer(rc, buf - pad, &p);
+        hr = IAudioRenderClient_GetBuffer(rc, quantum, &p);
         if (FAILED(hr)) goto done;
         float *f = (float *)p;
         for (UINT32 i = 0; i < quantum; ++i) {
@@ -247,7 +252,8 @@ static int run_wasapi_mode(const char *mode, DWORD duration_ms)
             break;
         while (pad + quantum <= buf) {
             BYTE *p = NULL;
-            if (FAILED(IAudioRenderClient_GetBuffer(rc, buf - pad, &p)))
+            UINT32 req = fixed_period_event ? quantum : (buf - pad);
+            if (FAILED(IAudioRenderClient_GetBuffer(rc, req, &p)))
                 break;
             float *f = (float *)p;
             for (UINT32 i = 0; i < quantum; ++i) {
@@ -259,6 +265,8 @@ static int run_wasapi_mode(const char *mode, DWORD duration_ms)
             if (FAILED(IAudioRenderClient_ReleaseBuffer(rc, quantum, 0)))
                 break;
             pad += quantum;
+            if (fixed_period_event)
+                break;
         }
     }
 
