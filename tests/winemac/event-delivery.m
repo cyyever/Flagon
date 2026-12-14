@@ -67,11 +67,14 @@ static void concurrent_references(void)
     NSMutableArray *events;
     NSLock *eventsLock;
     int fds[2];
+    BOOL pipeSignaled;
+    _Atomic int signalCount;
 }
 - (void)signalEventAvailable;
 - (void)postEventObject:(MacDrvEvent *)event;
 - (MacDrvEvent *)getEventMatchingMask:(macdrv_event_mask)mask;
 - (NSUInteger)count;
+- (int)signalCount;
 @end
 @implementation WineEventQueue
 - (id)init
@@ -88,7 +91,12 @@ static void concurrent_references(void)
 }
 - (void)signalEventAvailable
 {
+    atomic_fetch_add(&signalCount, 1);
     assert(write(fds[1], "x", 1) == 1);
+}
+- (int)signalCount
+{
+    return atomic_load(&signalCount);
 }
 #include "event-post.inc"
 #include "event-get.inc"
@@ -182,11 +190,38 @@ static void mouse_coalescing(int first_budget, int second_budget)
         [queue postEventObject:two];
         BOOL merged = first_budget == INT_MAX && second_budget == INT_MAX;
         assert([queue count] == (merged ? 1 : 2));
+        assert([queue signalCount] == 1);
         assert([queue getEventMatchingMask:event_mask_for_type(MOUSE_MOVED_RELATIVE)]->event == &first);
         assert(first.mouse_moved.x == (merged ? 4 : 1));
         assert(first.mouse_moved.y == (merged ? 6 : 2));
         if (merged) assert(first.mouse_moved.time_ms == 9);
         else assert([queue getEventMatchingMask:event_mask_for_type(MOUSE_MOVED_RELATIVE)]->event == &second);
+    }
+}
+
+static void mouse_signal_coalescing(void)
+{
+    @autoreleasepool {
+        WineEventQueue *queue = [[[WineEventQueue alloc] init] autorelease];
+        macdrv_event first = {0}, next = {0};
+        MacDrvEvent *one = wrap(&first, MOUSE_MOVED_ABSOLUTE, INT_MAX);
+        [queue postEventObject:one];
+        for (int i = 1; i < 500; ++i) {
+            next.mouse_moved.x = i;
+            next.mouse_moved.y = i * 2;
+            next.mouse_moved.time_ms = (unsigned long)i;
+            MacDrvEvent *ev = wrap(&next, MOUSE_MOVED_ABSOLUTE, INT_MAX);
+            [queue postEventObject:ev];
+        }
+        /* 500 coalesced moves must write to the wakeup pipe exactly once. */
+        assert([queue count] == 1);
+        assert([queue signalCount] == 1);
+        /* A non-matching mask must re-signal so the queued move still wakes the event loop. */
+        assert([queue getEventMatchingMask:event_mask_for_type(APP_ACTIVATED)] == nil);
+        assert([queue signalCount] == 2);
+        MacDrvEvent *popped = [queue getEventMatchingMask:event_mask_for_type(MOUSE_MOVED_ABSOLUTE)];
+        assert(popped && popped->event == &first);
+        assert(first.mouse_moved.x == 499 && first.mouse_moved.y == 998 && first.mouse_moved.time_ms == 499);
     }
 }
 
@@ -200,5 +235,6 @@ int main(void)
     mouse_coalescing(INT_MAX, INT_MAX);
     mouse_coalescing(1, INT_MAX);
     mouse_coalescing(INT_MAX, 1);
+    mouse_signal_coalescing();
     puts("PASS: event delivery quotas, concurrent pruning, broadcast, masks and mouse coalescing");
 }
