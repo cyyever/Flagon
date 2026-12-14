@@ -87,12 +87,37 @@ public enum Epic {
         try? await reapEpicProcesses(inPrefix: canonical)
     }
 
+    /// Map observed lowercased Wine process argvs in a bottle to a monotonic Epic
+    /// startup milestone before the main window maps.
+    static func launchMilestone(forLowercasedArgvs argvs: [String]) -> (epicRunning: Bool, progress: Double) {
+        var epicRunning = false
+        var hasOnlineServices = false
+        var webHelperCount = 0
+        for argv in argvs {
+            if argv.contains("epicgameslauncher.exe") {
+                epicRunning = true
+            }
+            if argv.contains("epiconlineservicesuserhelper.exe") {
+                hasOnlineServices = true
+            }
+            if argv.contains("epicwebhelper.exe") {
+                webHelperCount += 1
+            }
+        }
+        guard epicRunning else { return (false, 0.0) }
+        if webHelperCount >= 2 { return (true, 0.85) }
+        if webHelperCount >= 1 || hasOnlineServices { return (true, 0.65) }
+        return (true, 0.40)
+    }
+
     /// Wait after launching Epic until its window maps (or exits early / reaches ~45s).
+    /// Progress reflects real startup milestones (`EpicGamesLauncher.exe` -> helpers -> window).
     public static func waitForWindowAfterLaunch(
         in bottle: Bottle,
         onProgress: @Sendable (Double, String?) async -> Void
     ) async {
         var sawEpic = false
+        var reportedProgress = 0.0
         var missingTicksAfterSawEpic = 0
         for _ in 0..<180 {  // ~45s at 250ms
             guard !Task.isCancelled else { return }
@@ -102,12 +127,14 @@ public enum Epic {
                 return
             }
 
-            if isEpicRunning(in: bottle) {
-                if !sawEpic {
-                    sawEpic = true
-                    await onProgress(0.4, nil)
-                }
+            let milestone = launchMilestone(forLowercasedArgvs: WineProcesses.argvs(inPrefix: bottle.url))
+            if milestone.epicRunning {
+                sawEpic = true
                 missingTicksAfterSawEpic = 0
+                if milestone.progress > reportedProgress {
+                    reportedProgress = milestone.progress
+                    await onProgress(reportedProgress, nil)
+                }
             } else if sawEpic {
                 // Allow a brief gap (~1.5s) in case Epic's bootstrapper restarts with -ForcedRestart.
                 missingTicksAfterSawEpic += 1

@@ -46,8 +46,7 @@ public enum Steam {
     /// normal-layer window onto the macOS screen. Uses `CGWindowListCopyWindowInfo`
     /// (window metadata only — no Screen Recording or Accessibility permission needed).
     public static func hasVisibleBottleWindow(in bottle: Bottle) -> Bool {
-        let prefix = bottle.url.path(percentEncoded: false)
-        let pids = Set(WineProcesses.withWorkingDirectory(under: prefix))
+        let pids = WineProcesses.pids(inPrefix: bottle.url)
         guard !pids.isEmpty,
             let raw = CGWindowListCopyWindowInfo(
                 [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
@@ -69,14 +68,39 @@ public enum Steam {
         return false
     }
 
+    /// Map observed lowercased Wine process argvs in a bottle to a monotonic Steam
+    /// startup milestone before the main window maps.
+    static func launchMilestone(forLowercasedArgvs argvs: [String]) -> (steamRunning: Bool, progress: Double) {
+        var steamRunning = false
+        var hasService = false
+        var webHelperCount = 0
+        for argv in argvs {
+            if argv.contains("steam.exe") {
+                steamRunning = true
+            }
+            if argv.contains("steamservice.exe") {
+                hasService = true
+            }
+            if argv.contains("steamwebhelper.exe") {
+                webHelperCount += 1
+            }
+        }
+        guard steamRunning else { return (false, 0.0) }
+        if webHelperCount >= 3 { return (true, 0.85) }
+        if webHelperCount >= 1 { return (true, 0.70) }
+        if hasService { return (true, 0.55) }
+        return (true, 0.40)
+    }
+
     /// Wait after `wine start Steam.exe` returns until Steam actually maps a window
-    /// (or exits early / reaches a ~45s bound). Progress reflects process/window
-    /// observations rather than renderer counts or a simulated percentage.
+    /// (or exits early / reaches a ~45s bound). Progress reflects real startup
+    /// milestones (`steam.exe` -> `steamservice.exe` -> CEF `steamwebhelper.exe` -> window).
     public static func waitForWindowAfterLaunch(
         in bottle: Bottle,
         onProgress: @Sendable (Double, String?) async -> Void
     ) async {
         var sawSteam = false
+        var reportedProgress = 0.0
         var missingTicksAfterSawSteam = 0
         for _ in 0..<180 {  // ~45s at 250ms
             guard !Task.isCancelled else { return }
@@ -86,13 +110,14 @@ public enum Steam {
                 return
             }
 
-            let running = !WineProcesses.matching(patterns: ["steam.exe"], in: bottle).isEmpty
-            if running {
-                if !sawSteam {
-                    sawSteam = true
-                    await onProgress(0.4, nil)
-                }
+            let milestone = launchMilestone(forLowercasedArgvs: WineProcesses.argvs(inPrefix: bottle.url))
+            if milestone.steamRunning {
+                sawSteam = true
                 missingTicksAfterSawSteam = 0
+                if milestone.progress > reportedProgress {
+                    reportedProgress = milestone.progress
+                    await onProgress(reportedProgress, nil)
+                }
             } else if sawSteam {
                 // Allow a brief gap (~1.5s) in case Steam's bootstrapper restarts steam.exe.
                 missingTicksAfterSawSteam += 1

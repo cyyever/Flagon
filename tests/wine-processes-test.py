@@ -64,6 +64,8 @@ final class Bottle {
             "directories": WineProcesses.all().map { [String($0), WineProcesses.workingDirectory($0) ?? "unavailable"] },
             "matching": WineProcesses.matching(patterns: ["Steam.exe"]),
             "scopedMatching": bottles.map { WineProcesses.matching(patterns: ["Steam.exe"], in: $0) },
+            "prefixPids": bottles.map { Array(WineProcesses.pids(inPrefix: $0.url)).sorted() },
+            "prefixArgvs": bottles.map { WineProcesses.argvs(inPrefix: $0.url).sorted() },
             "cwd": bottles.map { WineProcesses.withWorkingDirectory(under: $0.url.path) },
             "servers": bottles.map { WineProcesses.wineservers(forPrefix: $0.url.path) },
             "pinned": bottles.map { !(pinned[$0.url] ?? []).isEmpty },
@@ -122,6 +124,9 @@ final class Bottle {
             assert result['publishedPinned'] == result['pinned'], result
             assert result['matching'] == [wine_pid], result
             assert result['scopedMatching'] == [[], []], result
+            assert result['prefixPids'] == [[], sorted([wine_pid, server_pid])], result
+            assert any('steam.exe' in argv for argv in result['prefixArgvs'][1]), result
+            assert result['prefixArgvs'][0] == [], result
             print('PASS native process and foreign Wine excluded despite matching cwd, argv and WINEPREFIX')
             print('PASS WINEPREFIX matches the whole value, including spaces and sibling suffixes')
             print('PASS background queries use immutable pin snapshots; refresh publishes current results')
