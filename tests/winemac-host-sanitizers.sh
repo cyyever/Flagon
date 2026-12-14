@@ -32,5 +32,9 @@ for san in address,undefined thread; do
         "$WORK/$name-$san" > "$WORK/$name-$san.log" 2>&1 || { cat "$WORK/$name-$san.log"; exit 1; }
         cat "$WORK/$name-$san.log"
     done
+    "$CC" -std=gnu23 "${BASE[@]}" "${FLAGS[@]}" -framework CoreFoundation \
+        "$PROJECT_DIR/tests/winemac/cursor-dedup.c" -o "$WORK/cursor-dedup-$san"
+    "$WORK/cursor-dedup-$san" > "$WORK/cursor-dedup-$san.log" 2>&1 || { cat "$WORK/cursor-dedup-$san.log"; exit 1; }
+    cat "$WORK/cursor-dedup-$san.log"
     echo "PASS: winemac ($san)"
 done

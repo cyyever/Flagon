@@ -10,11 +10,13 @@ import tempfile
 
 PREAMBLE = r'''
 #include <assert.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include "wine/list.h"
 typedef int BOOL;
@@ -29,6 +31,17 @@ typedef const char *LPCSTR;
 '''
 
 PROBE = r'''
+static void clear_root_certs(void)
+{
+    struct list *entry;
+    while ((entry = list_head(&root_cert_list)))
+    {
+        struct root_cert *cert = LIST_ENTRY(entry, struct root_cert, entry);
+        list_remove(entry);
+        free(cert);
+    }
+}
+
 int main(void)
 {
     const char *inputs[] = {
@@ -59,6 +72,36 @@ int main(void)
         assert(count == (i == 2 ? 1u : 0u));
     }
     puts("PASS empty/orphan PEM markers rejected; populated block imported once");
+
+    /* Verify macOS root cert DER cache round-trip, stamp invalidation, and corruption handling. */
+    char cache_path[128];
+    snprintf(cache_path, sizeof(cache_path), "/tmp/flagon-cert-cache-test-%d.bin", (int)getpid());
+    unlink(cache_path);
+    int64_t stamp[4] = { 0 };
+    compute_osx_keychain_stamps(stamp);
+    int64_t wrong_stamp[4] = { stamp[0] ^ 1, stamp[1], stamp[2], stamp[3] };
+    BYTE *c1 = add_cert(16);
+    BYTE *c2 = add_cert(20);
+    memcpy(c1, "0123456789abcdef", 16);
+    memcpy(c2, "ABCDEFGHIJKLMNOPQRST", 20);
+    save_osx_root_certs_cache(cache_path, stamp);
+    clear_root_certs();
+
+    assert(!load_osx_root_certs_cache(cache_path, wrong_stamp));
+    assert(list_empty(&root_cert_list));
+    assert(load_osx_root_certs_cache(cache_path, stamp));
+    struct root_cert *r1 = LIST_ENTRY(list_head(&root_cert_list), struct root_cert, entry);
+    struct root_cert *r2 = LIST_ENTRY(list_tail(&root_cert_list), struct root_cert, entry);
+    assert(r1 != r2 && r1->size == 16 && !memcmp(r1->data, "0123456789abcdef", 16));
+    assert(r2->size == 20 && !memcmp(r2->data, "ABCDEFGHIJKLMNOPQRST", 20));
+    clear_root_certs();
+
+    /* Truncated cache must fail cleanly without leaking. */
+    assert(truncate(cache_path, sizeof(struct osx_root_cert_cache_header) + 2) == 0);
+    assert(!load_osx_root_certs_cache(cache_path, stamp));
+    clear_root_certs();
+    unlink(cache_path);
+    puts("PASS macOS root cert DER cache round-trips, invalidates on stamp change, and rejects truncation");
     return 0;
 }
 '''
@@ -76,12 +119,15 @@ def main():
     helper = source[start:end]
     if helper.count("static void import_certs_from_file(") != 1:
         raise RuntimeError("Wine PEM importer changed; update the extraction boundaries")
+    cache_start = source.index("struct osx_root_cert_cache_header\n")
+    cache_end = source.index("static void load_root_certs(void)", cache_start)
+    cache_helper = source[cache_start:cache_end].replace("#endif", "")
     sdk = subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
     with tempfile.TemporaryDirectory(prefix="flagon-pem-test-") as temporary:
         work = Path(temporary)
         test = work / "probe.c"
         binary = work / "probe"
-        test.write_text(PREAMBLE + helper + PROBE)
+        test.write_text(PREAMBLE + helper + "\n" + cache_helper + "\n" + PROBE)
         subprocess.run([
             str(root / "vendor/llvm23/bin/clang"), "-arch", "arm64", "-isysroot", sdk,
             "-std=gnu23", "-O1", "-g", "-Wall", "-Wextra", "-Werror",

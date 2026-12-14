@@ -29,3 +29,7 @@ extract('cocoa_event.m', '    - (MacDrvEvent*) getEventMatchingMask:',
         '    - (void) discardEventsPassingTest:', 'event-get.inc', comment_boundary=False)
 extract('cocoa_event.m', 'macdrv_event* macdrv_create_event(',
         'macdrv_set_query_done', 'event-references.inc')
+extract('mouse.c', 'void macdrv_DestroyCursorIcon(HCURSOR cursor)',
+        'macdrv_ClipCursor', 'cursor-destroy.inc')
+extract('mouse.c', 'void macdrv_SetCursor(HWND hwnd, HCURSOR cursor)',
+        'macdrv_SetCursorPos', 'cursor-set.inc')
