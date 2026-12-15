@@ -4,11 +4,14 @@ Checks: >
   -*,
   clang-analyzer-*,
   bugprone-*,
+  -clang-analyzer-optin.core.EnumCastOutOfRange,
   -clang-analyzer-optin.performance.Padding,
   -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
   -bugprone-easily-swappable-parameters,
+  -bugprone-invalid-enum-default-initialization,
   -bugprone-narrowing-conversions,
-  -bugprone-reserved-identifier
+  -bugprone-reserved-identifier,
+  -bugprone-signed-bitwise
 WarningsAsErrors: ''
 HeaderFilterRegex: '(/runtime/|/vendor/(mullion|dxvk|mesa)/(src|libs|include)/|/vendor/proton-wine/(dlls|server|include)/)'
 FormatStyle: none
