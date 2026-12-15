@@ -102,10 +102,10 @@ void Texture::decRef() {
 }
 
 TextureAllocation::TextureAllocation(
-    Texture *desc, WMT::Reference<WMT::Texture> &&tex, const WMTTextureInfo &texDesc,
+    Texture &desc, WMT::Reference<WMT::Texture> &&tex, const WMTTextureInfo &texDesc,
     Flags<TextureAllocationFlag> fl
 ) :
-    descriptor(desc),
+    descriptor(&desc),
     mappedMemory(nullptr),
     gpuResourceID(texDesc.gpu_resource_id),
     machPort(0),
@@ -117,8 +117,17 @@ void TextureAllocation::free() { delete this; }
 
 Rc<TextureAllocation>
 Texture::wrap(WMT::Reference<WMT::Texture> &&tex, const WMTTextureInfo &info, Flags<TextureAllocationFlag> flags) {
-  return Rc<TextureAllocation>(new TextureAllocation(this, std::move(tex), info, flags));
+  return Rc<TextureAllocation>(new TextureAllocation(*this, std::move(tex), info, flags));
 }
+
+namespace memory {
+uint64_t Limit(WMT::Device) { return 1ull << 36; }
+bool Governing() { return false; }
+} // namespace memory
+
+namespace workaround {
+void Acted(Id, const char *) {}
+} // namespace workaround
 
 } // namespace mullion
 
@@ -197,7 +206,7 @@ void MTLBlitCommandEncoder_encodeCommands(obj_handle_t, const struct wmtcmd_base
     case WMTBlitCommandFillBuffer:
       ++g_fill_cmds;
       break;
-    case WMTBlitCommandCopyFromBufferToTextureWithBlitOption:
+    case WMTBlitCommandCopyFromBufferToTexture:
       ++g_ds_copy_cmds;
       break;
     default:
@@ -217,6 +226,8 @@ obj_handle_t MTLDevice_newPlacementSparseBuffer(
     *gpu_address = 0x30000;
   return next_handle();
 }
+uint64_t MTLDevice_currentAllocatedSize(obj_handle_t) { return 0; }
+obj_handle_t MTLDevice_newHeap(obj_handle_t, const struct WMTHeapInfo *) { return next_handle(); }
 uint64_t MTLDevice_sparseTileSizeInBytes(obj_handle_t, enum WMTSparsePageSize) { return 65536; }
 uint32_t WMTDiagWrite(const char *, const char *, uint64_t) { return 0; }
 void WMTDiagTimeCalls(void) {}
@@ -256,7 +267,7 @@ int main() {
 
     constexpr uint64_t kBufFills = 25000;
     for (uint64_t i = 0; i < kBufFills; ++i)
-      init.initWithZero(buf_alloc.ptr(), 0, 64);
+      init.initWithZero(*buf_alloc, 0, 64);
     init.flushToWait();
 
     if (check(g_flushes >= 2, "initWithZero(BufferAllocation) did not trigger CPU heap flush"))
@@ -282,7 +293,7 @@ int main() {
 
     constexpr uint64_t kDsClears = 2000;
     for (uint64_t i = 0; i < kDsClears; ++i)
-      init.initDepthStencilWithZero(ds_tex.ptr(), ds_alloc.ptr(), 0, 0, 3);
+      init.initDepthStencilWithZero(*ds_tex, *ds_alloc, 0, 0, 3);
     init.flushToWait();
 
     if (check(g_dsv_clears == kDsClears, "initDepthStencilWithZero dropped clear passes on flush"))
@@ -296,7 +307,7 @@ int main() {
 
     constexpr uint64_t kRtClears = 2000;
     for (uint64_t i = 0; i < kRtClears; ++i)
-      init.initRenderTargetWithZero(rt_tex.ptr(), rt_alloc.ptr(), 0, 0);
+      init.initRenderTargetWithZero(*rt_tex, *rt_alloc, 0, 0);
     init.flushToWait();
 
     if (check(g_rt_clears == kRtClears, "initRenderTargetWithZero dropped clear passes on flush"))
@@ -309,10 +320,10 @@ int main() {
     uint64_t expected_ds_copies = 0;
     for (unsigned pad = 0; pad < 2; ++pad) {
       if (pad == 1) {
-        init.initWithZero(buf_alloc.ptr(), 0, 64);
+        init.initWithZero(*buf_alloc, 0, 64);
       }
       for (uint64_t i = 0; i < kDsUploadsPerRound; ++i) {
-        init.initWithData(ds_tex.ptr(), ds_alloc.ptr(), 0, 0, d24s8_pixels, 16, 0, MTL_DXGI_FORMAT_EMULATED_D24);
+        init.initWithData(*ds_tex, *ds_alloc, 0, 0, d24s8_pixels, 16, 0, MTL_DXGI_FORMAT_EMULATED_D24);
         expected_ds_copies += 2;
       }
       init.flushToWait();

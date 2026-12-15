@@ -641,10 +641,10 @@ struct coreaudio_stream
 {
     struct coreaudio_stream *alive_next;
     os_unfair_lock lock;
-    BOOL invalidated;
-    BOOL playing;
+    _Atomic BOOL invalidated;
+    _Atomic BOOL playing;
     BOOL cb_sem_valid;
-    BOOL cb_pending;
+    _Atomic BOOL cb_pending;
     semaphore_t cb_sem;
 };
 

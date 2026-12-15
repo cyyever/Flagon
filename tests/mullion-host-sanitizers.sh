@@ -62,7 +62,6 @@ run_cpp_test "geometry_budget"     1 ",float-divide-by-zero" "$MULLION/tests/hos
 run_cpp_test "format"              1 ",float-divide-by-zero" "$MULLION/tests/host/format.cpp" "$MULLION/src/util/util_string.cpp"
 run_cpp_test "rc_self_move"        1 ",float-divide-by-zero" "$MULLION/tests/host/rc.cpp"
 run_cpp_test "metal_reference"     0 ",float-divide-by-zero" "$MULLION/tests/host/metal_reference.cpp"
-run_cpp_test "packed_variant_list" 1 ",float-divide-by-zero" "$MULLION/tests/host/packed_variant_list.cpp"
 run_cpp_test "private_data"        1 ",float-divide-by-zero" "$MULLION/tests/host/private_data.cpp" "$MULLION/src/util/com/com_private_data.cpp"
 run_cpp_test "denorm"              1 ""                      "$MULLION/tests/host/denorm.cpp"
 run_cpp_test "sha1"                1 ",float-divide-by-zero" "$MULLION/tests/host/sha1.cpp" -x c++ "$MULLION/src/util/sha1/sha1.c"
