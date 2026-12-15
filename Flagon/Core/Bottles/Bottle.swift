@@ -131,9 +131,11 @@ public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, 
     /// retains the previous executable URL.
     public func resolvedProgramURL(for requestedURL: URL) -> URL {
         let requestedID = BottlePaths.identity(requestedURL)
-        guard let platform = GamingPlatform.all.first(where: {
-            $0.executableCandidates(in: url).contains { BottlePaths.identity($0) == requestedID }
-        }) else {
+        guard
+            let platform = GamingPlatform.all.first(where: {
+                $0.executableCandidates(in: url).contains { BottlePaths.identity($0) == requestedID }
+            })
+        else {
             return requestedURL
         }
         return platform.installedExecutable(in: url) ?? requestedURL
@@ -145,20 +147,27 @@ public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, 
     /// client). Offline changes are covered by `refreshProgramLibrary()` on load/activation.
     public func startWatchingProgramLibrary() {
         guard programLibraryWatcher == nil, isAvailable else { return }
-        programLibraryWatcher = DirectoryEventWatcher(root: url) { [weak self] batch in
+        let refresh: @MainActor (DirectoryEventWatcher.Batch) -> Void = { [weak self] batch in
             guard let self, batch.requiresRescan || self.programLibraryAffected(by: batch.directories)
             else { return }
             self.refreshProgramLibrary()
         }
+        programLibraryWatcher =
+            DirectoryEventWatcher(root: url, handler: refresh)
+            ?? DirectoryEventWatcher(rescanningEvery: .seconds(5), handler: refresh)
     }
 
     /// Whether a changed directory can alter a card: it holds, or is an ancestor of,
     /// a storefront candidate or a pinned executable. Unrelated writes are ignored.
     func programLibraryAffected(by changedDirectories: [String]) -> Bool {
         let bases = [url.standardizedFileURL.pathComponents, BottlePaths.components(url)]
+        // A removed Wine user directory is no longer returned by candidate discovery.
+        let candidates = GamingPlatform.all.flatMap { $0.executableCandidates(in: url) }
+        let known = settings.pins.compactMap(\.url) + detectedPlatforms.map(\.entry.url)
         let watched = Set(
-            (GamingPlatform.all.flatMap { $0.executableCandidates(in: url) } + settings.pins.compactMap(\.url))
-                .compactMap { Self.relativeComponents(of: $0.deletingLastPathComponent(), under: bases) }
+            (candidates + known).compactMap {
+                Self.relativeComponents(of: $0.deletingLastPathComponent(), under: bases)
+            }
         )
         return changedDirectories.contains { path in
             guard let changed = Self.relativeComponents(of: URL(filePath: path), under: bases) else { return false }

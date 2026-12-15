@@ -26,11 +26,12 @@ final class DirectoryEventWatcher: @unchecked Sendable {
     struct Batch {
         /// Directories whose contents changed, as reported by FSEvents (real paths).
         let directories: [String]
-        /// FSEvents dropped or coalesced history, or a watched root moved; rescan everything.
+        /// A reliable list of changed directories is unavailable.
         let requiresRescan: Bool
     }
 
     private var stream: FSEventStreamRef?
+    private var rescanTask: Task<Void, Error>?
     private let handler: @MainActor (Batch) -> Void
 
     init?(root: URL, latency: TimeInterval = 1, handler: @escaping @MainActor (Batch) -> Void) {
@@ -40,10 +41,12 @@ final class DirectoryEventWatcher: @unchecked Sendable {
             retain: nil, release: nil, copyDescription: nil
         )
         let flags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagWatchRoot)
-        guard let stream = FSEventStreamCreate(
-            nil, Self.callback, &context, [root.path(percentEncoded: false)] as CFArray,
-            FSEventStreamEventId(kFSEventStreamEventIdSinceNow), latency, flags
-        ) else { return nil }
+        guard
+            let stream = FSEventStreamCreate(
+                nil, Self.callback, &context, [root.path(percentEncoded: false)] as CFArray,
+                FSEventStreamEventId(kFSEventStreamEventIdSinceNow), latency, flags
+            )
+        else { return nil }
         FSEventStreamSetDispatchQueue(stream, .main)
         guard FSEventStreamStart(stream) else {
             FSEventStreamInvalidate(stream)
@@ -53,7 +56,19 @@ final class DirectoryEventWatcher: @unchecked Sendable {
         self.stream = stream
     }
 
+    /// Keep a bounded set of known paths up to date when FSEvents cannot start.
+    init(rescanningEvery interval: Duration, handler: @escaping @MainActor (Batch) -> Void) {
+        self.handler = handler
+        rescanTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try await Task.sleep(for: interval, tolerance: interval / 10)
+                self?.handler(Batch(directories: [], requiresRescan: true))
+            }
+        }
+    }
+
     deinit {
+        rescanTask?.cancel()
         guard let stream else { return }
         FSEventStreamStop(stream)
         FSEventStreamInvalidate(stream)

@@ -280,7 +280,9 @@ extension Program {
         check(InstallerCalls.launched == [epicV2],
               "add-platform launches upgraded EGLv2 instead of legacy pinned v1")
         InstallerCalls.launched = priorLaunched
-        try fm.removeItem(at: epicV2)
+        try fm.removeItem(at: prefix.appending(path: "drive_c/users/steamuser"))
+        check(platformBottle.programLibraryAffected(by: [prefix.appending(path: "drive_c/users").path]),
+              "removing the last Wine user affects its previously detected client")
         platformBottle.settings.pins = []
 
         let gog = GamingPlatform.all.first { $0.id == "gog" }!
@@ -328,7 +330,7 @@ extension Program {
         check(try Data(contentsOf: index) == untouchedIndex && fm.fileExists(atPath: external.path),
               "creation leaves unrelated index and external directories untouched")
 
-        // FSEvents keeps cards live while Flagon runs, without an explicit refresh.
+        // Keep cards live without an explicit refresh, including on hosts without FSEvents.
         let watchedRoot = newBottle.url.resolvingSymlinksInPath()
         try fm.createDirectory(at: newBottle.url.appending(path: "drive_c/users/steamuser"), withIntermediateDirectories: true)
         let liveV1 = newBottle.url.appending(path: "drive_c/Program Files (x86)/Epic Games/Launcher/Portal/Binaries/Win64/EpicGamesLauncher.exe")
@@ -360,6 +362,20 @@ extension Program {
         try fm.removeItem(at: liveV2)
         let dropped = try await eventually { installedIDs().isEmpty }
         check(dropped, "watcher drops an uninstalled client card")
+
+        // Exercise the fallback even on hosts where the default watcher uses FSEvents.
+        var rescans = 0
+        var fallback: DirectoryEventWatcher? = DirectoryEventWatcher(rescanningEvery: .milliseconds(50)) { batch in
+            check(batch.requiresRescan && batch.directories.isEmpty, "fallback requests a rescan")
+            rescans += 1
+        }
+        let released = { [weak fallback] in fallback == nil }
+        let repeated = try await eventually { rescans >= 2 }
+        check(repeated, "fallback continues monitoring after the first refresh")
+        fallback = nil
+        let stoppedAt = rescans
+        try await Task.sleep(for: .milliseconds(200))
+        check(released() && rescans == stoppedAt, "releasing the watcher stops fallback refreshes")
 
         let refreshes = Task { @MainActor in
             for _ in 0..<96 {
