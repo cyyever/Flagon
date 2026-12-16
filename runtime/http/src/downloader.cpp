@@ -30,6 +30,7 @@ namespace {
 constexpr int32_t kDefaultWorkers = 4;
 constexpr int64_t kDefaultChunkBytes = 1024 * 1024;          // 1 MiB
 constexpr int64_t kRangeThresholdBytes = 2 * 1024 * 1024;    // 2 MiB
+constexpr int64_t kNoCacheThresholdBytes = 8 * 1024 * 1024;  // 8 MiB (avoid page-cache pollution)
 constexpr int32_t kDefaultMaxRetries = 8;
 constexpr int32_t kDefaultConnectTimeoutSec = 20;
 constexpr int32_t kDefaultLowSpeedLimitBps = 8192;           // 8 KiB/s
@@ -162,6 +163,33 @@ bool write_all_pwrite(int fd, std::span<const uint8_t> data, off_t offset) {
         written += static_cast<size_t>(n);
     }
     return true;
+}
+
+// Hint macOS APFS/kernel I/O policy for bulk download files:
+// 1. Preallocate contiguous (or fallback non-contiguous) extents to avoid fragmentation under parallel pwrite.
+// 2. Disable page-cache pollution (F_NOCACHE) and speculative read-ahead (F_RDAHEAD) for large payloads.
+void optimize_download_fd(int fd, int64_t total_bytes, bool preallocate) {
+#ifdef __APPLE__
+    if (preallocate && total_bytes > 0) {
+        fstore_t store{};
+        store.fst_flags = F_ALLOCATECONTIG | F_ALLOCATEALL;
+        store.fst_posmode = F_PEOFPOSMODE;
+        store.fst_offset = 0;
+        store.fst_length = static_cast<off_t>(total_bytes);
+        if (fcntl(fd, F_PREALLOCATE, &store) == -1) {
+            store.fst_flags = F_ALLOCATEALL;
+            (void)fcntl(fd, F_PREALLOCATE, &store);
+        }
+    }
+    if (total_bytes >= kNoCacheThresholdBytes) {
+        (void)fcntl(fd, F_NOCACHE, 1);
+    }
+    (void)fcntl(fd, F_RDAHEAD, 0);
+#else
+    (void)fd;
+    (void)total_bytes;
+    (void)preallocate;
+#endif
 }
 
 void configure_common_curl(CURL *h, const ResolvedOptions &opt, bool fresh_connect) {
@@ -301,7 +329,7 @@ bool load_resume_bitmap(
         return false;
     }
 
-    FdGuard fd(open(resume_path.c_str(), O_RDONLY));
+    FdGuard fd(open(resume_path.c_str(), O_RDONLY | O_CLOEXEC));
     if (!fd) return false;
     std::string content;
     char buf[4096];
@@ -374,7 +402,7 @@ void save_resume_bitmap(
     const std::vector<uint8_t> &completed
 ) {
     const std::string tmp_path = resume_path + ".tmp";
-    FdGuard fd(open(tmp_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644));
+    FdGuard fd(open(tmp_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644));
     if (!fd) return;
 
     std::string bits(completed.size(), '0');
@@ -468,17 +496,18 @@ FlagonHttpResult download_ranged(
     const bool resumed = opt.resume &&
                          load_resume_bitmap(part_path, resume_path, probe, chunk_bytes, chunk_count, completed);
 
-    const int open_flags = resumed ? O_RDWR : (O_CREAT | O_RDWR | O_TRUNC);
+    const int open_flags = (resumed ? O_RDWR : (O_CREAT | O_RDWR | O_TRUNC)) | O_CLOEXEC;
     FdGuard fd(open(part_path.c_str(), open_flags, 0644));
     if (!fd) {
         set_error(result, FLAGON_HTTP_ERR_IO, 0, std::string("open .part failed: ") + std::strerror(errno));
         return result;
     }
+    optimize_download_fd(fd.get(), probe.total_bytes, !resumed);
     if (!resumed) {
-        std::remove(resume_path.c_str());
+        unlink(resume_path.c_str());
         if (ftruncate(fd.get(), static_cast<off_t>(probe.total_bytes)) != 0) {
             set_error(result, FLAGON_HTTP_ERR_IO, 0, std::string("ftruncate failed: ") + std::strerror(errno));
-            std::remove(part_path.c_str());
+            unlink(part_path.c_str());
             return result;
         }
     }
@@ -768,11 +797,12 @@ FlagonHttpResult download_single(
             return result;
         }
 
-        FdGuard fd(open(part_path.c_str(), O_CREAT | O_RDWR | O_TRUNC, 0644));
+        FdGuard fd(open(part_path.c_str(), O_CREAT | O_RDWR | O_TRUNC | O_CLOEXEC, 0644));
         if (!fd) {
             set_error(result, FLAGON_HTTP_ERR_IO, 0, std::string("open .part failed: ") + std::strerror(errno));
             return result;
         }
+        optimize_download_fd(fd.get(), known_total, known_total > 0);
 
         SingleStreamContext sctx{
             .fd = fd.get(),
@@ -803,6 +833,7 @@ FlagonHttpResult download_single(
                 if (opt.on_progress) {
                     opt.on_progress(sctx.written, sctx.written, opt.user_data);
                 }
+                fd.reset();
                 if (std::rename(part_path.c_str(), dest.c_str()) != 0) {
                     set_error(result, FLAGON_HTTP_ERR_IO, 0,
                               std::string("rename failed: ") + std::strerror(errno));
