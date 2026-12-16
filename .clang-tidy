@@ -13,5 +13,8 @@ Checks: >
   -bugprone-reserved-identifier,
   -bugprone-signed-bitwise
 WarningsAsErrors: ''
+CheckOptions:
+  bugprone-exception-escape.IgnoreBadAlloc: true
+  bugprone-misplaced-widening-cast.IgnoreConstexprOverflowProven: true
 HeaderFilterRegex: '(/runtime/|/vendor/(mullion|dxvk|mesa)/(src|libs|include)/|/vendor/proton-wine/(dlls|server|include)/)'
 FormatStyle: none
