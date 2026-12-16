@@ -64,14 +64,16 @@ void test_audio_fifo() {
     CHECK(!fifo.reserve_tail(0) && fifo.commit_tail(0), "empty reservation failed");
     auto *tail = fifo.reserve_tail(6);
     CHECK(tail && fifo.empty(), "reserved data became visible before commit");
-    std::memcpy(tail, "abcdef", 6);
+    constexpr uint8_t kFirst[] = {'a', 'b', 'c', 'd', 'e', 'f'};
+    std::memcpy(tail, kFirst, sizeof(kFirst));
     CHECK(!fifo.commit_tail(7) && fifo.empty(), "commit exceeded reservation");
     CHECK(fifo.commit_tail(6) && fifo.size() == 6, "initial commit failed");
     uint8_t out[32]{};
     CHECK(fifo.consume(out, 4) == 4 && !std::memcmp(out, "abcd", 4), "partial consume failed");
     tail = fifo.reserve_tail(5); // compaction while two committed bytes remain
     CHECK(tail && fifo.size() == 2, "compaction changed queued size");
-    std::memcpy(tail, "ghijk", 5);
+    constexpr uint8_t kSecond[] = {'g', 'h', 'i', 'j', 'k'};
+    std::memcpy(tail, kSecond, sizeof(kSecond));
     CHECK(fifo.commit_tail(5) && fifo.size() == 7, "commit after compaction failed");
     CHECK(!fifo.reserve_tail(SIZE_MAX) && fifo.size() == 7, "overflow corrupted queued size");
     CHECK(!fifo.commit_tail(1), "failed reserve left a writable reservation");

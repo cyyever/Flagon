@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <span>
 
 #ifdef X87JIT_NTDLL_STATIC
 extern "C" {
@@ -109,17 +110,17 @@ struct TargetSlot {
   return x;
 }
 
-[[nodiscard]] bool has_x87_prefix_bytes(const uint8_t *p, size_t n) noexcept {
-  const size_t limit = n < 256 ? n : 256;
+[[nodiscard]] bool has_x87_prefix_bytes(std::span<const uint8_t> bytes) noexcept {
+  const size_t limit = std::min<size_t>(bytes.size(), 256);
   for (size_t i = 0; i < limit; ++i) {
-    const uint8_t b = p[i];
+    const uint8_t b = bytes[i];
     if (b == 0xd8 || b == 0xd9 || b == 0xdc || b == 0xdd || b == 0xde)
       return true;
   }
   return false;
 }
 
-[[nodiscard]] bool looks_like_fn_entry(const uint8_t *sec, size_t off,
+[[nodiscard]] bool looks_like_fn_entry(std::span<const uint8_t> sec, size_t off,
                                        uint32_t va) noexcept {
   if ((va & 0xfu) == 0 || off == 0)
     return true;
@@ -244,7 +245,7 @@ extern "C" size_t x87jit_scan_pe(x87jit_read_fn reader, void *ctx,
       if (tgt_off < 0 || static_cast<uint64_t>(tgt_off) + 8 > read_ok)
         continue;
       const uint32_t tgt_va = sec_va + static_cast<uint32_t>(tgt_off);
-      if (!looks_like_fn_entry(sec_buf, static_cast<size_t>(tgt_off), tgt_va))
+      if (!looks_like_fn_entry(std::span(sec_buf, read_ok), static_cast<size_t>(tgt_off), tgt_va))
         continue;
 
       size_t slot = hash32(tgt_va) & kHashMask;
@@ -268,7 +269,7 @@ extern "C" size_t x87jit_scan_pe(x87jit_read_fn reader, void *ctx,
         continue;
       const uint32_t va = table[i].addr;
       const size_t off = va - sec_va;
-      if (!has_x87_prefix_bytes(sec_buf + off, read_ok - off))
+      if (!has_x87_prefix_bytes(std::span(sec_buf + off, read_ok - off)))
         continue;
 
       x87jit_block_info info{};

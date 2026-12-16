@@ -13,8 +13,10 @@
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
+#include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <sys/stat.h>
@@ -144,10 +146,10 @@ bool iequals(std::string_view a, std::string_view b) {
     return true;
 }
 
-bool write_all_pwrite(int fd, const uint8_t *data, size_t len, off_t offset) {
+bool write_all_pwrite(int fd, std::span<const uint8_t> data, off_t offset) {
     size_t written = 0;
-    while (written < len) {
-        const ssize_t n = pwrite(fd, data + written, len - written, offset + static_cast<off_t>(written));
+    while (written < data.size()) {
+        const ssize_t n = pwrite(fd, data.data() + written, data.size() - written, offset + static_cast<off_t>(written));
         if (n < 0) {
             if (errno == EINTR) continue;
             return false;
@@ -294,17 +296,18 @@ bool load_resume_bitmap(
         return false;
     }
 
-    FILE *fp = std::fopen(resume_path.c_str(), "rb");
+    using FileGuard = std::unique_ptr<FILE, decltype(&std::fclose)>;
+    FileGuard fp(std::fopen(resume_path.c_str(), "rb"), &std::fclose);
     if (!fp) return false;
     std::string content;
     char buf[4096];
     size_t n = 0;
     do {
-        n = std::fread(buf, 1, sizeof(buf), fp);
+        n = std::fread(buf, 1, sizeof(buf), fp.get());
         content.append(buf, n);
     } while (n == sizeof(buf));
-    const bool read_failed = std::ferror(fp) != 0;
-    std::fclose(fp);
+    const bool read_failed = std::ferror(fp.get()) != 0;
+    fp.reset();
     if (read_failed) return false;
 
     int64_t saved_total = -1;
@@ -365,7 +368,8 @@ void save_resume_bitmap(
     const std::vector<uint8_t> &completed
 ) {
     const std::string tmp_path = resume_path + ".tmp";
-    FILE *fp = std::fopen(tmp_path.c_str(), "wb");
+    using FileGuard = std::unique_ptr<FILE, decltype(&std::fclose)>;
+    FileGuard fp(std::fopen(tmp_path.c_str(), "wb"), &std::fclose);
     if (!fp) return;
 
     std::string bits;
@@ -374,7 +378,7 @@ void save_resume_bitmap(
         if (completed[i]) bits[i] = '1';
     }
     std::fprintf(
-        fp,
+        fp.get(),
         "v1\ntotal=%lld\nchunk=%lld\netag=%s\nlm=%s\nbits=%s\n",
         static_cast<long long>(probe.total_bytes),
         static_cast<long long>(chunk_bytes),
@@ -382,49 +386,49 @@ void save_resume_bitmap(
         probe.last_modified.c_str(),
         bits.c_str()
     );
-    std::fclose(fp);
+    fp.reset();
     std::rename(tmp_path.c_str(), resume_path.c_str());
 }
 
 struct ChunkWriteContext {
-    std::vector<uint8_t> *buf = nullptr;
+    std::vector<uint8_t> &buf;
     size_t max_bytes = 0;
-    std::atomic<int64_t> *inflight_bytes = nullptr;
+    std::atomic<int64_t> &inflight_bytes;
     int64_t prev_reported = 0;
-    const ResolvedOptions *opt = nullptr;
-    const std::atomic<bool> *abort_flag = nullptr;
+    const ResolvedOptions &opt;
+    const std::atomic<bool> &abort_flag;
     int64_t total_bytes = 0;
-    std::mutex *progress_mu = nullptr;
-    std::chrono::steady_clock::time_point *last_report = nullptr;
+    std::mutex &progress_mu;
+    std::chrono::steady_clock::time_point &last_report;
 };
 
 size_t chunk_write_cb(char *ptr, size_t size, size_t nmemb, void *userdata) {
     const size_t bytes = size * nmemb;
-    auto *ctx = static_cast<ChunkWriteContext *>(userdata);
-    if (check_cancelled(*ctx->opt, *ctx->abort_flag)) return 0;
-    if (ctx->buf->size() + bytes > ctx->max_bytes) return 0;
+    auto &ctx = *static_cast<ChunkWriteContext *>(userdata);
+    if (check_cancelled(ctx.opt, ctx.abort_flag)) return 0;
+    if (ctx.buf.size() + bytes > ctx.max_bytes) return 0;
 
     const auto *p = reinterpret_cast<const uint8_t *>(ptr);
-    ctx->buf->insert(ctx->buf->end(), p, p + bytes);
+    ctx.buf.insert(ctx.buf.end(), p, p + bytes);
 
-    const int64_t now_total = ctx->inflight_bytes->fetch_add(static_cast<int64_t>(bytes), std::memory_order_relaxed)
+    const int64_t now_total = ctx.inflight_bytes.fetch_add(static_cast<int64_t>(bytes), std::memory_order_relaxed)
                               + static_cast<int64_t>(bytes);
-    ctx->prev_reported += static_cast<int64_t>(bytes);
+    ctx.prev_reported += static_cast<int64_t>(bytes);
 
-    if (ctx->opt->on_progress) {
+    if (ctx.opt.on_progress) {
         const auto now = std::chrono::steady_clock::now();
-        std::unique_lock lk(*ctx->progress_mu, std::try_to_lock);
-        if (lk.owns_lock() && (now - *ctx->last_report >= std::chrono::milliseconds(200) || now_total >= ctx->total_bytes)) {
-            *ctx->last_report = now;
-            ctx->opt->on_progress(std::min(now_total, ctx->total_bytes), ctx->total_bytes, ctx->opt->user_data);
+        std::unique_lock lk(ctx.progress_mu, std::try_to_lock);
+        if (lk.owns_lock() && (now - ctx.last_report >= std::chrono::milliseconds(200) || now_total >= ctx.total_bytes)) {
+            ctx.last_report = now;
+            ctx.opt.on_progress(std::min(now_total, ctx.total_bytes), ctx.total_bytes, ctx.opt.user_data);
         }
     }
     return bytes;
 }
 
 int xfer_cancel_cb(void *clientp, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
-    auto *ctx = static_cast<ChunkWriteContext *>(clientp);
-    return check_cancelled(*ctx->opt, *ctx->abort_flag) ? 1 : 0;
+    auto &ctx = *static_cast<ChunkWriteContext *>(clientp);
+    return check_cancelled(ctx.opt, ctx.abort_flag) ? 1 : 0;
 }
 
 FlagonHttpResult download_ranged(
@@ -536,16 +540,17 @@ FlagonHttpResult download_ranged(
                 }
 
                 chunk_buf.clear();
-                ChunkWriteContext wctx{};
-                wctx.buf = &chunk_buf;
-                wctx.max_bytes = expected_len;
-                wctx.inflight_bytes = &total_downloaded;
-                wctx.prev_reported = 0;
-                wctx.opt = &opt;
-                wctx.abort_flag = &abort_flag;
-                wctx.total_bytes = probe.total_bytes;
-                wctx.progress_mu = &progress_mu;
-                wctx.last_report = &last_report;
+                ChunkWriteContext wctx{
+                    .buf = chunk_buf,
+                    .max_bytes = expected_len,
+                    .inflight_bytes = total_downloaded,
+                    .prev_reported = 0,
+                    .opt = opt,
+                    .abort_flag = abort_flag,
+                    .total_bytes = probe.total_bytes,
+                    .progress_mu = progress_mu,
+                    .last_report = last_report,
+                };
 
                 curl_easy_reset(curl.get());
                 configure_common_curl(curl.get(), opt, force_fresh || attempt > 0);
@@ -614,7 +619,7 @@ FlagonHttpResult download_ranged(
                 return;
             }
 
-            if (!write_all_pwrite(fd.get(), chunk_buf.data(), chunk_buf.size(), static_cast<off_t>(start))) {
+            if (!write_all_pwrite(fd.get(), chunk_buf, static_cast<off_t>(start))) {
                 std::lock_guard lk(state_mu);
                 if (!has_error) {
                     has_error = true;
@@ -691,35 +696,35 @@ struct SingleStreamContext {
     int fd = -1;
     int64_t written = 0;
     int64_t expected_total = -1;
-    const ResolvedOptions *opt = nullptr;
-    const std::atomic<bool> *abort_flag = nullptr;
+    const ResolvedOptions &opt;
+    const std::atomic<bool> &abort_flag;
     std::chrono::steady_clock::time_point last_report{};
 };
 
 size_t single_write_cb(char *ptr, size_t size, size_t nmemb, void *userdata) {
     const size_t bytes = size * nmemb;
-    auto *ctx = static_cast<SingleStreamContext *>(userdata);
-    if (check_cancelled(*ctx->opt, *ctx->abort_flag)) return 0;
-    if (!write_all_pwrite(ctx->fd, reinterpret_cast<const uint8_t *>(ptr), bytes, static_cast<off_t>(ctx->written))) {
+    auto &ctx = *static_cast<SingleStreamContext *>(userdata);
+    if (check_cancelled(ctx.opt, ctx.abort_flag)) return 0;
+    if (!write_all_pwrite(ctx.fd, std::span(reinterpret_cast<const uint8_t *>(ptr), bytes), static_cast<off_t>(ctx.written))) {
         return 0;
     }
-    ctx->written += static_cast<int64_t>(bytes);
-    if (ctx->opt->on_progress) {
+    ctx.written += static_cast<int64_t>(bytes);
+    if (ctx.opt.on_progress) {
         const auto now = std::chrono::steady_clock::now();
-        if (now - ctx->last_report >= std::chrono::milliseconds(200)) {
-            ctx->last_report = now;
-            ctx->opt->on_progress(ctx->written, ctx->expected_total, ctx->opt->user_data);
+        if (now - ctx.last_report >= std::chrono::milliseconds(200)) {
+            ctx.last_report = now;
+            ctx.opt.on_progress(ctx.written, ctx.expected_total, ctx.opt.user_data);
         }
     }
     return bytes;
 }
 
 int single_xfer_cb(void *clientp, curl_off_t dltotal, curl_off_t, curl_off_t, curl_off_t) {
-    auto *ctx = static_cast<SingleStreamContext *>(clientp);
-    if (dltotal > 0 && ctx->expected_total < 0) {
-        ctx->expected_total = static_cast<int64_t>(dltotal);
+    auto &ctx = *static_cast<SingleStreamContext *>(clientp);
+    if (dltotal > 0 && ctx.expected_total < 0) {
+        ctx.expected_total = static_cast<int64_t>(dltotal);
     }
-    return check_cancelled(*ctx->opt, *ctx->abort_flag) ? 1 : 0;
+    return check_cancelled(ctx.opt, ctx.abort_flag) ? 1 : 0;
 }
 
 FlagonHttpResult download_single(
@@ -751,13 +756,14 @@ FlagonHttpResult download_single(
             return result;
         }
 
-        SingleStreamContext sctx{};
-        sctx.fd = fd.get();
-        sctx.written = 0;
-        sctx.expected_total = known_total;
-        sctx.opt = &opt;
-        sctx.abort_flag = &abort_flag;
-        sctx.last_report = std::chrono::steady_clock::now();
+        SingleStreamContext sctx{
+            .fd = fd.get(),
+            .written = 0,
+            .expected_total = known_total,
+            .opt = opt,
+            .abort_flag = abort_flag,
+            .last_report = std::chrono::steady_clock::now(),
+        };
 
         configure_common_curl(curl.get(), opt, attempt > 0);
         curl_easy_setopt(curl.get(), CURLOPT_URL, url);
