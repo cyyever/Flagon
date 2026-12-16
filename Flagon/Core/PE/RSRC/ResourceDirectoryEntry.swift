@@ -35,6 +35,12 @@ public enum ResourceDirectoryEntry {
             offset += 4
         }
 
+        init(bytes: [UInt8], offset: Int) {
+            let rawType = bytes.extract(UInt32.self, offset: offset) ?? 0
+            self.type = ResourceType(rawValue: rawType) ?? .unknown
+            self.rawOffset = bytes.extract(UInt32.self, offset: offset + 4) ?? 0
+        }
+
         /// Check if the entry is a directory entry
         var isDirectory: Bool {
             (rawOffset & 0x8000_0000) != 0

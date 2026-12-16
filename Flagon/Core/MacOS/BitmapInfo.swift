@@ -29,22 +29,63 @@ public struct BitmapInfoHeader: Hashable {
     public let originDirection: BitmapOriginDirection
     public let colorFormat: ColorFormat
 
-    init(handle: FileHandle, offset: UInt64) {
-        self.size = handle.extract(UInt32.self, offset: offset) ?? 0
-        self.width = handle.extract(Int32.self, offset: offset + 4) ?? 0
-        self.height = handle.extract(Int32.self, offset: offset + 8) ?? 0
-        self.bitCount = handle.extract(UInt16.self, offset: offset + 14) ?? 0
-        self.clrUsed = handle.extract(UInt32.self, offset: offset + 32) ?? 0
-
-        self.originDirection = self.height < 0 ? .upperLeft : .bottomLeft
+    private init(size: UInt32, width: Int32, height: Int32, bitCount: UInt16, clrUsed: UInt32) {
+        self.size = size
+        self.width = width
+        self.height = height
+        self.bitCount = bitCount
+        self.clrUsed = clrUsed
+        self.originDirection = height < 0 ? .upperLeft : .bottomLeft
         self.colorFormat = ColorFormat(rawValue: bitCount) ?? .unknown
     }
 
-    // swiftlint:disable:next cyclomatic_complexity function_body_length
-    func renderBitmap(handle: FileHandle, offset: UInt64) -> NSImage? {
-        var offset = offset
-        let colorTable = buildColorTable(offset: &offset, handle: handle)
+    init(bytes: [UInt8], offset: Int) {
+        self.init(
+            size: bytes.extract(UInt32.self, offset: offset) ?? 0,
+            width: bytes.extract(Int32.self, offset: offset + 4) ?? 0,
+            height: bytes.extract(Int32.self, offset: offset + 8) ?? 0,
+            bitCount: bytes.extract(UInt16.self, offset: offset + 14) ?? 0,
+            clrUsed: bytes.extract(UInt32.self, offset: offset + 32) ?? 0
+        )
+    }
 
+    init(handle: FileHandle, offset: UInt64) {
+        if let raw = handle.preadBytes(count: 40, offset: offset) {
+            self.init(bytes: raw, offset: 0)
+        } else {
+            self.init(
+                size: handle.extract(UInt32.self, offset: offset) ?? 0,
+                width: handle.extract(Int32.self, offset: offset + 4) ?? 0,
+                height: handle.extract(Int32.self, offset: offset + 8) ?? 0,
+                bitCount: handle.extract(UInt16.self, offset: offset + 14) ?? 0,
+                clrUsed: handle.extract(UInt32.self, offset: offset + 32) ?? 0
+            )
+        }
+    }
+
+    func renderBitmap(bytes: [UInt8], offset: Int) -> NSImage? {
+        var cursorOffset = offset
+        let colorTable = buildColorTable(bytes: bytes, offset: &cursorOffset)
+        return renderBitmapPixels(colorTable: colorTable) { byteCount in
+            guard cursorOffset >= 0, cursorOffset <= bytes.count - byteCount else { return nil }
+            return ArraySlice(bytes[cursorOffset..<(cursorOffset + byteCount)])
+        }
+    }
+
+    func renderBitmap(handle: FileHandle, offset: UInt64) -> NSImage? {
+        var cursorOffset = offset
+        let colorTable = buildColorTable(offset: &cursorOffset, handle: handle)
+        return renderBitmapPixels(colorTable: colorTable) { byteCount in
+            guard let raw = handle.preadBytes(count: byteCount, offset: cursorOffset) else { return nil }
+            return ArraySlice(raw)
+        }
+    }
+
+    // swiftlint:disable:next cyclomatic_complexity function_body_length
+    private func renderBitmapPixels(
+        colorTable: [ColorQuad],
+        loadPixels: (Int) -> ArraySlice<UInt8>?
+    ) -> NSImage? {
         let rowCount = Int(height / 2)
         let colCount = Int(width)
         guard rowCount > 0, colCount > 0 else { return nil }
@@ -61,12 +102,12 @@ public struct BitmapInfoHeader: Hashable {
 
         let (pixelCount, ov1) = rowCount.multipliedReportingOverflow(by: colCount)
         let (byteCount, ov2) = pixelCount.multipliedReportingOverflow(by: bytesPerPixel)
-        guard !ov1, !ov2, let raw = handle.preadBytes(count: byteCount, offset: offset) else {
+        guard !ov1, !ov2, let raw = loadPixels(byteCount) else {
             return nil
         }
 
         var pixels = [ColorQuad](repeating: ColorQuad(red: 0, green: 0, blue: 0, alpha: 0), count: pixelCount)
-        var cursor = 0
+        var cursor = raw.startIndex
 
         for row in 0..<rowCount {
             let dstRow = originDirection == .upperLeft ? row : (rowCount - 1 - row)
@@ -102,17 +143,12 @@ public struct BitmapInfoHeader: Hashable {
         return constructImage(pixels: pixels)
     }
 
-    func buildColorTable(offset: inout UInt64, handle: FileHandle) -> [ColorQuad] {
-        let count = Int(clrUsed)
-        guard count > 0, let raw = handle.preadBytes(count: count * 4, offset: offset) else {
-            return []
-        }
-        offset += UInt64(count * 4)
-
+    private func decodeColorTable(raw: ArraySlice<UInt8>, count: Int) -> [ColorQuad] {
         var colorTable: [ColorQuad] = []
         colorTable.reserveCapacity(count)
+        let baseStart = raw.startIndex
         for idx in 0..<count {
-            let base = idx * 4
+            let base = baseStart + idx * 4
             let blue = raw[base]
             let green = raw[base + 1]
             let red = raw[base + 2]
@@ -123,8 +159,27 @@ public struct BitmapInfoHeader: Hashable {
                     blue: blue,
                     alpha: Int(red) + Int(green) + Int(blue) == 0 ? 0 : 255))
         }
-
         return colorTable
+    }
+
+    func buildColorTable(bytes: [UInt8], offset: inout Int) -> [ColorQuad] {
+        let count = Int(clrUsed)
+        let byteCount = count * 4
+        guard count > 0, offset >= 0, offset <= bytes.count - byteCount else {
+            return []
+        }
+        let slice = ArraySlice(bytes[offset..<(offset + byteCount)])
+        offset += byteCount
+        return decodeColorTable(raw: slice, count: count)
+    }
+
+    func buildColorTable(offset: inout UInt64, handle: FileHandle) -> [ColorQuad] {
+        let count = Int(clrUsed)
+        guard count > 0, let raw = handle.preadBytes(count: count * 4, offset: offset) else {
+            return []
+        }
+        offset += UInt64(count * 4)
+        return decodeColorTable(raw: ArraySlice(raw), count: count)
     }
 
     func constructImage(pixels: [ColorQuad]) -> NSImage? {

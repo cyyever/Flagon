@@ -48,25 +48,34 @@ public struct PEFile: Hashable, Equatable, Sendable {
             throw PEError.invalidPEFile
         }
         var offset = UInt64(peOffset)
-        guard let peHeader = fileHandle.extract(UInt32.self, offset: offset) else {
-            throw PEError.invalidPEFile
-        }
-        // Check signature ("PE\0\0")
-        guard peHeader.bigEndian == 0x5045_0000 else {
+        guard let coffBytes = fileHandle.preadBytes(count: 24, offset: offset),
+              let peHeader = coffBytes.extract(UInt32.self, offset: 0),
+              peHeader.bigEndian == 0x5045_0000
+        else {
             throw PEError.invalidPEFile
         }
 
-        let coffFileHeader = COFFFileHeader(handle: fileHandle, offset: offset)
+        let coffFileHeader = COFFFileHeader(bytes: coffBytes, offset: 0)
         offset += 24  // Size of COFFHeader
         self.coffFileHeader = coffFileHeader
         offset += UInt64(coffFileHeader.sizeOfOptionalHeader)
 
+        let sectionCount = Int(coffFileHeader.numberOfSections)
         var sections: [Section] = []
-        for _ in 0..<coffFileHeader.numberOfSections {
-            if let section = Section(handle: fileHandle, offset: offset) {
-                sections.append(section)
+        sections.reserveCapacity(sectionCount)
+        if sectionCount > 0, let sectionBytes = fileHandle.preadBytes(count: sectionCount * 40, offset: offset) {
+            for idx in 0..<sectionCount {
+                if let section = Section(bytes: sectionBytes, offset: idx * 40) {
+                    sections.append(section)
+                }
             }
-            offset += 40  // Size of Section
+        } else {
+            for _ in 0..<sectionCount {
+                if let section = Section(handle: fileHandle, offset: offset) {
+                    sections.append(section)
+                }
+                offset += 40  // Size of Section
+            }
         }
         self.sections = sections
     }
@@ -92,6 +101,9 @@ public struct PEFile: Hashable, Equatable, Sendable {
     /// The best icon for this executable
     /// - Returns: An `NSImage` if there is a renderable icon in the resource directory table
     public func bestIcon() -> NSImage? {
+        guard let resourceSection = sections.first(where: { $0.name == ".rsrc" }) else {
+            return nil
+        }
         guard let handle = try? FileHandle(forReadingFrom: url) else {
             return nil
         }
@@ -99,26 +111,60 @@ public struct PEFile: Hashable, Equatable, Sendable {
             try? handle.close()
         }
 
-        guard let rsrc = rsrc(handle: handle, types: [.icon]) else { return nil }
-        let icons = rsrc.allEntries
+        // Batch-read the `.rsrc` section in a single pread when it is reasonably sized (<= 16 MiB)
+        // so resource tree traversal and icon decoding avoid dozens of small pread syscalls.
+        let rsrcBytes: [UInt8]? =
+            if resourceSection.sizeOfRawData > 0, resourceSection.sizeOfRawData <= 16 * 1024 * 1024 {
+                handle.preadBytes(
+                    count: Int(resourceSection.sizeOfRawData),
+                    offset: UInt64(resourceSection.pointerToRawData)
+                )
+            } else {
+                nil
+            }
+
+        let rsrcTable: ResourceDirectoryTable? =
+            if let rsrcBytes {
+                ResourceDirectoryTable(bytes: rsrcBytes, offset: 0, types: [.icon])
+            } else {
+                rsrc(handle: handle, types: [.icon])
+            }
+        guard let rsrcTable else { return nil }
+
+        let icons = rsrcTable.allEntries
             .compactMap { entry -> NSImage? in
-                guard let offset = entry.resolveRVA(sections: sections) else { return nil }
-                let bitmapInfo = BitmapInfoHeader(handle: handle, offset: UInt64(offset))
-                if bitmapInfo.size != 40 {
-                    do {
-                        try handle.seek(toOffset: UInt64(offset))
-                        if let iconData = try handle.read(upToCount: Int(entry.size)) {
+                guard let fileOffset = entry.resolveRVA(sections: sections) else { return nil }
+                if let rsrcBytes, fileOffset >= resourceSection.pointerToRawData {
+                    let relOffset = Int(fileOffset - resourceSection.pointerToRawData)
+                    let entrySize = Int(entry.size)
+                    if relOffset >= 0, entrySize >= 0, relOffset <= rsrcBytes.count - entrySize {
+                        let bitmapInfo = BitmapInfoHeader(bytes: rsrcBytes, offset: relOffset)
+                        if bitmapInfo.size != 40 {
+                            let iconData = Data(rsrcBytes[relOffset..<(relOffset + entrySize)])
                             if let rep = NSBitmapImageRep(data: iconData) {
                                 let image = NSImage(size: rep.size)
                                 image.addRepresentation(rep)
                                 return image
                             }
+                        } else if bitmapInfo.colorFormat != .unknown {
+                            return bitmapInfo.renderBitmap(
+                                bytes: rsrcBytes, offset: relOffset + Int(bitmapInfo.size)
+                            )
                         }
-                    } catch {
-                        print("Failed to get icon")
+                        return nil
+                    }
+                }
+
+                let bitmapInfo = BitmapInfoHeader(handle: handle, offset: UInt64(fileOffset))
+                if bitmapInfo.size != 40 {
+                    if let iconBytes = handle.preadBytes(count: Int(entry.size), offset: UInt64(fileOffset)),
+                       let rep = NSBitmapImageRep(data: Data(iconBytes)) {
+                        let image = NSImage(size: rep.size)
+                        image.addRepresentation(rep)
+                        return image
                     }
                 } else if bitmapInfo.colorFormat != .unknown {
-                    return bitmapInfo.renderBitmap(handle: handle, offset: UInt64(offset + bitmapInfo.size))
+                    return bitmapInfo.renderBitmap(handle: handle, offset: UInt64(fileOffset + bitmapInfo.size))
                 }
 
                 return nil

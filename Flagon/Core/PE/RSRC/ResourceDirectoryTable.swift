@@ -26,6 +26,55 @@ public struct ResourceDirectoryTable: Hashable, Equatable {
     public let subtables: [Self]
     public let entries: [ResourceDataEntry]
 
+    /// Read the Resource Directory Table from an in-memory `.rsrc` buffer.
+    init(bytes: [UInt8], offset initialOffset: Int = 0, types: [ResourceType]? = nil, depth: Int = 0) {
+        guard depth < 16, initialOffset >= 0, initialOffset + 16 <= bytes.count else {
+            self.subtables = []
+            self.entries = []
+            return
+        }
+
+        var offset = initialOffset + 12  // Skip characteristics, timestamp, version
+        let numberOfNameEntries = Int(bytes.extract(UInt16.self, offset: offset) ?? 0)
+        offset += 2
+        let numberOfIdEntries = Int(bytes.extract(UInt16.self, offset: offset) ?? 0)
+        offset += 2
+
+        offset += numberOfNameEntries * 8
+
+        var subtables: [Self] = []
+        var entries: [ResourceDataEntry] = []
+
+        for _ in 0..<numberOfIdEntries {
+            guard offset + 8 <= bytes.count else { break }
+            let directoryEntry = ResourceDirectoryEntry.ID(bytes: bytes, offset: offset)
+            offset += 8
+
+            if let types {
+                guard types.contains(directoryEntry.type) else {
+                    continue
+                }
+            }
+
+            if directoryEntry.isDirectory {
+                let subtable = Self(
+                    bytes: bytes,
+                    offset: Int(directoryEntry.offset),
+                    depth: depth + 1
+                )
+                subtables.append(subtable)
+            } else if let entry = ResourceDataEntry(
+                bytes: bytes,
+                offset: Int(directoryEntry.offset)
+            ) {
+                entries.append(entry)
+            }
+        }
+
+        self.subtables = subtables
+        self.entries = entries
+    }
+
     /// Read the Resource Directory Table
     ///
     /// - Parameters:

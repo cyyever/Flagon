@@ -32,6 +32,14 @@ public struct ResourceDataEntry: Hashable, Equatable {
         guard reserved == 0 else { return nil }
     }
 
+    init?(bytes: [UInt8], offset: Int) {
+        guard offset >= 0, offset + 16 <= bytes.count else { return nil }
+        self.dataRVA = bytes.extract(UInt32.self, offset: offset) ?? 0
+        self.size = bytes.extract(UInt32.self, offset: offset + 4) ?? 0
+        let reserved = bytes.extract(UInt32.self, offset: offset + 12) ?? 0
+        guard reserved == 0 else { return nil }
+    }
+
     public func resolveRVA(sections: [PEFile.Section]) -> UInt32? {
         sections
             .first { section in

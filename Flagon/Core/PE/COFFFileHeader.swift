@@ -30,5 +30,10 @@ extension PEFile {
             self.numberOfSections = handle.extract(UInt16.self, offset: offset + 6) ?? 0
             self.sizeOfOptionalHeader = handle.extract(UInt16.self, offset: offset + 20) ?? 0
         }
+
+        init(bytes: [UInt8], offset: Int = 0) {
+            self.numberOfSections = bytes.extract(UInt16.self, offset: offset + 6) ?? 0
+            self.sizeOfOptionalHeader = bytes.extract(UInt16.self, offset: offset + 20) ?? 0
+        }
     }
 }

@@ -20,6 +20,16 @@ import Darwin
 import Foundation
 import os.log
 
+extension [UInt8] {
+    func extract<T>(_: T.Type, offset: Int) -> T? {
+        let size = MemoryLayout<T>.size
+        guard size > 0, offset >= 0, offset <= count - size else { return nil }
+        return withUnsafeBytes { raw in
+            raw.loadUnaligned(fromByteOffset: offset, as: T.self)
+        }
+    }
+}
+
 extension FileHandle {
     func preadBytes(count: Int, offset: UInt64) -> [UInt8]? {
         guard count >= 0, offset <= UInt64(off_t.max) else { return nil }
