@@ -45,84 +45,57 @@ public struct BitmapInfoHeader: Hashable {
         var offset = offset
         let colorTable = buildColorTable(offset: &offset, handle: handle)
 
-        var pixels: [ColorQuad] = []
+        let rowCount = Int(height / 2)
+        let colCount = Int(width)
+        guard rowCount > 0, colCount > 0 else { return nil }
 
-        // Handle bitfields later if necessary
+        let bytesPerPixel: Int
+        switch colorFormat {
+        case .indexed8: bytesPerPixel = 1
+        case .sampled16: bytesPerPixel = 2
+        case .sampled24: bytesPerPixel = 3
+        case .sampled32: bytesPerPixel = 4
+        case .indexed1, .indexed2, .indexed4, .unknown:
+            return nil
+        }
 
-        for _ in 0..<Int(height / 2) {
-            var pixelRow: [ColorQuad] = []
+        let (pixelCount, ov1) = rowCount.multipliedReportingOverflow(by: colCount)
+        let (byteCount, ov2) = pixelCount.multipliedReportingOverflow(by: bytesPerPixel)
+        guard !ov1, !ov2, let raw = handle.preadBytes(count: byteCount, offset: offset) else {
+            return nil
+        }
 
-            for _ in 0..<width {
+        var pixels = [ColorQuad](repeating: ColorQuad(red: 0, green: 0, blue: 0, alpha: 0), count: pixelCount)
+        var cursor = 0
+
+        for row in 0..<rowCount {
+            let dstRow = originDirection == .upperLeft ? row : (rowCount - 1 - row)
+            let rowBase = dstRow * colCount
+            for col in 0..<colCount {
+                let quad: ColorQuad
                 switch colorFormat {
-                case .indexed1:
-                    // Swift has no data type equivelent to a single bit
-                    // This will take some bitwise magic
-                    break
-                case .indexed2:
-                    // Swift's smallest data type is 1 byte
-                    // Ditto .indexed1
-                    break
-                case .indexed4:
-                    // Swift's smallest data type is 1 byte
-                    // Ditto .indexed1
-                    break
                 case .indexed8:
-                    let index = Int(handle.extract(UInt8.self, offset: offset) ?? 0)
-                    if index >= colorTable.count {
-                        pixelRow.append(ColorQuad(red: 0, green: 0, blue: 0, alpha: 0))
-                    } else {
-                        pixelRow.append(colorTable[Int(index)])
-                    }
-                    offset += 1
+                    let index = Int(raw[cursor])
+                    quad = index < colorTable.count
+                        ? colorTable[index]
+                        : ColorQuad(red: 0, green: 0, blue: 0, alpha: 0)
                 case .sampled16:
-                    let sample = handle.extract(UInt16.self, offset: offset) ?? 0
+                    let sample = UInt16(raw[cursor]) | (UInt16(raw[cursor + 1]) << 8)
                     let red = sample & 0x001F
                     let green = (sample & 0x03E0) >> 5
                     let blue = (sample & 0x7C00) >> 10
-                    pixels.append(
-                        ColorQuad(
-                            red: UInt8(red),
-                            green: UInt8(green),
-                            blue: UInt8(blue),
-                            alpha: 1))
-                    offset += 2
+                    quad = ColorQuad(red: UInt8(red), green: UInt8(green), blue: UInt8(blue), alpha: 1)
                 case .sampled24:
-                    let blue = handle.extract(UInt8.self, offset: offset) ?? 0
-                    offset += 1
-                    let green = handle.extract(UInt8.self, offset: offset) ?? 0
-                    offset += 1
-                    let red = handle.extract(UInt8.self, offset: offset) ?? 0
-                    offset += 1
-                    pixelRow.append(
-                        ColorQuad(
-                            red: red,
-                            green: green,
-                            blue: blue,
-                            alpha: 1))
+                    quad = ColorQuad(red: raw[cursor + 2], green: raw[cursor + 1], blue: raw[cursor], alpha: 1)
                 case .sampled32:
-                    let blue = handle.extract(UInt8.self, offset: offset) ?? 0
-                    offset += 1
-                    let green = handle.extract(UInt8.self, offset: offset) ?? 0
-                    offset += 1
-                    let red = handle.extract(UInt8.self, offset: offset) ?? 0
-                    offset += 1
-                    let alpha = handle.extract(UInt8.self, offset: offset) ?? 0
-                    offset += 1
-                    pixelRow.append(
-                        ColorQuad(
-                            red: red,
-                            green: green,
-                            blue: blue,
-                            alpha: alpha))
-                case .unknown:
-                    break
+                    quad = ColorQuad(
+                        red: raw[cursor + 2], green: raw[cursor + 1], blue: raw[cursor], alpha: raw[cursor + 3]
+                    )
+                case .indexed1, .indexed2, .indexed4, .unknown:
+                    quad = ColorQuad(red: 0, green: 0, blue: 0, alpha: 0)
                 }
-            }
-
-            if originDirection == .upperLeft {
-                pixels.append(contentsOf: pixelRow)
-            } else {
-                pixels.insert(contentsOf: pixelRow, at: 0)
+                pixels[rowBase + col] = quad
+                cursor += bytesPerPixel
             }
         }
 
@@ -130,16 +103,19 @@ public struct BitmapInfoHeader: Hashable {
     }
 
     func buildColorTable(offset: inout UInt64, handle: FileHandle) -> [ColorQuad] {
+        let count = Int(clrUsed)
+        guard count > 0, let raw = handle.preadBytes(count: count * 4, offset: offset) else {
+            return []
+        }
+        offset += UInt64(count * 4)
+
         var colorTable: [ColorQuad] = []
-
-        for _ in 0..<clrUsed {
-            let blue = handle.extract(UInt8.self, offset: offset) ?? 0
-            offset += 1
-            let green = handle.extract(UInt8.self, offset: offset) ?? 0
-            offset += 1
-            let red = handle.extract(UInt8.self, offset: offset) ?? 0
-            offset += 2
-
+        colorTable.reserveCapacity(count)
+        for idx in 0..<count {
+            let base = idx * 4
+            let blue = raw[base]
+            let green = raw[base + 1]
+            let red = raw[base + 2]
             colorTable.append(
                 ColorQuad(
                     red: red,

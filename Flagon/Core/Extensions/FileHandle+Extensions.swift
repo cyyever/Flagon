@@ -16,23 +16,50 @@
 //  If not, see https://www.gnu.org/licenses/.
 //
 
+import Darwin
 import Foundation
 import os.log
 
 extension FileHandle {
-    func extract<T>(_: T.Type, offset: UInt64 = 0) -> T? {
-        do {
-            try self.seek(toOffset: offset)
-            // A short read near EOF returns a non-nil, under-length Data; loading
-            // T from it would over-read and trap. Require the full size.
-            guard let data = try self.read(upToCount: MemoryLayout<T>.size),
-                data.count == MemoryLayout<T>.size
-            else {
-                return nil
+    func preadBytes(count: Int, offset: UInt64) -> [UInt8]? {
+        guard count >= 0, offset <= UInt64(off_t.max) else { return nil }
+        if count == 0 { return [] }
+        let fd = self.fileDescriptor
+        var buffer = [UInt8](repeating: 0, count: count)
+        let ok = buffer.withUnsafeMutableBytes { raw -> Bool in
+            guard let base = raw.baseAddress else { return false }
+            var total = 0
+            while total < count {
+                let n = Darwin.pread(fd, base.advanced(by: total), count - total, off_t(offset) + off_t(total))
+                if n < 0 {
+                    if errno == EINTR { continue }
+                    return false
+                }
+                if n == 0 { return false }
+                total += n
             }
-            return data.withUnsafeBytes { $0.loadUnaligned(as: T.self) }
-        } catch {
-            return nil
+            return true
+        }
+        return ok ? buffer : nil
+    }
+
+    func extract<T>(_: T.Type, offset: UInt64 = 0) -> T? {
+        let size = MemoryLayout<T>.size
+        guard size > 0, offset <= UInt64(off_t.max) else { return nil }
+        let fd = self.fileDescriptor
+        return withUnsafeTemporaryAllocation(byteCount: size, alignment: MemoryLayout<T>.alignment) { raw in
+            guard let base = raw.baseAddress else { return nil }
+            var total = 0
+            while total < size {
+                let n = Darwin.pread(fd, base.advanced(by: total), size - total, off_t(offset) + off_t(total))
+                if n < 0 {
+                    if errno == EINTR { continue }
+                    return nil
+                }
+                if n == 0 { return nil }
+                total += n
+            }
+            return raw.loadUnaligned(as: T.self)
         }
     }
 
