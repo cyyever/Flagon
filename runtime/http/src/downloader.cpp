@@ -13,7 +13,6 @@
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
-#include <memory>
 #include <mutex>
 #include <optional>
 #include <span>
@@ -74,6 +73,12 @@ public:
     FdGuard(const FdGuard &) = delete;
     FdGuard &operator=(const FdGuard &) = delete;
     int get() const { return fd_; }
+    void reset() {
+        if (fd_ >= 0) {
+            close(fd_);
+            fd_ = -1;
+        }
+    }
     explicit operator bool() const { return fd_ >= 0; }
 
 private:
@@ -296,19 +301,20 @@ bool load_resume_bitmap(
         return false;
     }
 
-    using FileGuard = std::unique_ptr<FILE, decltype(&std::fclose)>;
-    FileGuard fp(std::fopen(resume_path.c_str(), "rb"), &std::fclose);
-    if (!fp) return false;
+    FdGuard fd(open(resume_path.c_str(), O_RDONLY));
+    if (!fd) return false;
     std::string content;
     char buf[4096];
-    size_t n = 0;
-    do {
-        n = std::fread(buf, 1, sizeof(buf), fp.get());
-        content.append(buf, n);
-    } while (n == sizeof(buf));
-    const bool read_failed = std::ferror(fp.get()) != 0;
-    fp.reset();
-    if (read_failed) return false;
+    for (;;) {
+        const ssize_t n = read(fd.get(), buf, sizeof(buf));
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            return false;
+        }
+        if (n == 0) break;
+        content.append(buf, static_cast<size_t>(n));
+    }
+    fd.reset();
 
     int64_t saved_total = -1;
     int64_t saved_chunk = -1;
@@ -368,26 +374,38 @@ void save_resume_bitmap(
     const std::vector<uint8_t> &completed
 ) {
     const std::string tmp_path = resume_path + ".tmp";
-    using FileGuard = std::unique_ptr<FILE, decltype(&std::fclose)>;
-    FileGuard fp(std::fopen(tmp_path.c_str(), "wb"), &std::fclose);
-    if (!fp) return;
+    FdGuard fd(open(tmp_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644));
+    if (!fd) return;
 
-    std::string bits;
-    bits.resize(completed.size(), '0');
+    std::string bits(completed.size(), '0');
     for (size_t i = 0; i < completed.size(); ++i) {
         if (completed[i]) bits[i] = '1';
     }
-    std::fprintf(
-        fp.get(),
-        "v1\ntotal=%lld\nchunk=%lld\netag=%s\nlm=%s\nbits=%s\n",
-        static_cast<long long>(probe.total_bytes),
-        static_cast<long long>(chunk_bytes),
-        probe.etag.c_str(),
-        probe.last_modified.c_str(),
-        bits.c_str()
+    std::string payload;
+    payload.reserve(96 + probe.etag.size() + probe.last_modified.size() + bits.size());
+    payload += "v1\ntotal=";
+    payload += std::to_string(probe.total_bytes);
+    payload += "\nchunk=";
+    payload += std::to_string(chunk_bytes);
+    payload += "\netag=";
+    payload += probe.etag;
+    payload += "\nlm=";
+    payload += probe.last_modified;
+    payload += "\nbits=";
+    payload += bits;
+    payload += '\n';
+
+    const bool ok = write_all_pwrite(
+        fd.get(),
+        std::span(reinterpret_cast<const uint8_t *>(payload.data()), payload.size()),
+        0
     );
-    fp.reset();
-    std::rename(tmp_path.c_str(), resume_path.c_str());
+    fd.reset();
+    if (ok) {
+        std::rename(tmp_path.c_str(), resume_path.c_str());
+    } else {
+        std::remove(tmp_path.c_str());
+    }
 }
 
 struct ChunkWriteContext {
