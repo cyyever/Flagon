@@ -242,7 +242,7 @@ void detect_mime_type(const char *fmt_name, const char *url, char out[256]) noex
     std::snprintf(out, 256, "%s", mime);
 }
 
-uint32_t read_be32(const uint8_t p[4]) noexcept
+constexpr uint32_t read_be32(const uint8_t p[4]) noexcept
 {
     return (static_cast<uint32_t>(p[0]) << 24) |
            (static_cast<uint32_t>(p[1]) << 16) |
@@ -250,7 +250,7 @@ uint32_t read_be32(const uint8_t p[4]) noexcept
            static_cast<uint32_t>(p[3]);
 }
 
-uint64_t read_be64(const uint8_t p[8]) noexcept
+constexpr uint64_t read_be64(const uint8_t p[8]) noexcept
 {
     return (static_cast<uint64_t>(read_be32(p)) << 32) | read_be32(p + 4);
 }
