@@ -93,8 +93,6 @@ URLs and both archive/DLL hashes are recorded in
 [`cmake/SteamD3DCompiler.json`](cmake/SteamD3DCompiler.json); verified build caches
 allow subsequent packaging without downloading the archives again.
 
-See [`CLAUDE.md`](CLAUDE.md) for architecture details and troubleshooting.
-
 Correctness analysis uses the actual CMake, Ninja, Wine and Meson compilation
 commands, including separate native and Windows architecture variants:
 
@@ -180,6 +178,7 @@ seal subset is preserved and renamed during regeneration.
 
 ## Credits
 
+- [Whisky](https://github.com/Whisky-App/Whisky) — original inspiration and historical ancestor (Flagon originated as a fork of Whisky before its clean-room rewrite)
 - [WineHQ](https://www.winehq.org) & [Valve Proton](https://github.com/ValveSoftware/wine)
 - [Mullion](https://github.com/cyyever/mullion), [DXVK](https://github.com/doitsujin/dxvk), [KosmicKrisp / Mesa](https://gitlab.freedesktop.org/mesa/mesa), [FFmpeg](https://ffmpeg.org), and [curl](https://curl.se)
 
