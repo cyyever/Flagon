@@ -64,6 +64,7 @@ struct ContentView: View {
                                     pin: first.pin,
                                     path: $path
                                 )
+                                .id(first.id)
                             }
                         }
 
@@ -301,9 +302,14 @@ struct ContentView: View {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = ["exe", "msi", "bat"].compactMap { UTType(filenameExtension: $0) }
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        openExternalFile(url)
+        panel.allowedContentTypes = [
+            UTType.exe,
+            UTType(exportedAs: "com.microsoft.msi-installer"),
+        ]
+        panel.begin { result in
+            guard result == .OK, let url = panel.url else { return }
+            openExternalFile(url)
+        }
     }
 
     private func openExternalFile(_ fileURL: URL) {

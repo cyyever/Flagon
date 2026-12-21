@@ -34,6 +34,7 @@ struct ProgramMenuView: View {
 struct ProgramView: View {
     @ObservedObject var program: Program
     @ObservedObject var bottle: Bottle
+    @Environment(\.colorScheme) private var colorScheme
 
     @AppStorage("configSectionExpanded") private var configSectionExpanded = true
     @PropertyState private var icon: NSImage?
@@ -43,7 +44,7 @@ struct ProgramView: View {
     }
 
     private var isRunning: Bool {
-        bottle.isRunning(program.url)
+        !isLaunching && bottle.isRunning(program.url)
     }
 
     var body: some View {
@@ -54,6 +55,7 @@ struct ProgramView: View {
                         Text(locale.pretty()).tag(locale)
                     }
                 }
+                .listRowBackground(FlagonTheme.cardFill(for: colorScheme))
             }
         }
         .formStyle(.grouped)
@@ -62,20 +64,14 @@ struct ProgramView: View {
         .background(FlagonCanvasBackground())
         .toolbarBackground(.hidden, for: .windowToolbar)
         .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Group {
-                    if let icon {
-                        Image(nsImage: icon)
-                            .resizable()
-                            .scaledToFit()
-                    } else {
-                        Image(systemName: "app.dashed")
-                            .resizable()
-                            .scaledToFit()
-                            .foregroundStyle(.secondary)
-                    }
+            if let icon {
+                ToolbarItem(placement: .navigation) {
+                    Image(nsImage: icon)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .frame(width: 24, height: 24)
                 }
-                .frame(width: 24, height: 24)
             }
 
             ToolbarItem(placement: .primaryAction) {

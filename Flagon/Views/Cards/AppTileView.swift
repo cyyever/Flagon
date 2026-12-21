@@ -279,13 +279,18 @@ struct PinView: View {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = ["exe", "msi"].compactMap { UTType(filenameExtension: $0) }
+        panel.allowedContentTypes = [
+            UTType.exe,
+            UTType(exportedAs: "com.microsoft.msi-installer"),
+        ]
         let driveC = bottle.url.appending(path: "drive_c", directoryHint: .isDirectory)
         if FileManager.default.fileExists(atPath: driveC.path(percentEncoded: false)) {
             panel.directoryURL = driveC
         }
-        guard panel.runModal() == .OK, let fileURL = panel.url else { return }
-        launchCompanionFile(fileURL)
+        panel.begin { result in
+            guard result == .OK, let fileURL = panel.url else { return }
+            launchCompanionFile(fileURL)
+        }
     }
 
     private func handleDrop(providers: [NSItemProvider]) -> Bool {
