@@ -23,8 +23,8 @@ public enum Wine {
         for: .libraryDirectory,
         in: .userDomainMask
     )[0]
-        .appending(path: "Logs")
-        .appending(path: Bundle.flagonBundleIdentifier)
+    .appending(path: "Logs")
+    .appending(path: Bundle.flagonBundleIdentifier)
 
     public static func makeFileHandle() throws -> FileHandle {
         try FileManager.default.createDirectory(at: logsFolder, withIntermediateDirectories: true)
@@ -58,7 +58,6 @@ public enum Wine {
                 executable: runtime.wineURL,
                 arguments: launchArgs,
                 environment: baseEnvironment,
-                name: name,
                 fileHandle: logHandle
             )
             _ = try await complete(stream, name: name, collectOutput: false)
@@ -76,7 +75,7 @@ public enum Wine {
             launchArgs = [winPath] + args
             workingDirectory = url.deletingLastPathComponent()
 
-            let displayName = AppLauncherWrapper.displayName(for: url, in: bottle)
+            let displayName = await AppLauncherWrapper.displayName(for: url, in: bottle)
             if let wrapper = try? AppLauncherWrapper.prepare(displayName: displayName, runtime: runtime) {
                 executableURL = wrapper
                 launchEnvironment["WINELOADER"] = wrapper.path
@@ -138,12 +137,7 @@ public enum Wine {
             throw CancellationError()
         }
 
-        if process.terminationReason == .uncaughtSignal {
-            throw CommandFailure.signalled(name, process.terminationStatus)
-        }
-        guard process.terminationStatus == 0 else {
-            throw CommandFailure.exited(name, process.terminationStatus)
-        }
+        try checkExit(ProcessExit(process), name: name)
     }
 
     @discardableResult
@@ -167,7 +161,6 @@ public enum Wine {
             executable: runtime.wineURL,
             arguments: args,
             environment: launchEnvironment,
-            name: name,
             fileHandle: logHandle
         )
         return try await complete(stream, name: name, collectOutput: true)
@@ -182,7 +175,6 @@ public enum Wine {
                     executable: runtime.wineserverURL,
                     arguments: ["-k"],
                     environment: wineserverEnvironment(for: bottle),
-                    name: "wineserver",
                     fileHandle: nil
                 )
                 _ = try await complete(stream, name: "wineserver", collectOutput: false)
@@ -237,7 +229,7 @@ public enum Wine {
         let remainingPIDs = try await WineServerStop.waitForClients(deadline: deadline) {
             WineProcesses.all().filter { pid in
                 if let envPrefix = WineProcesses.argvAndEnv(pid)?.env["WINEPREFIX"],
-                   envPrefix.hasPrefix("/")
+                    envPrefix.hasPrefix("/")
                 {
                     let canonical = URL(fileURLWithPath: envPrefix)
                         .resolvingSymlinksInPath()
@@ -277,18 +269,13 @@ public enum Wine {
         ].merging(overrides, uniquingKeysWith: { $1 })
     }
 
-    private static func wineserverEnvironment(for bottle: Bottle, overrides: [String: String] = [:]) -> [String: String] {
+    private static func wineserverEnvironment(for bottle: Bottle, overrides: [String: String] = [:]) -> [String: String]
+    {
         [
             "WINEPREFIX": bottle.url.path,
             "WINEDEBUG": "-all",
             "PROTON_REAP_BACKGROUND_HELPERS": "1",
         ].merging(overrides, uniquingKeysWith: { $1 })
-    }
-
-    private static func mergedHostEnvironment(overlay: [String: String]) -> [String: String] {
-        ProcessInfo.processInfo.environment
-            .filter { !$0.key.hasPrefix("DYLD_") }
-            .merging(overlay, uniquingKeysWith: { $1 })
     }
 
     // MARK: - Process Execution Primitives
@@ -333,59 +320,47 @@ public enum Wine {
     private static func startStream(
         executable: URL,
         arguments: [String],
-        currentDirectory: URL? = nil,
         environment: [String: String],
-        name: String,
         fileHandle: FileHandle?
-    ) throws -> AsyncStream<ProcessOutput> {
-        let process = makeProcess(
-            executable: executable,
-            arguments: arguments,
-            currentDirectory: currentDirectory,
-            environment: environment
-        )
+    ) throws -> AsyncStream<ProcessEvent> {
+        let process = makeProcess(executable: executable, arguments: arguments, environment: environment)
         return try terminating.withLock { isTerminating in
             if isTerminating {
                 try? fileHandle?.close()
                 throw CancellationError()
             }
-            return try process.runStream(name: name, fileHandle: fileHandle)
+            return try ProcessStream(process: process, log: fileHandle).run()
         }
     }
 
     private static func complete(
-        _ stream: AsyncStream<ProcessOutput>,
+        _ stream: AsyncStream<ProcessEvent>,
         name: String,
-        collectOutput: Bool = true
+        collectOutput: Bool
     ) async throws -> String {
-        var chunks: [String] = []
-        var terminatedProcess: Process?
-
+        var output = ""
         for await event in stream {
             switch event {
             case .started:
-                break
-            case .message(let text), .error(let text):
-                if collectOutput {
-                    chunks.append(text)
-                }
-            case .terminated(let process):
-                terminatedProcess = process
+                continue
+            case .output(_, let text):
+                if collectOutput { output.append(text) }
+            case .finished(let result):
+                try Task.checkCancellation()
+                try checkExit(result, name: name)
+                return output
             }
         }
-
         try Task.checkCancellation()
+        throw CommandFailure.incomplete(name)
+    }
 
-        guard let process = terminatedProcess else {
-            throw CommandFailure.incomplete(name)
+    private static func checkExit(_ result: ProcessExit, name: String) throws {
+        switch result {
+        case .exited(0): return
+        case .exited(let code): throw CommandFailure.exited(name, code)
+        case .signalled(let signal): throw CommandFailure.signalled(name, signal)
         }
-        if process.terminationReason == .uncaughtSignal {
-            throw CommandFailure.signalled(name, process.terminationStatus)
-        }
-        guard process.terminationStatus == 0 else {
-            throw CommandFailure.exited(name, process.terminationStatus)
-        }
-        return collectOutput ? chunks.joined() : ""
     }
 
     private static func windowsPath(for url: URL, in bottle: Bottle) -> String {
@@ -395,7 +370,8 @@ public enum Wine {
             .standardizedFileURL
             .path(percentEncoded: false)
         let driveCPrefix = driveC.hasSuffix("/") ? driveC : driveC + "/"
-        let resolvedTarget = url
+        let resolvedTarget =
+            url
             .resolvingSymlinksInPath()
             .standardizedFileURL
             .path(percentEncoded: false)

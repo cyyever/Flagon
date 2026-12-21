@@ -15,16 +15,16 @@ enum AppLauncherWrapper {
     static let wrappersRoot: URL = FileManager.default.urls(
         for: .cachesDirectory, in: .userDomainMask
     )[0]
-        .appending(path: Bundle.flagonBundleIdentifier, directoryHint: .isDirectory)
-        .appending(path: "AppLaunchers.noindex", directoryHint: .isDirectory)
+    .appending(path: Bundle.flagonBundleIdentifier, directoryHint: .isDirectory)
+    .appending(path: "AppLaunchers.noindex", directoryHint: .isDirectory)
 
     private static let runtimeIDKey = "FlagonRuntimeID"
     private static let runtimeRootKey = "FlagonRuntimeRoot"
 
     /// Resolve a user-facing menu bar name for `programURL` inside `bottle`.
+    @MainActor
     static func displayName(for programURL: URL, in bottle: Bottle) -> String {
-        let targetID = BottlePaths.identity(programURL)
-        if let pinned = bottle.settings.pins.first(where: { $0.url.map(BottlePaths.identity) == targetID }) {
+        if let pinned = bottle.pin(for: programURL) {
             let trimmed = sanitize(pinned.name)
             if !trimmed.isEmpty { return trimmed }
         }

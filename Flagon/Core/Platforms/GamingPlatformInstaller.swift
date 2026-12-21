@@ -46,9 +46,9 @@ public enum GamingPlatformInstaller {
         }
         let selectedClient = platform.isUserLocalExecutable(client, in: bottle.url) ? client : (pinnedClient ?? client)
         if GogGalaxy.isGalaxyClient(selectedClient) { GogGalaxy.clearStaleLocks(in: bottle) }
+        bottle.refreshProgramLibrary()
         let program = Program(url: selectedClient, bottle: bottle)
         program.pin(name: platform.name)
-        bottle.refreshProgramLibrary()
         await program.launch()
     }
 

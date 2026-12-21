@@ -1,12 +1,12 @@
 // Copyright (c) 2026 cyy. All rights reserved.
 
-import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct ContentView: View {
     @EnvironmentObject var bottleVM: BottleVM
-    @Binding var showSetup: Bool
+    @PropertyState private var showSetup = false
+    @PropertyState private var libraryLoaded = false
+    @PropertyState private var fileQueue = ProgramOpenQueue()
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
@@ -16,10 +16,12 @@ struct ContentView: View {
     @PropertyState private var errorAlertMessage: String?
 
     private static let gridColumns = [GridItem(.adaptive(minimum: 148, maximum: 168), spacing: 16)]
-    private static let supportedExtensions: Set<String> = ["exe", "msi", "bat"]
-    private static let transientInstallerTokens = ["setup", "install", "patch", "update", "unins"]
+    private var nextFile: ProgramFile? {
+        fileQueue.next(whenReady: libraryLoaded && !showSetup && pendingInstall == nil && errorAlertMessage == nil)
+    }
 
     private struct PendingInstall {
+        let id = UUID()
         let title: String
         let symbol: String
         var status: String
@@ -144,9 +146,12 @@ struct ContentView: View {
         .sheet(isPresented: $showSetup) {
             SetupView(showSetup: $showSetup)
         }
-        .handlesExternalEvents(preferring: [], allowing: ["*"])
+        .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         .onOpenURL { url in
-            openExternalFile(url)
+            if let file = ProgramFile(url) { fileQueue.enqueue(file) }
+        }
+        .onChange(of: nextFile, initial: true) { _, file in
+            if let file { openFile(file) }
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
@@ -158,6 +163,7 @@ struct ContentView: View {
             if !WineRuntime.isAvailable || !Rosetta2.isRosettaInstalled {
                 showSetup = true
             }
+            libraryLoaded = true
         }
         .task(id: scenePhase == .active ? bottleVM.bottles.map(ObjectIdentifier.init) : []) {
             guard scenePhase == .active else { return }
@@ -203,7 +209,7 @@ struct ContentView: View {
             Divider()
 
             Button {
-                chooseFile()
+                ProgramFile.choose { fileQueue.enqueue($0) }
             } label: {
                 Label("menu.chooseFile", systemImage: "folder")
             }
@@ -271,19 +277,21 @@ struct ContentView: View {
             format: NSLocalizedString("menu.platformInstalling", comment: ""),
             platform.name
         )
-        pendingInstall = PendingInstall(
+        let request = PendingInstall(
             title: platform.name,
             symbol: platform.symbol,
             status: initialStatus,
             progress: nil
         )
 
+        pendingInstall = request
         Task {
             defer { pendingInstall = nil }
             do {
                 let bottle = try await bottleVM.bottleForPlatform(platform)
                 try await GamingPlatformInstaller.install(platform, in: bottle) { status, progress in
                     Task { @MainActor in
+                        guard pendingInstall?.id == request.id else { return }
                         pendingInstall?.status = status
                         pendingInstall?.progress = progress
                     }
@@ -297,65 +305,41 @@ struct ContentView: View {
         }
     }
 
-    private func chooseFile() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [
-            UTType.exe,
-            UTType(exportedAs: "com.microsoft.msi-installer"),
-        ]
-        panel.begin { result in
-            guard result == .OK, let url = panel.url else { return }
-            openExternalFile(url)
-        }
-    }
-
-    private func openExternalFile(_ fileURL: URL) {
-        guard fileURL.isFileURL,
-              Self.supportedExtensions.contains(fileURL.pathExtension.lowercased()),
-              pendingInstall == nil
-        else {
-            return
-        }
-
-        let displayName = fileURL.deletingPathExtension().lastPathComponent
-        let initialStatus = String(
-            format: NSLocalizedString("launch.startingProgram", comment: ""),
-            displayName
-        )
+    private func openFile(_ file: ProgramFile) {
         pendingInstall = PendingInstall(
-            title: displayName,
+            title: file.name,
             symbol: "app.dashed",
-            status: initialStatus,
+            status: String(format: String(localized: "launch.startingProgram"), file.name),
             progress: nil
         )
 
         Task {
-            defer { pendingInstall = nil }
-            do {
-                let bottle = try await bottleVM.bottleForExternalFile(fileURL)
-                let program = Program(url: fileURL, bottle: bottle)
-                if Self.shouldAutoPin(fileURL) {
-                    program.pin(name: displayName)
-                }
-                bottle.refreshProgramLibrary()
-                pendingInstall = nil
-                await program.launch()
-                bottleVM.loadBottles()
-            } catch is CancellationError {
-                return
-            } catch {
-                errorAlertMessage = error.localizedDescription
-            }
+            let program = await prepareProgram(file)
+            fileQueue.finish(file)
+            pendingInstall = nil
+
+            // Bottle preparation is serial. Wine handles launch ordering per
+            // bottle, so another file need not wait for an installer to exit.
+            guard let program else { return }
+            await program.launch()
+            bottleVM.loadBottles()
         }
     }
 
-    private static func shouldAutoPin(_ url: URL) -> Bool {
-        guard url.pathExtension.lowercased() == "exe" else { return false }
-        let lower = url.lastPathComponent.lowercased()
-        return !transientInstallerTokens.contains { lower.contains($0) }
+    private func prepareProgram(_ file: ProgramFile) async -> Program? {
+        do {
+            // The file may have moved while setup or an installer was running.
+            guard BottlePaths.isRegularFile(file.url) else {
+                throw CocoaError(.fileReadNoSuchFile, userInfo: [NSURLErrorKey: file.url])
+            }
+            let bottle = try await bottleVM.bottleForExternalFile(file.url)
+            return file.prepare(in: bottle)
+        } catch is CancellationError {
+            return nil
+        } catch {
+            errorAlertMessage = error.localizedDescription
+            return nil
+        }
     }
 }
 

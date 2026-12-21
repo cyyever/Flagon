@@ -20,7 +20,6 @@ def main():
 import Foundation
 
 // Non-storage dependencies; the persisted models below are production sources.
-public struct PEFile { public init(url: URL) throws {} }
 
 @MainActor enum InstallerCalls {
     static var downloads = 0
@@ -98,6 +97,38 @@ extension Program {
         try Data().write(to: managed.appending(path: "not-a-prefix"))
         let exe = prefix.appending(path: "Launch.exe")
         try Data().write(to: exe)
+        // Use a separate bottle for file-open probes to leave discovery fixtures alone.
+        let openBottle = Bottle(bottleUrl: external)
+        let game = external.appending(path: "Game.EXE")
+        let msi = external.appending(path: "Game.mSi")
+        let bat = external.appending(path: "Run.bat")
+        let setup = external.appending(path: "GameSETUP.exe")
+        let text = external.appending(path: "Game.txt")
+        let folder = external.appending(path: "Folder.exe")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+        for url in [game, msi, bat, setup, text] { try Data().write(to: url) }
+        check(ProgramFile(text) == nil && ProgramFile(folder) == nil &&
+              ProgramFile(external.appending(path: "Missing.exe")) == nil &&
+              ProgramFile(URL(string: "https://example.invalid/Game.exe")!) == nil,
+              "only supported regular files can enter the launch queue")
+        let files = [game, msi, bat, setup].compactMap(ProgramFile.init)
+        check(files.map(\.url) == [game, msi, bat, setup], "exe, msi and bat ignore extension case")
+        var requests = ProgramOpenQueue()
+        for file in files { requests.enqueue(file) }
+        requests.enqueue(files[0])
+        check(requests.next(whenReady: false) == nil, "setup and pending installers delay file opens")
+        for file in files {
+            check(requests.next(whenReady: true) == file, "files open in the order received")
+            requests.enqueue(file)
+            _ = file.prepare(in: openBottle)
+            requests.finish(file)
+        }
+        check(requests.next(whenReady: true) == nil, "repeat events during preparation do not duplicate launches")
+        requests.enqueue(files[0])
+        check(requests.next(whenReady: true) == files[0], "completed files can be opened again")
+        check(openBottle.settings.pins == [PinnedProgram(name: "Game", url: game)],
+              "only normal executables are pinned automatically")
+
         let alias = managed.appending(path: "alias")
         try fm.createSymbolicLink(at: alias, withDestinationURL: prefix)
         let encoder = PropertyListEncoder()
@@ -120,11 +151,39 @@ extension Program {
         guard let bottle = bottles.first(where: { $0.url.resolvingSymlinksInPath().path == prefix.path }) else { fatalError() }
         let beforeProgram = try snapshot(root)
         let program = Program(url: exe, bottle: bottle)
+        check(program.id != Program(url: exe, bottle: openBottle).id, "program identity includes the bottle")
         check(try snapshot(root) == beforeProgram, "opening Program creates no settings directory")
-        program.settings.locale = .japanese
-        program.settings.environment = ["CUSTOM": "kept"]
-        let restored = Program(url: exe, bottle: bottle)
-        check(restored.settings.locale == .japanese && restored.settings.environment == ["CUSTOM": "kept"], "explicit program edits persist locale and env")
+        let labels = ["Deutsch", "English", "Español", "Français", "Italiano", "日本語",
+                      "한국어", "Русский", "Українська", "ไทย", "简体中文", "繁體中文"]
+        check(ProgramLocale.allCases.dropFirst().map(\.displayName) == labels, "native language picker labels")
+        check(ProgramLocale.auto.launchEnvironment.isEmpty, "automatic language adds no overrides")
+        for locale in ProgramLocale.allCases.dropFirst() {
+            let code = locale == .chineseSimplified ? "zh_CN" : locale == .chineseTraditional ? "zh_TW" : locale.rawValue
+            check(locale.launchEnvironment == ["LC_ALL": code + ".UTF-8"], "explicit language sets only LC_ALL")
+        }
+        let obsolete = prefix.appending(path: "Program Settings/Launch.exe.plist")
+        try fm.createDirectory(at: obsolete.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let ignored = try encoder.encode(["locale": "ja_JP.UTF-8", "environment": "unused"])
+        try ignored.write(to: obsolete)
+        let languageFile = prefix.appending(path: "Languages.plist")
+        let initial = Bottle(bottleUrl: prefix)
+        check(initial[localeFor: exe] == .auto, "per-executable settings no longer affect launch")
+        initial[localeFor: exe] = .auto
+        check(!fm.fileExists(atPath: languageFile.path), "automatic selection creates no file")
+        let otherExe = prefix.appending(path: "games/Launch.exe")
+        try fm.createDirectory(at: otherExe.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: otherExe)
+        initial[localeFor: exe] = .japanese
+        initial[localeFor: otherExe] = .english
+        let restored = Bottle(bottleUrl: prefix)
+        check(restored[localeFor: exe] == .japanese && restored[localeFor: otherExe] == .english,
+              "programs with the same filename keep independent languages")
+        check(restored[localeFor: alias.appending(path: "Launch.exe")] == .japanese,
+              "aliases resolve to the same executable language")
+        restored[localeFor: exe] = .auto
+        let savedLanguages = try PropertyListDecoder().decode([String: String].self, from: Data(contentsOf: languageFile))
+        check(savedLanguages == [BottlePaths.identity(otherExe): "en_US"], "only explicit language identifiers are stored")
+        check(try Data(contentsOf: obsolete) == ignored, "old preferences are left untouched")
         program.pinned = true
         program.pinned = true
         check(bottle.settings.pins.count == 1, "pinning twice adds only one pin")
@@ -274,15 +333,29 @@ extension Program {
               "legacy v1 Epic pin continues resolving to EGLv2 after v1 is uninstalled")
         check(platformBottle.resolvedProgramURL(for: epic64) == epicV2,
               "launch-time resolution redirects a stale legacy Epic URL to EGLv2")
+        let upgraded = Program(url: epicV2, bottle: platformBottle)
+        check(upgraded.pinned, "upgraded client recognizes its legacy pin")
+        upgraded.renamePin(to: "  \n ")
+        check(platformBottle.settings.pins.first?.name == "Epic Games", "blank pin names are ignored")
+        upgraded.renamePin(to: "  Upgraded Epic  ")
+        check(platformBottle.settings.pins.first == PinnedProgram(name: "Upgraded Epic", url: epic64),
+              "rename keeps the original client path and trims whitespace")
         let priorLaunched = InstallerCalls.launched
         InstallerCalls.launched = []
         try await GamingPlatformInstaller.install(epic, in: platformBottle)
         check(InstallerCalls.launched == [epicV2],
               "add-platform launches upgraded EGLv2 instead of legacy pinned v1")
         InstallerCalls.launched = priorLaunched
+        check(platformBottle.settings.pins.count == 1, "launching a replacement never duplicates the original pin")
+        platformBottle.settings.pins.append(PinnedProgram(name: "Old duplicate", url: epicV2))
+        check(platformBottle.pinnedPrograms.count == 1, "an older duplicate shares the upgraded card")
+        upgraded.pinned = false
+        check(platformBottle.settings.pins.isEmpty && !upgraded.pinned, "unpinning removes the original and its hidden duplicate")
         try fm.removeItem(at: prefix.appending(path: "drive_c/users/steamuser"))
         check(platformBottle.programLibraryAffected(by: [prefix.appending(path: "drive_c/users").path]),
               "removing the last Wine user affects its previously detected client")
+        platformBottle.refreshProgramLibrary()
+        check(platformBottle.visibleProgramURLs.isEmpty, "refresh drops the last removed user's client")
         platformBottle.settings.pins = []
 
         let gog = GamingPlatform.all.first { $0.id == "gog" }!
@@ -410,10 +483,16 @@ extension Program {
         let backups = try fm.contentsOfDirectory(at: prefix, includingPropertiesForKeys: nil).filter { $0.lastPathComponent.hasPrefix("Metadata.plist.corrupt-") }
         check(try backups.count == 1 && Data(contentsOf: backups[0]) == Data("broken plist".utf8), "explicit save backs up unreadable original")
         check(try BottleSettings.decode(from: metadata).name == "Explicit replacement", "explicit save replaces corrupt settings atomically")
-        try Data("bad program plist".utf8).write(to: restored.settingsURL)
+        try Data("bad language plist".utf8).write(to: languageFile)
         let damagedProgram = try snapshot(root)
-        _ = Program(url: exe, bottle: corrupt)
-        check(try snapshot(root) == damagedProgram, "viewing corrupt program preferences is read-only")
+        let repaired = Bottle(bottleUrl: prefix)
+        check(try snapshot(root) == damagedProgram, "viewing corrupt language settings is read-only")
+        repaired[localeFor: exe] = .english
+        let programBackups = try fm.contentsOfDirectory(at: prefix, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix("Languages.plist.corrupt-") }
+        check(try programBackups.count == 1 && Data(contentsOf: programBackups[0]) == Data("bad language plist".utf8),
+              "saving program languages backs up unreadable data")
+        check(Bottle(bottleUrl: prefix)[localeFor: exe] == .english, "repaired language settings persist")
         print("PASS all bottle storage cases")
     }
 }
@@ -421,9 +500,9 @@ extension Program {
         binary = work / 'probe'
         files = [
             'Core/SemanticVersion.swift', 'Core/System/FlagonIdentity.swift',
-            'Core/Bottles/BottleStore.swift',
+            'Core/Bottles/BottleStore.swift', 'Core/Bottles/ProgramLocale.swift',
             'Core/Bottles/BottleModel.swift', 'Core/Bottles/DirectoryEventWatcher.swift',
-            'Core/Bottles/ProgramModel.swift', 'Models/BottleManager.swift',
+            'Core/Bottles/ProgramFile.swift', 'Core/Bottles/ProgramModel.swift', 'Models/BottleManager.swift',
             'Core/Bottles/BottlePaths.swift', 'Core/Platforms/GamingPlatform.swift',
             'Core/Platforms/GamingPlatformInstaller.swift',
         ]

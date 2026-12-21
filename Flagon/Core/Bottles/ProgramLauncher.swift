@@ -5,22 +5,23 @@ import Foundation
 
 extension Program {
     public func run() {
-        Task.detached(priority: .userInitiated) {
+        Task(priority: .userInitiated) {
             await self.launch()
         }
     }
 
     public func launch() async {
+        let environment = bottle[localeFor: url].launchEnvironment
         await ProgramLaunchCoordinator.shared.run(
             bottle: bottle.url,
             program: url,
             steam: Steam.isSteamClient(url)
         ) {
-            await self.performLaunch()
+            await self.performLaunch(environment: environment)
         }
     }
 
-    private func performLaunch() async {
+    private nonisolated func performLaunch(environment: [String: String]) async {
         let launchURL = bottle.resolvedProgramURL(for: url)
         let isSteam = Steam.isSteamClient(launchURL)
         let isEpic = Epic.isEpicClient(launchURL)
@@ -37,26 +38,20 @@ extension Program {
         }
 
         do {
-            if isSteam {
+            if isSteam || isEpic {
+                let client = isSteam ? "Steam" : "Epic Games"
                 await bottle.beginLaunching(
                     url,
-                    status: String(localized: "launch.preparingSteam"),
+                    status: String(format: String(localized: "launch.preparingProgram"), client),
                     progress: 0.12
                 )
-                try await Steam.reapSteamProcesses(in: bottle)
+                if isSteam {
+                    try await Steam.reapSteamProcesses(in: bottle)
+                } else {
+                    try await Epic.reapEpicProcesses(in: bottle)
+                }
                 await bottle.updateLaunchingStatus(
-                    String(localized: "launch.startingSteam"),
-                    progress: 0.25
-                )
-            } else if isEpic {
-                await bottle.beginLaunching(
-                    url,
-                    status: String(localized: "launch.preparingEpic"),
-                    progress: 0.12
-                )
-                try await Epic.reapEpicProcesses(in: bottle)
-                await bottle.updateLaunchingStatus(
-                    String(localized: "launch.startingEpic"),
+                    String(format: String(localized: "launch.startingProgram"), client),
                     progress: 0.25
                 )
             } else {
@@ -73,7 +68,7 @@ extension Program {
             try await Wine.runProgram(
                 at: launchURL,
                 bottle: bottle,
-                environment: generateEnvironment(),
+                environment: environment,
                 waitForExit: isMSI
             )
 
@@ -102,27 +97,18 @@ extension Program {
         }
     }
 
-    private func waitForLaunchWindow(isSteam: Bool, isEpic: Bool) async {
+    private nonisolated func waitForLaunchWindow(isSteam: Bool, isEpic: Bool) async {
+        let report: @Sendable (Double, String?) async -> Void = { [bottle] progress, status in
+            if let status {
+                await bottle.updateLaunchingStatus(status, progress: progress)
+            } else {
+                await bottle.updateLaunchingProgress(progress)
+            }
+        }
         if isSteam {
-            await Steam.waitForWindowAfterLaunch(in: bottle) { progress, status in
-                await MainActor.run {
-                    if let status {
-                        bottle.updateLaunchingStatus(status, progress: progress)
-                    } else {
-                        bottle.updateLaunchingProgress(progress)
-                    }
-                }
-            }
+            await Steam.waitForWindowAfterLaunch(in: bottle, onProgress: report)
         } else if isEpic {
-            await Epic.waitForWindowAfterLaunch(in: bottle) { progress, status in
-                await MainActor.run {
-                    if let status {
-                        bottle.updateLaunchingStatus(status, progress: progress)
-                    } else {
-                        bottle.updateLaunchingProgress(progress)
-                    }
-                }
-            }
+            await Epic.waitForWindowAfterLaunch(in: bottle, onProgress: report)
         } else {
             for _ in 0..<12 {
                 guard !Task.isCancelled else { break }
@@ -147,7 +133,7 @@ extension Program {
     private func showSteamAlreadyRunningAlert() {
         presentAlert(
             style: .warning,
-            message: String(localized: "alert.steamRunning.message"),
+            message: String(format: String(localized: "alert.alreadyRunning"), "Steam"),
             info: String(localized: "alert.steamRunning.info")
         )
     }
@@ -156,7 +142,7 @@ extension Program {
     private func showEpicAlreadyRunningAlert() {
         presentAlert(
             style: .warning,
-            message: String(localized: "alert.epicRunning.message"),
+            message: String(format: String(localized: "alert.alreadyRunning"), "Epic Games Launcher"),
             info: String(localized: "alert.epicRunning.info")
         )
     }

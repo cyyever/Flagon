@@ -1,5 +1,6 @@
 // Copyright (c) 2026 cyy. All rights reserved.
 
+import Combine
 import Foundation
 import os.log
 
@@ -20,8 +21,13 @@ public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, 
     public var id: URL { url }
 
     private let metadataURL: URL
+    private let languageFile: SettingsFile<[String: ProgramLocale]>
+    @Published private var languages: [String: ProgramLocale] = [:]
     private var detectedPlatforms: [(platform: GamingPlatform, url: URL)] = []
     private var candidateIdentitiesByPlatform: [String: Set<String>] = [:]
+    // Index both the saved and current executable. A client update can
+    // collapse several historical pins into one visible card.
+    private var pinIndicesByProgram: [String: [Int]] = [:]
     private var libraryWatcher: DirectoryEventWatcher?
 
     @Published public var settings: BottleSettings {
@@ -54,7 +60,8 @@ public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, 
 
     public init(bottleUrl: URL) {
         self.url = bottleUrl
-        self.metadataURL = bottleUrl.appending(path: "Metadata").appendingPathExtension("plist")
+        self.metadataURL = bottleUrl.appending(path: "Metadata.plist")
+        self.languageFile = SettingsFile(url: bottleUrl.appending(path: "Languages.plist"))
         do {
             self.settings = try BottleSettings.decode(from: metadataURL)
         } catch {
@@ -63,7 +70,29 @@ public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, 
             )
             self.settings = BottleSettings()
         }
+        do {
+            languages = try languageFile.read() ?? [:]
+        } catch {
+            Logger.wineKit.error("Could not load program languages: \(error)")
+        }
         refreshProgramLibrary()
+    }
+
+    @MainActor
+    subscript(localeFor executable: URL) -> ProgramLocale {
+        get { languages[BottlePaths.identity(executable)] ?? .auto }
+        set {
+            let path = BottlePaths.identity(executable)
+            guard newValue != (languages[path] ?? .auto) else { return }
+            var updated = languages
+            updated[path] = newValue == .auto ? nil : newValue
+            do {
+                try languageFile.save(updated)
+                languages = updated
+            } catch {
+                Logger.wineKit.error("Could not save program language: \(error)")
+            }
+        }
     }
 
     // MARK: - Launch & Running State
@@ -160,26 +189,21 @@ public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, 
                 self.refreshProgramLibrary()
             }
         }
-        libraryWatcher = DirectoryEventWatcher(root: url, handler: handler)
+        libraryWatcher =
+            DirectoryEventWatcher(root: url, handler: handler)
             ?? DirectoryEventWatcher(rescanningEvery: .seconds(5), handler: handler)
     }
 
     func programLibraryAffected(by changedDirectories: [String]) -> Bool {
         guard !changedDirectories.isEmpty else { return false }
 
-        var watchedDirectories: [[String]] = []
-        for platform in GamingPlatform.all {
-            for candidate in platform.executableCandidates(in: url) {
-                watchedDirectories.append(
-                    BottlePaths.components(candidate.deletingLastPathComponent()).map { $0.lowercased() }
-                )
-            }
-        }
-        for pin in settings.pins {
-            guard let pinURL = pin.url, BottlePaths.contains(pinURL, in: url) else { continue }
-            watchedDirectories.append(
-                BottlePaths.components(pinURL.deletingLastPathComponent()).map { $0.lowercased() }
-            )
+        // A per-user client drops out of executableCandidates as soon as
+        // its user directory is removed. Keep the last discovery in scope.
+        var programs = detectedPlatforms.map(\.url)
+        programs += GamingPlatform.all.flatMap { $0.executableCandidates(in: url) }
+        programs += settings.pins.compactMap(\.url).filter { BottlePaths.contains($0, in: url) }
+        let watchedDirectories = programs.map { program in
+            BottlePaths.components(program.deletingLastPathComponent()).map { $0.lowercased() }
         }
 
         for changedDirectory in changedDirectories {
@@ -193,6 +217,27 @@ public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, 
         return false
     }
 
+    @MainActor
+    func pin(for executable: URL) -> PinnedProgram? {
+        guard let index = pinIndicesByProgram[BottlePaths.identity(executable)]?.first else { return nil }
+        return settings.pins[index]
+    }
+
+    @MainActor
+    func renamePin(for executable: URL, to title: String) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let index = pinIndicesByProgram[BottlePaths.identity(executable)]?.first else { return }
+        settings.pins[index].name = trimmed
+    }
+
+    @MainActor
+    func unpin(_ executable: URL) {
+        guard let indices = pinIndicesByProgram[BottlePaths.identity(executable)] else { return }
+        var remaining = settings.pins
+        for index in indices.reversed() { remaining.remove(at: index) }
+        settings.pins = remaining
+    }
+
     private func updateProgramLibrary() {
         let detectedByPlatformID = Dictionary(
             uniqueKeysWithValues: detectedPlatforms.map { ($0.platform.id, $0) }
@@ -202,17 +247,18 @@ public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, 
         var pinnedPlatformIDs: Set<String> = []
         var nextPinned: [PinnedProgramEntry] = []
 
-        for pin in settings.pins {
+        var indices: [String: [Int]] = [:]
+        for (index, pin) in settings.pins.enumerated() {
             guard let rawURL = pin.url else { continue }
             let rawIdentity = BottlePaths.identity(rawURL)
+            indices[rawIdentity, default: []].append(index)
 
             var resolvedURL = rawURL
             for (platformID, candidateIdentities) in candidateIdentitiesByPlatform
-                where candidateIdentities.contains(rawIdentity)
-            {
+            where candidateIdentities.contains(rawIdentity) {
                 pinnedPlatformIDs.insert(platformID)
                 if let detected = detectedByPlatformID[platformID],
-                   detected.platform.isUserLocalExecutable(detected.url, in: url)
+                    detected.platform.isUserLocalExecutable(detected.url, in: url)
                 {
                     resolvedURL = detected.url
                 }
@@ -220,11 +266,11 @@ public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, 
 
             guard BottlePaths.isRegularFile(resolvedURL) else { continue }
             let resolvedIdentity = BottlePaths.identity(resolvedURL)
+            if resolvedIdentity != rawIdentity { indices[resolvedIdentity, default: []].append(index) }
             guard seenIdentities.insert(resolvedIdentity).inserted else { continue }
 
             for (platformID, candidateIdentities) in candidateIdentitiesByPlatform
-                where candidateIdentities.contains(resolvedIdentity)
-            {
+            where candidateIdentities.contains(resolvedIdentity) {
                 pinnedPlatformIDs.insert(platformID)
             }
 
@@ -240,6 +286,7 @@ public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, 
             nextInstalled.append(InstalledPlatformEntry(platform: entry.platform, url: entry.url))
         }
 
+        pinIndicesByProgram = indices
         if pinnedPrograms != nextPinned {
             pinnedPrograms = nextPinned
         }

@@ -43,14 +43,13 @@ def executable_paths() -> list[tuple[int, Path]]:
     return result
 
 
-def runtime_processes(destination: Path, legacy_runtime: Path) -> list[tuple[int, Path]]:
-    roots = [(destination / 'Contents/Helpers/Game.app').resolve(), legacy_runtime.resolve()]
-    return [(pid, path) for pid, path in executable_paths()
-            if any(path == root or root in path.parents for root in roots)]
+def runtime_processes(destination: Path) -> list[tuple[int, Path]]:
+    runtime = (destination / 'Contents/Helpers/Game.app').resolve()
+    return [(pid, path) for pid, path in executable_paths() if runtime in path.parents]
 
 
-def require_runtime_idle(destination: Path, legacy_runtime: Path) -> None:
-    running = runtime_processes(destination, legacy_runtime)
+def require_runtime_idle(destination: Path) -> None:
+    running = runtime_processes(destination)
     if running:
         details = '\n'.join(f'  PID {pid}: {path}' for pid, path in running)
         raise InstallError('A Flagon runtime is still running. Quit its apps before updating.\n' + details)
@@ -104,7 +103,7 @@ def atomic_replace(stage: Path, destination: Path) -> None:
         raise InstallError(f'Atomic replacement failed; the existing app was preserved: {os.strerror(error)}')
 
 
-def install(source: Path, destination: Path, legacy_runtime: Path) -> None:
+def install(source: Path, destination: Path) -> None:
     if not source.is_dir() or source.resolve() == destination.resolve() or destination.is_symlink():
         raise InstallError('Invalid source or installation destination.')
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -114,15 +113,15 @@ def install(source: Path, destination: Path, legacy_runtime: Path) -> None:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
             raise InstallError('Another Flagon installation is already in progress.') from error
-        require_runtime_idle(destination, legacy_runtime)
+        require_runtime_idle(destination)
         stage = Path(tempfile.mkdtemp(prefix=f'.{destination.stem}.install-', suffix='.app', dir=destination.parent))
         try:
             # ditto preserves framework symlinks, executable permissions and signed resources.
             subprocess.run(['/usr/bin/ditto', str(source), str(stage)], check=True)
             info = validate_bundle(stage)
-            require_runtime_idle(destination, legacy_runtime)
+            require_runtime_idle(destination)
             quit_gui(destination)
-            require_runtime_idle(destination, legacy_runtime)
+            require_runtime_idle(destination)
             if gui_processes(destination):
                 raise InstallError('Flagon restarted during installation; the existing app was preserved.')
             atomic_replace(stage, destination)
@@ -141,11 +140,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', required=True, type=Path)
     parser.add_argument('--destination', type=Path, default=Path('/Applications/Flagon.app'))
-    parser.add_argument('--legacy-runtime', type=Path,
-                        default=Path.home() / 'Library/Application Support/dev.cyyever.Flagon/Libraries/Wine')
     args = parser.parse_args()
     try:
-        install(args.source.resolve(), Path(os.path.abspath(args.destination)), args.legacy_runtime)
+        install(args.source.resolve(), Path(os.path.abspath(args.destination)))
     except (InstallError, OSError, subprocess.SubprocessError, plistlib.InvalidFileException, ValueError) as error:
         print(f'Flagon installation stopped: {error}', file=sys.stderr)
         return 1

@@ -2,53 +2,45 @@
 
 import SwiftUI
 
-struct RenameView: View {
-    private let title: LocalizedStringKey
-    private let renameAction: (String) -> Void
-
-    @PropertyState private var name: String
+struct RenameSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @FocusState private var editing: Bool
+    @PropertyState private var draft: String
+    private let onSave: (String) -> Void
 
-    init(_ title: LocalizedStringKey, name: String, renameAction: @escaping (String) -> Void) {
-        self.title = title
-        self._name = PropertyState(initialValue: name)
-        self.renameAction = renameAction
+    init(currentName: String, onSave: @escaping (String) -> Void) {
+        _draft = PropertyState(initialValue: currentName)
+        self.onSave = onSave
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                TextField("rename.name", text: $name)
-                    .onSubmit(submit)
-            }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
-            .navigationTitle(Text(title))
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("create.cancel") {
-                        dismiss()
-                    }
-                    .keyboardShortcut(.cancelAction)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("rename.rename", action: submit)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(name.isEmpty)
-                }
-            }
-            .background(FlagonCanvasBackground())
-            .toolbarBackground(.hidden, for: .windowToolbar)
-        }
-        .font(FlagonTheme.titleFont(size: 13, weight: .regular))
-        .tint(FlagonTheme.goldAccent)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(minWidth: 400)
-    }
+        let title = draft.trimmingCharacters(in: .whitespacesAndNewlines)
 
-    private func submit() {
-        guard !name.isEmpty else { return }
-        renameAction(name)
-        dismiss()
+        VStack(alignment: .leading, spacing: 16) {
+            Text("rename.pin.title")
+                .font(FlagonTheme.titleFont(size: 17, weight: .semibold))
+
+            TextField("rename.name", text: $draft)
+                .textFieldStyle(.roundedBorder)
+                .focused($editing)
+
+            HStack {
+                Spacer()
+                Button("create.cancel", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("rename.rename") {
+                    onSave(title)
+                    dismiss()
+                }
+                .disabled(title.isEmpty)
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(24)
+        .frame(width: 400)
+        .font(FlagonTheme.titleFont(size: 13, weight: .regular))
+        .background(FlagonCanvasBackground())
+        .tint(FlagonTheme.goldAccent)
+        .onAppear { editing = true }
     }
 }

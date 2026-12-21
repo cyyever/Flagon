@@ -4,7 +4,7 @@ import AppKit
 import SwiftUI
 
 struct ProgramMenuView: View {
-    @ObservedObject var program: Program
+    let program: Program
     @Binding var path: NavigationPath
     var pinName: String? = nil
 
@@ -32,7 +32,7 @@ struct ProgramMenuView: View {
 }
 
 struct ProgramView: View {
-    @ObservedObject var program: Program
+    let program: Program
     @ObservedObject var bottle: Bottle
     @Environment(\.colorScheme) private var colorScheme
 
@@ -50,11 +50,14 @@ struct ProgramView: View {
     var body: some View {
         Form {
             Section("program.config", isExpanded: $configSectionExpanded) {
-                Picker("locale.title", selection: $program.settings.locale) {
-                    ForEach(Locales.allCases, id: \.self) { locale in
-                        Text(locale.pretty()).tag(locale)
+                Picker(selection: $bottle[localeFor: program.url]) {
+                    ForEach(ProgramLocale.allCases) { choice in
+                        Text(verbatim: choice.displayName).tag(choice)
                     }
+                } label: {
+                    Label("locale.title", systemImage: "globe")
                 }
+                .pickerStyle(.menu)
                 .listRowBackground(FlagonTheme.cardFill(for: colorScheme))
             }
         }
@@ -100,20 +103,21 @@ struct ProgramView: View {
             }
         }
         .task(id: program.url) {
-            let peFile = program.peFile
-            let cgImage = await Task.detached(priority: .utility) { () -> CGImage? in
-                guard let image = peFile?.bestIcon(),
-                      image.isValid,
-                      image.size.width > 0,
-                      image.size.height > 0
-                else {
-                    return nil
-                }
-                return image.cgImage(forProposedRect: nil, context: nil, hints: nil)
-            }.value
-            if !Task.isCancelled {
-                icon = cgImage.map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
-            }
+            icon = await program.loadIcon()
         }
+    }
+}
+
+extension Program {
+    func loadIcon() async -> NSImage? {
+        let image = await Task.detached(priority: .utility) { [url] () -> CGImage? in
+            guard let file = try? PEFile(url: url),
+                let icon = file.bestIcon(), icon.isValid,
+                icon.size.width > 0, icon.size.height > 0
+            else { return nil }
+            return icon.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        }.value
+        guard !Task.isCancelled, let image else { return nil }
+        return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
     }
 }

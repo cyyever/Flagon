@@ -29,7 +29,7 @@ def main():
     production = (repo / 'Flagon/Core/Bottles/ProgramLauncher.swift').read_text()
     methods = '\n\n'.join(method(production, signature) for signature in (
         'public func launch() async {',
-        'private func performLaunch() async {',
+        'private nonisolated func performLaunch(environment: [String: String]) async {',
     ))
     strings = json.loads((repo / 'Flagon/Resources/Localizable.xcstrings').read_text())['strings']
     with tempfile.TemporaryDirectory(prefix='flagon-program-launch-') as temporary:
@@ -44,7 +44,7 @@ def main():
         }))
         for language in strings['menu.platformInstalling']['localizations']:
             localized = {}
-            for key in ('menu.platformInstalling', 'launch.startingProgram'):
+            for key in ('menu.platformInstalling', 'launch.startingProgram', 'launch.preparingProgram'):
                 localized[key] = strings[key]['localizations'][language]['stringUnit']['value']
             directory = app / 'Contents/Resources' / (language + '.lproj')
             directory.mkdir(parents=True)
@@ -68,7 +68,7 @@ struct Rule: Sendable {
     var suspendUntilCancelled = false
     var writeClient = false
 }
-struct Call { let url: URL; let waitForExit: Bool }
+struct Call { let url: URL; let waitForExit: Bool; let environment: [String: String] }
 @MainActor enum Events {
     static var calls: [Call] = []
     static var rules: [URL: Rule] = [:]
@@ -85,13 +85,19 @@ final class Bottle: @unchecked Sendable {
     let url: URL
     var launching = false
     var status = ""
+    var initialStatus = ""
     var refreshes = 0
     var installed = false
     var replacements: [URL: URL] = [:]
+    private var languages: [URL: ProgramLocale] = [:]
+    @MainActor subscript(localeFor executable: URL) -> ProgramLocale {
+        get { languages[executable] ?? .auto }
+        set { languages[executable] = newValue }
+    }
     init(_ url: URL) { self.url = url }
     func resolvedProgramURL(for url: URL) -> URL { replacements[url] ?? url }
     @MainActor func beginLaunching(_ url: URL, status: String, progress: Double) {
-        launching = true; self.status = status
+        launching = true; initialStatus = status; self.status = status
     }
     @MainActor func updateLaunchingStatus(_ status: String, progress: Double) { self.status = status }
     @MainActor func endLaunching(_ url: URL) { launching = false }
@@ -100,11 +106,10 @@ final class Bottle: @unchecked Sendable {
         installed = FileManager.default.fileExists(atPath: url.appending(path: "client.exe").path)
     }
 }
-final class Program: @unchecked Sendable {
-    let url: URL
-    let bottle: Bottle
+@MainActor final class Program {
+    nonisolated let url: URL
+    nonisolated let bottle: Bottle
     init(_ url: URL, _ bottle: Bottle) { self.url = url; self.bottle = bottle }
-    func generateEnvironment() -> [String: String] { [:] }
     @MainActor func waitForLaunchWindow(isSteam: Bool, isEpic: Bool) {
         Events.windowWaits.append(url)
         if isEpic { Events.epicWindowWaits.append(url) }
@@ -139,7 +144,7 @@ enum GogGalaxy {
 enum Wine {
     @MainActor static func runProgram(at url: URL, bottle: Bottle,
                                       environment: [String: String], waitForExit: Bool = false) async throws {
-        Events.calls.append(Call(url: url, waitForExit: waitForExit))
+        Events.calls.append(Call(url: url, waitForExit: waitForExit, environment: environment))
         let rule = Events.rules[url] ?? Rule()
         if rule.writeClient { try Data("client".utf8).write(to: bottle.url.appending(path: "client.exe")) }
         if rule.suspendUntilCancelled { try await Task.sleep(for: .seconds(30)) }
@@ -177,6 +182,9 @@ extension Program {
             let target = try bottle("localized")
             await Program(target.url.appending(path: "Setup.MSI"), target).launch()
             print(target.status)
+            await Program(target.url.appending(path: "EpicGamesLauncher.exe"), target).launch()
+            print(target.initialStatus)
+            print(target.status)
             return
         }
 
@@ -192,6 +200,7 @@ extension Program {
         await Program(installer.url, first).launch()
         precondition(Events.calls.filter { $0.url == installer.url }.count == 1)
         let queuedProgram = Program(first.url.appending(path: "queued.exe"), first)
+        first[localeFor: queuedProgram.url] = .japanese
         let queued = Task { await queuedProgram.launch() }
         let otherProgram = Program(independent.url.appending(path: "independent.exe"), independent)
         await otherProgram.launch()
@@ -199,11 +208,13 @@ extension Program {
         precondition(!Events.calls.contains { $0.url == queuedProgram.url })
         precondition(Events.calls.contains { $0.url == otherProgram.url && !$0.waitForExit })
         print("PASS MSI waits for installer exit, coalesces duplicates and holds only its bottle slot")
+        first[localeFor: queuedProgram.url] = .french
         await gate.open()
         await installing.value
         await queued.value
         precondition(first.refreshes == 1 && first.installed && !first.launching)
         precondition(Events.calls.contains { $0.url == queuedProgram.url && !$0.waitForExit })
+        precondition(Events.calls.first { $0.url == queuedProgram.url }?.environment == ["LC_ALL": "ja_JP.UTF-8"])
         precondition(!Events.windowWaits.contains(installer.url) && Events.windowWaits.contains(queuedProgram.url))
         precondition(independent.refreshes == 0 && Events.windowWaits.contains(otherProgram.url))
         precondition(Events.runningRefreshes.contains(first.url))
@@ -275,19 +286,24 @@ extension Program {
         subprocess.run([
             args.swiftc, '-swift-version', '6', '-sdk', args.sdk,
             '-module-cache-path', str(work / 'module-cache'), '-o', str(binary),
+            str(repo / 'Flagon/Core/Bottles/ProgramLocale.swift'),
             str(repo / 'Flagon/Core/Wine/ProgramLaunchCoordinator.swift'), str(source),
         ], check=True)
         fixtures = work / 'fixtures'
         fixtures.mkdir()
         subprocess.run([str(binary), str(fixtures), 'behavior', '-AppleLanguages', '(en)'],
                        check=True, timeout=15)
-        for language in ('en', 'zh-Hans', 'zh-Hant'):
+        for language in strings['launch.preparingProgram']['localizations']:
             actual = subprocess.check_output([
                 str(binary), str(fixtures), 'status', '-AppleLanguages', '(' + language + ')',
-            ], text=True, timeout=5).strip()
-            expected = strings['menu.platformInstalling']['localizations'][language]['stringUnit']['value']
-            assert actual == expected.replace('%@', 'Setup'), (language, actual, expected)
-        print('PASS MSI status uses the real Installing localizations in English and both Chinese variants')
+            ], text=True, timeout=5).splitlines()
+            expected = [
+                strings[key]['localizations'][language]['stringUnit']['value'].replace('%@', name)
+                for key, name in [('menu.platformInstalling', 'Setup'), ('launch.preparingProgram', 'Epic Games'),
+                                  ('launch.startingProgram', 'Epic Games')]
+            ]
+            assert actual == expected, (language, actual, expected)
+        print('PASS MSI and Epic launch statuses use the compiled catalog in all supported languages')
 
 
 if __name__ == '__main__':

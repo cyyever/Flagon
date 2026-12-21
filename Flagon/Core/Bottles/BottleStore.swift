@@ -53,110 +53,37 @@ public struct BottleSettings: Codable, Equatable, Sendable {
         set { info.pins = newValue }
     }
 
-    @discardableResult
     public static func decode(from metadataURL: URL) throws -> Self {
-        guard FileManager.default.fileExists(atPath: metadataURL.path(percentEncoded: false)) else {
-            return Self()
-        }
-        let data = try Data(contentsOf: metadataURL)
-        return try PropertyListDecoder().decode(Self.self, from: data)
+        try SettingsFile<Self>(url: metadataURL).read() ?? Self()
     }
 
     func encode(to metadataURL: URL) throws {
+        try SettingsFile<Self>(url: metadataURL).save(self)
+    }
+}
+
+/// A missing file is a first launch. Leave unreadable data in place until
+/// the user explicitly saves a replacement, then preserve the original.
+struct SettingsFile<Value: Codable> {
+    let url: URL
+
+    func read() throws -> Value? {
+        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else { return nil }
+        return try PropertyListDecoder().decode(Value.self, from: Data(contentsOf: url))
+    }
+
+    func save(_ value: Value) throws {
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .xml
-        let data = try encoder.encode(self)
-        try writeSettingsPropertyList(data, to: metadataURL, as: Self.self)
-    }
-}
-
-public enum Locales: String, Codable, CaseIterable, Sendable {
-    case auto = ""
-    case german = "de_DE.UTF-8"
-    case english = "en_US"
-    case spanish = "es_ES.UTF-8"
-    case french = "fr_FR.UTF-8"
-    case italian = "it_IT.UTF-8"
-    case japanese = "ja_JP.UTF-8"
-    case korean = "ko_KR.UTF-8"
-    case russian = "ru_RU.UTF-8"
-    case ukranian = "uk_UA.UTF-8"
-    case thai = "th_TH.UTF-8"
-    case chineseSimplified = "zh_CN.UTF-8"
-    case chineseTraditional = "zh_TW.UTF-8"
-
-    public func pretty() -> String {
-        switch self {
-        case .auto: String(localized: "locale.auto")
-        case .german: "Deutsch"
-        case .english: "English"
-        case .spanish: "Español"
-        case .french: "Français"
-        case .italian: "Italiano"
-        case .japanese: "日本語"
-        case .korean: "한국어"
-        case .russian: "Русский"
-        case .ukranian: "Українська"
-        case .thai: "ไทย"
-        case .chineseSimplified: "简体中文"
-        case .chineseTraditional: "繁體中文"
+        let contents = try encoder.encode(value)
+        do {
+            _ = try read()
+        } catch {
+            let backup = url.appendingPathExtension("corrupt-\(UUID().uuidString)")
+            try FileManager.default.copyItem(at: url, to: backup)
         }
+        try contents.write(to: url, options: .atomic)
     }
-}
-
-public struct ProgramSettings: Codable, Equatable, Sendable {
-    public var locale: Locales = .auto
-    public var environment: [String: String] = [:]
-
-    public init() {}
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.locale = (try? container.decodeIfPresent(Locales.self, forKey: .locale)) ?? .auto
-        self.environment = (try? container.decodeIfPresent([String: String].self, forKey: .environment)) ?? [:]
-    }
-
-    static func decode(from settingsURL: URL) throws -> Self {
-        guard FileManager.default.fileExists(atPath: settingsURL.path(percentEncoded: false)) else {
-            return Self()
-        }
-        let data = try Data(contentsOf: settingsURL)
-        return try PropertyListDecoder().decode(Self.self, from: data)
-    }
-
-    func encode(to settingsURL: URL) throws {
-        try FileManager.default.createDirectory(
-            at: settingsURL.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
-        let encoder = PropertyListEncoder()
-        encoder.outputFormat = .xml
-        let data = try encoder.encode(self)
-        try writeSettingsPropertyList(data, to: settingsURL, as: Self.self)
-    }
-}
-
-func writeSettingsPropertyList<Settings: Decodable>(
-    _ data: Data,
-    to url: URL,
-    as type: Settings.Type
-) throws {
-    let fileManager = FileManager.default
-    if fileManager.fileExists(atPath: url.path(percentEncoded: false)) {
-        let existingValid: Bool
-        if let existingData = try? Data(contentsOf: url),
-           (try? PropertyListDecoder().decode(type, from: existingData)) != nil
-        {
-            existingValid = true
-        } else {
-            existingValid = false
-        }
-        if !existingValid {
-            let backupURL = url.appendingPathExtension("corrupt-\(UUID().uuidString)")
-            try fileManager.copyItem(at: url, to: backupURL)
-        }
-    }
-    try data.write(to: url, options: .atomic)
 }
 
 public struct BottleData: Sendable {
@@ -183,15 +110,18 @@ public struct BottleData: Sendable {
         }
 
         let fileManager = FileManager.default
-        guard let entries = try? fileManager.contentsOfDirectory(
-            at: directory,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles]
-        ) else {
+        guard
+            let entries = try? fileManager.contentsOfDirectory(
+                at: directory,
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles]
+            )
+        else {
             return []
         }
 
-        let subdirectories = entries
+        let subdirectories =
+            entries
             .filter { entry in
                 var isDirectory: ObjCBool = false
                 let resolvedPath = entry.resolvingSymlinksInPath().standardizedFileURL.path(percentEncoded: false)

@@ -7,10 +7,10 @@ ICD, Wine or library-path overrides. An isolated HOME contains a deliberately
 stale global ICD registration; the runtime must use only its bundled driver.
 """
 
+import getpass
 import json
 import os
 from pathlib import Path
-import pwd
 import shutil
 import subprocess
 import sys
@@ -43,7 +43,7 @@ def main():
     home, prefix, temporary = work / "Isolated Home", work / "Fresh Prefix", work / "Temporary Files"
     for path in (home, temporary):
         path.mkdir()
-    user = pwd.getpwuid(os.getuid()).pw_name
+    user = getpass.getuser()
     environment = {"PATH": "/usr/bin:/bin", "HOME": str(home), "USER": user, "LOGNAME": user,
                    "TMPDIR": str(temporary), "XDG_CONFIG_HOME": str(home / ".config"),
                    "XDG_DATA_HOME": str(home / ".local/share"), "LANG": "en_US.UTF-8",
@@ -76,7 +76,7 @@ def main():
                 # -k returns 1 when the last client already let the server exit.
                 subprocess.run([str(server), "-k"], env=environment, capture_output=True, timeout=20)
                 subprocess.run([str(server), "-w"], env=environment, capture_output=True, timeout=20, check=True)
-                assert not runtime_processes(relocated, work / "No Legacy Runtime"), "Runtime did not stop before moving"
+                assert not runtime_processes(relocated), "Runtime did not stop before moving"
                 old_locations.append(str(relocated))
                 destination = work / "Moved Again With Spaces/Flagon.app"
                 destination.parent.mkdir()
@@ -98,7 +98,7 @@ def main():
                     try:
                         deadline = time.monotonic() + 60
                         while process.poll() is None and time.monotonic() < deadline:
-                            observed_processes.update(runtime_processes(relocated, work / "No Legacy Runtime"))
+                            observed_processes.update(runtime_processes(relocated))
                             snapshot = subprocess.run(["/usr/sbin/lsof", "-Fn", "-p", str(process.pid)],
                                                       capture_output=True, text=True, timeout=10)
                             mapped.update(line[1:] for line in snapshot.stdout.splitlines() if line.startswith("n"))

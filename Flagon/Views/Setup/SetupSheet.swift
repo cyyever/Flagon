@@ -77,7 +77,7 @@ struct SetupView: View {
             Text("setup.title")
                 .font(FlagonTheme.titleFont(size: 20))
 
-            Text("setup.subtitle")
+            Text("setup.rosetta.subtitle")
                 .font(FlagonTheme.captionFont())
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -122,7 +122,7 @@ struct SetupView: View {
                     .keyboardShortcut(.cancelAction)
                 }
 
-                Button(rosettaInstalled ? "setup.done" : "setup.next") {
+                Button(rosettaInstalled ? "setup.done" : "setup.rosetta.install") {
                     if rosettaInstalled {
                         showSetup = false
                     } else {
@@ -138,11 +138,6 @@ struct SetupView: View {
         VStack(spacing: 8) {
             Text("setup.rosetta")
                 .font(FlagonTheme.titleFont(size: 14))
-
-            Text("setup.rosetta.subtitle")
-                .font(FlagonTheme.captionFont())
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
 
             ProgressView()
                 .controlSize(.small)

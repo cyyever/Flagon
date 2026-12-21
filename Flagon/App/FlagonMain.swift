@@ -5,49 +5,38 @@ import SwiftUI
 
 @main
 struct FlagonApp: App {
-    @PropertyState private var showSetup: Bool = false
-    @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
-    @Environment(\.openURL) var openURL
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
-        WindowGroup("Flagon") {
-            ContentView(showSetup: $showSetup)
-                .font(FlagonTheme.titleFont(size: 13, weight: .regular))
-                .frame(minWidth: 520, minHeight: 380)
-                .tint(FlagonTheme.goldAccent)
+        Window("Flagon", id: "library") {
+            ContentView()
                 .environmentObject(BottleVM.shared)
-                .onAppear {
-                    NSWindow.allowsAutomaticWindowTabbing = false
-                    Task.detached(priority: .utility) {
-                        Self.pruneOldLogs()
-                    }
-                }
+                .font(FlagonTheme.titleFont(size: 13, weight: .regular))
+                .tint(FlagonTheme.goldAccent)
+                .frame(minWidth: 520, minHeight: 380)
         }
+        .handlesExternalEvents(matching: ["*"])
         .defaultSize(width: 740, height: 500)
-        .handlesExternalEvents(matching: ["{same path of URL?}"])
         .commands {
             CommandGroup(replacing: .appInfo) {
-                Button("About Flagon") {
-                    Self.showAboutPanel()
-                }
+                Button("About Flagon", action: Self.showAboutPanel)
             }
-            CommandGroup(replacing: .newItem) {}
             CommandGroup(after: .importExport) {
                 Button("open.logs") {
-                    Self.openLogsFolder()
+                    do {
+                        try FileManager.default.createDirectory(at: Wine.logsFolder, withIntermediateDirectories: true)
+                        NSWorkspace.shared.open(Wine.logsFolder)
+                    } catch {
+                        NSApp.presentError(error)
+                    }
                 }
-                .keyboardShortcut("L", modifiers: [.command])
-
-                Button("Stop All Apps") {
-                    Self.killBottles()
-                }
-                .keyboardShortcut("K", modifiers: [.command, .shift])
+                .keyboardShortcut("l")
+                Button("Stop All Apps", action: Self.killBottles)
+                    .keyboardShortcut("k", modifiers: [.command, .shift])
             }
             CommandGroup(replacing: .help) {
-                Button("help.github") {
-                    if let url = URL(string: "https://github.com/cyyever/Flagon") {
-                        openURL(url)
-                    }
+                if let project = URL(string: "https://github.com/cyyever/Flagon") {
+                    Link("help.github", destination: project)
                 }
             }
         }
@@ -64,7 +53,10 @@ struct FlagonApp: App {
         paragraphStyle.alignment = .center
 
         let credits = NSAttributedString(
-            string: "\"Don't leave your golden flagon staring at the moon with nothing inside.\"\n— Li Bai (trans. Arthur Cooper)",
+            string: """
+                "Don't leave your golden flagon staring at the moon with nothing inside."
+                — Li Bai (trans. Arthur Cooper)
+                """,
             attributes: [
                 .font: FlagonTheme.captionNSFont(size: 11),
                 .foregroundColor: NSColor.secondaryLabelColor,
@@ -102,24 +94,22 @@ struct FlagonApp: App {
         }
     }
 
-    static func openLogsFolder() {
-        NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: Wine.logsFolder.path)
-    }
-
     nonisolated static func pruneOldLogs() {
         let fileManager = FileManager.default
-        guard let entries = try? fileManager.contentsOfDirectory(
-            at: Wine.logsFolder,
-            includingPropertiesForKeys: [.creationDateKey],
-            options: [.skipsHiddenFiles]
-        ) else {
+        guard
+            let entries = try? fileManager.contentsOfDirectory(
+                at: Wine.logsFolder,
+                includingPropertiesForKeys: [.creationDateKey],
+                options: [.skipsHiddenFiles]
+            )
+        else {
             return
         }
 
         let cutoff = Date.now.addingTimeInterval(-7 * 24 * 60 * 60)
         for url in entries where url.pathExtension == "log" {
             guard let createdAt = try? url.resourceValues(forKeys: [.creationDateKey]).creationDate,
-                  createdAt < cutoff
+                createdAt < cutoff
             else {
                 continue
             }

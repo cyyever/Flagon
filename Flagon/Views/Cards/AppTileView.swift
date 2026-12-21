@@ -6,28 +6,25 @@ import UniformTypeIdentifiers
 
 struct PinView: View {
     @ObservedObject var bottle: Bottle
-    @StateObject private var program: Program
+    private let program: Program
     let pin: PinnedProgram
     @Binding var path: NavigationPath
 
     @Environment(\.colorScheme) private var colorScheme
 
-    @PropertyState private var name: String
+    private var name: String { pin.name }
+
     @PropertyState private var icon: NSImage?
     @PropertyState private var isHovered = false
     @PropertyState private var isDropTargeted = false
     @PropertyState private var showingRenameSheet = false
     @PropertyState private var pourStartDate: Date = .now
 
-    private static let transientInstallerTokens = ["setup", "install", "patch", "update", "unins"]
-    nonisolated private static let droppableExtensions: Set<String> = ["exe", "msi", "bat"]
-
     init(bottle: Bottle, programURL: URL, pin: PinnedProgram, path: Binding<NavigationPath>) {
         self.bottle = bottle
-        self._program = StateObject(wrappedValue: Program(url: programURL, bottle: bottle))
+        self.program = Program(url: programURL, bottle: bottle)
         self.pin = pin
         self._path = path
-        self._name = PropertyState(initialValue: pin.name)
     }
 
     private var isLaunching: Bool {
@@ -108,15 +105,12 @@ struct PinView: View {
             .onDrop(of: [.fileURL], isTargeted: $isDropTargeted, perform: handleDrop)
             .contextMenu { tileContextMenu }
             .sheet(isPresented: $showingRenameSheet) {
-                RenameView("rename.pin.title", name: name) { newName in
-                    renamePin(to: newName)
-                }
+                RenameSheet(currentName: name, onSave: program.renamePin)
             }
-            .onChange(of: pin.name) { _, newValue in name = newValue }
             .onChange(of: isLaunching) { _, launching in
                 if launching { pourStartDate = .now }
             }
-            .task(id: program.url) { await loadIcon() }
+            .task(id: program.url) { icon = await program.loadIcon() }
             .accessibilityElement(children: .ignore)
             .accessibilityIdentifier("pin." + (pin.url?.lastPathComponent ?? pin.name))
             .accessibilityLabel(name)
@@ -240,89 +234,28 @@ struct PinView: View {
         }
     }
 
-    private func loadIcon() async {
-        let peFile = program.peFile
-        let cgImage = await Task.detached(priority: .utility) { () -> CGImage? in
-            guard let image = peFile?.bestIcon(),
-                  image.isValid,
-                  image.size.width > 0,
-                  image.size.height > 0
-            else {
-                return nil
-            }
-            return image.cgImage(forProposedRect: nil, context: nil, hints: nil)
-        }.value
-        if !Task.isCancelled {
-            icon = cgImage.map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
-        }
-    }
-
     private func launchIfIdle() {
         guard !isLaunching, !isRunning else { return }
         program.run()
     }
 
-    private func renamePin(to newName: String) {
-        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        name = trimmed
-        let target = BottlePaths.identity(program.url)
-        if let index = bottle.settings.pins.firstIndex(where: {
-            $0.url.map { BottlePaths.identity($0) == target } ?? false
-        }) {
-            bottle.settings.pins[index].name = trimmed
-        }
-    }
-
     private func chooseAndRunCompanionFile() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [
-            UTType.exe,
-            UTType(exportedAs: "com.microsoft.msi-installer"),
-        ]
-        let driveC = bottle.url.appending(path: "drive_c", directoryHint: .isDirectory)
-        if FileManager.default.fileExists(atPath: driveC.path(percentEncoded: false)) {
-            panel.directoryURL = driveC
-        }
-        panel.begin { result in
-            guard result == .OK, let fileURL = panel.url else { return }
-            launchCompanionFile(fileURL)
+        let drive = bottle.url.appending(path: "drive_c", directoryHint: .isDirectory)
+        ProgramFile.choose(in: drive) { file in
+            file.prepare(in: bottle).run()
         }
     }
 
     private func handleDrop(providers: [NSItemProvider]) -> Bool {
-        var accepted = false
-        for provider in providers where provider.canLoadObject(ofClass: URL.self) {
-            accepted = true
-            _ = provider.loadObject(ofClass: URL.self) { droppedURL, _ in
-                guard let droppedURL,
-                      droppedURL.isFileURL,
-                      Self.droppableExtensions.contains(droppedURL.pathExtension.lowercased())
-                else {
-                    return
-                }
+        let sources = providers.filter { $0.canLoadObject(ofClass: URL.self) }
+        for source in sources {
+            _ = source.loadObject(ofClass: URL.self) { url, _ in
+                guard let url, let file = ProgramFile(url) else { return }
                 Task { @MainActor in
-                    launchCompanionFile(droppedURL)
+                    file.prepare(in: bottle).run()
                 }
             }
         }
-        return accepted
-    }
-
-    private func launchCompanionFile(_ fileURL: URL) {
-        let companion = Program(url: fileURL, bottle: bottle)
-        if Self.shouldAutoPin(fileURL) {
-            companion.pin(name: fileURL.deletingPathExtension().lastPathComponent)
-        }
-        companion.run()
-    }
-
-    private static func shouldAutoPin(_ url: URL) -> Bool {
-        guard url.pathExtension.lowercased() == "exe" else { return false }
-        let lower = url.lastPathComponent.lowercased()
-        return !transientInstallerTokens.contains { lower.contains($0) }
+        return !sources.isEmpty
     }
 }

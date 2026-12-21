@@ -12,13 +12,85 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "固定"
+            "value": "置顶"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "固定"
+            "value": "釘選"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ピン留め"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "고정"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закрепить"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закріпити"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anheften"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Épingler"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fijar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fixar"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fissa"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przypnij"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sabitle"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ปักหมุด"
           }
         }
       }
@@ -41,6 +113,78 @@
           "stringUnit": {
             "state": "translated",
             "value": "已安裝的平台"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "インストール済みのプラットフォーム"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "설치한 플랫폼"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установленные платформы"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Встановлені платформи"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installierte Plattformen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plateformes installées"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plataformas instaladas"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plataformas instaladas"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Piattaforme installate"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zainstalowane platformy"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yüklü platformlar"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แพลตฟอร์มที่ติดตั้ง"
           }
         }
       }
@@ -802,53 +946,91 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quit the running Epic Games Launcher or stop its bottle before launching it again."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "実行中の Epic Games Launcher を終了するか、ボトルを停止してからもう一度起動してください。"
+            "value": "Quit Epic Games Launcher before trying again. If it won’t quit, stop its bottle."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请先退出正在运行的 Epic Games 启动器或停止该 Bottle，再重新启动。"
+            "value": "请先退出 Epic Games Launcher。无法退出时，请停止 Bottle 再试。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "請先結束正在執行的 Epic Games 啟動器或停止該 Bottle，再重新啟動。"
-          }
-        }
-      }
-    },
-    "alert.epicRunning.message": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Epic Games Launcher is already running"
+            "value": "請先結束 Epic Games Launcher。無法結束時，請停止 Bottle 後重試。"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Epic Games Launcher はすでに実行中です"
+            "value": "Epic Games Launcher を終了してから再試行してください。終了できない場合は Bottle を停止してください。"
           }
         },
-        "zh-Hans": {
+        "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Epic Games 启动器已在运行"
+            "value": "Epic Games Launcher를 종료한 후 다시 시도하세요. 종료할 수 없으면 Bottle을 중지하세요."
           }
         },
-        "zh-Hant": {
+        "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Epic Games 啟動器已在執行"
+            "value": "Закройте Epic Games Launcher или остановите его окружение в Flagon, затем повторите попытку."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закрийте Epic Games Launcher або зупиніть його середовище у Flagon, а потім спробуйте ще раз."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beende den Epic Games Launcher und versuche es erneut. Falls er sich nicht beenden lässt, stoppe seine Bottle."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quittez Epic Games Launcher et réessayez. Si le lanceur ne se ferme pas, arrêtez sa bouteille."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cierra Epic Games Launcher e inténtalo de nuevo. Si no se cierra, detén su botella."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feche o Epic Games Launcher ou interrompa a execução da garrafa antes de tentar novamente."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiudi Epic Games Launcher e riprova. Se non si chiude, arresta la sua bottiglia."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zamknij Epic Games Launcher i spróbuj ponownie. Jeśli nie można zamknąć programu, zatrzymaj jego butelkę."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Epic Games Launcher’ı kapatıp yeniden deneyin. Uygulama kapanmazsa şişeyi durdurun."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ปิด Epic Games Launcher แล้วลองอีกครั้ง หากปิดไม่ได้ ให้หยุด Bottle"
           }
         }
       }
@@ -947,96 +1129,96 @@
         }
       }
     },
-    "alert.steamRunning.message": {
+    "alert.alreadyRunning": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Steam is already running"
+            "value": "%@ is already running"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Steam 已在运行"
+            "value": "%@ 已在运行"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "Steam 已在執行"
+            "value": "%@ 已在執行"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Steam はすでに実行中です"
+            "value": "%@ はすでに実行中です"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Steam이 이미 실행 중입니다"
+            "value": "%@ 실행 중"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Steam уже запущен"
+            "value": "%@ уже запущен"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Steam уже запущено"
+            "value": "%@ уже запущено"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Steam läuft bereits"
+            "value": "%@ läuft bereits"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Steam est déjà en cours d’exécution"
+            "value": "%@ est déjà en cours d’exécution"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Steam ya está en ejecución"
+            "value": "%@ ya está en ejecución"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Steam já está em execução"
+            "value": "O %@ já está em execução"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Steam è già in esecuzione"
+            "value": "%@ è già in esecuzione"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Steam jest już uruchomiony"
+            "value": "%@ jest już uruchomiony"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Steam zaten çalışıyor"
+            "value": "%@ zaten çalışıyor"
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "Steam กำลังทำงานอยู่แล้ว"
+            "value": "%@ กำลังทำงานอยู่แล้ว"
           }
         }
       }
@@ -1793,124 +1975,96 @@
         }
       }
     },
-    "launch.preparingEpic": {
+    "launch.preparingProgram": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Preparing Epic Games…"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Epic Games を準備中…"
+            "value": "Preparing %@…"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在准备启动 Epic Games…"
+            "value": "正在准备启动 %@…"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在準備啟動 Epic Games…"
-          }
-        }
-      }
-    },
-    "launch.preparingSteam": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Preparing Steam…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在准备启动 Steam…"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在準備啟動 Steam…"
+            "value": "正在準備啟動 %@…"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Steam を準備中…"
+            "value": "%@ を準備中…"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Steam 준비 중…"
+            "value": "%@ 준비 중…"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Подготовка Steam…"
+            "value": "Подготовка %@…"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Підготовка Steam…"
+            "value": "Підготовка %@…"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Steam wird vorbereitet…"
+            "value": "%@ wird vorbereitet…"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Préparation de Steam…"
+            "value": "Préparation de %@…"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Preparando Steam…"
+            "value": "Preparando %@…"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Preparando o Steam…"
+            "value": "Preparando o %@…"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Preparazione di Steam…"
+            "value": "Preparazione di %@…"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Przygotowywanie Steam…"
+            "value": "Przygotowywanie %@…"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Steam hazırlanıyor…"
+            "value": "%@ hazırlanıyor…"
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "กำลังเตรียม Steam…"
+            "value": "กำลังเตรียม %@…"
           }
         }
       }
@@ -2099,128 +2253,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "กำลังเริ่ม %@…"
-          }
-        }
-      }
-    },
-    "launch.startingEpic": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Starting Epic Games…"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Epic Games を起動中…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在启动 Epic Games…"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在啟動 Epic Games…"
-          }
-        }
-      }
-    },
-    "launch.startingSteam": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Starting Steam…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在启动 Steam…"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在啟動 Steam…"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Steam を起動中…"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Steam 실행 중…"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Запуск Steam…"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Запуск Steam…"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Steam wird gestartet…"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lancement de Steam…"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Iniciando Steam…"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Iniciando o Steam…"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Avvio di Steam…"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Uruchamianie Steam…"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Steam başlatılıyor…"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "กำลังเริ่ม Steam…"
           }
         }
       }
@@ -3541,96 +3573,96 @@
         }
       }
     },
-    "setup.next": {
+    "setup.rosetta.install": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Next"
+            "value": "Install Rosetta"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "下一步"
+            "value": "安装 Rosetta"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "下一步"
+            "value": "安裝 Rosetta"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "次へ"
+            "value": "Rosetta をインストール"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "다음"
+            "value": "Rosetta 설치"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Далее"
+            "value": "Установить Rosetta"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Далі"
+            "value": "Встановити Rosetta"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Weiter"
+            "value": "Rosetta installieren"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Suivant"
+            "value": "Installer Rosetta"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Siguiente"
+            "value": "Instalar Rosetta"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Avançar"
+            "value": "Instalar Rosetta"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Avanti"
+            "value": "Installa Rosetta"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dalej"
+            "value": "Zainstaluj pakiet Rosetta"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "İleri"
+            "value": "Rosetta’yı yükle"
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "ถัดไป"
+            "value": "ติดตั้ง Rosetta"
           }
         }
       }
@@ -3922,91 +3954,91 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rosetta 2 installation failed. Please install it manually."
+            "value": "Rosetta installation didn’t finish. Try again."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rosetta 2 安装失败，请手动安装。"
+            "value": "Rosetta 安装未完成，请重试。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rosetta 2 安裝失敗，請手動安裝。"
+            "value": "Rosetta 安裝未完成，請重試。"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rosetta 2 のインストールに失敗しました。手動でインストールしてください。"
+            "value": "Rosetta をインストールできませんでした。再試行してください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rosetta 2 설치에 실패했습니다. 직접 설치해 주세요."
+            "value": "Rosetta 설치에 실패했습니다. 다시 시도해 주세요."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Не удалось установить Rosetta 2. Пожалуйста, установите вручную."
+            "value": "Не удалось установить Rosetta. Повторите попытку."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Не вдалося встановити Rosetta 2. Будь ласка, встановіть вручну."
+            "value": "Не вдалося встановити Rosetta. Спробуйте ще раз."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rosetta 2 konnte nicht installiert werden. Bitte manuell installieren."
+            "value": "Rosetta konnte nicht installiert werden. Versuche es erneut."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Échec de l’installation de Rosetta 2. Veuillez l’installer manuellement."
+            "value": "L’installation de Rosetta a échoué. Réessayez."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Error al instalar Rosetta 2. Instálalo manualmente."
+            "value": "No se pudo instalar Rosetta. Vuelve a intentarlo."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Falha ao instalar o Rosetta 2. Instale manualmente."
+            "value": "Não foi possível instalar o Rosetta. Tente novamente."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Installazione di Rosetta 2 non riuscita. Installalo manualmente."
+            "value": "Impossibile installare Rosetta. Riprova."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Instalacja Rosetta 2 nie powiodła się. Zainstaluj ręcznie."
+            "value": "Instalacja pakietu Rosetta nie powiodła się. Spróbuj ponownie."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rosetta 2 yüklenemedi. Lütfen manuel olarak yükleyin."
+            "value": "Rosetta kurulamadı. Yeniden deneyin."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "ติดตั้ง Rosetta 2 ไม่สำเร็จ กรุณาติดตั้งด้วยตนเอง"
+            "value": "ติดตั้ง Rosetta ไม่สำเร็จ โปรดลองอีกครั้ง"
           }
         }
       }
@@ -4016,185 +4048,91 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rosetta allows x86 code, like Wine, to run on your Mac."
+            "value": "Flagon needs Rosetta to run Wine."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rosetta 让您的 Mac 可以运行 Wine 等 x86 架构的程序。"
+            "value": "Flagon 运行 Wine 时需要 Rosetta。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rosetta 讓您的 Mac 可以執行 Wine 等 x86 架構的程式。"
+            "value": "Flagon 執行 Wine 時需要 Rosetta。"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rosetta により、Wine などの x86 コードを Mac 上で実行できます。"
+            "value": "Wine の実行には Rosetta が必要です。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rosetta를 사용하면 Mac에서 Wine 같은 x86 코드를 실행할 수 있습니다."
+            "value": "Flagon에서 Wine을 실행할 때 Rosetta가 필요합니다."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rosetta позволяет запускать x86-код, такой как Wine, на вашем Mac."
+            "value": "Для запуска Wine в Flagon нужна Rosetta."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rosetta дозволяє запускати x86-код, як-от Wine, на вашому Mac."
+            "value": "Для запуску Wine у Flagon потрібна Rosetta."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rosetta ermöglicht die Ausführung von x86-Code wie Wine auf Ihrem Mac."
+            "value": "Flagon benötigt Rosetta, um Wine auszuführen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rosetta permet d’exécuter du code x86, comme Wine, sur votre Mac."
+            "value": "Flagon a besoin de Rosetta pour exécuter Wine."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rosetta permite ejecutar código x86, como Wine, en tu Mac."
+            "value": "Flagon necesita Rosetta para ejecutar Wine."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Rosetta permite executar código x86, como o Wine, no seu Mac."
+            "value": "O Flagon precisa do Rosetta para executar o Wine."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rosetta consente di eseguire codice x86, come Wine, sul tuo Mac."
+            "value": "Flagon richiede Rosetta per eseguire Wine."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rosetta umożliwia uruchamianie kodu x86, takiego jak Wine, na Macu."
+            "value": "Flagon potrzebuje pakietu Rosetta do uruchomienia Wine."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rosetta, Wine gibi x86 kodlarının Mac'inizde çalışmasını sağlar."
+            "value": "Flagon, Wine’ı çalıştırmak için Rosetta’ya ihtiyaç duyar."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rosetta ช่วยให้ Mac ของคุณรันโค้ด x86 อย่าง Wine ได้"
-          }
-        }
-      }
-    },
-    "setup.subtitle": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Manage Flagon's required dependencies."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "管理 Flagon 所需依赖。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "管理 Flagon 所需相依元件。"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Flagon に必要な依存コンポーネントを管理します。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Flagon에 필요한 구성 요소를 관리합니다."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Управление необходимыми компонентами Flagon."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Керування необхідними компонентами Flagon."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Erforderliche Abhängigkeiten für Flagon verwalten."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gérer les dépendances requises par Flagon."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Administra las dependencias necesarias de Flagon."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gerencie as dependências necessárias do Flagon."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gestisci le dipendenze richieste da Flagon."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zarządzaj wymaganymi zależnościami Flagon."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Flagon için gerekli bağımlılıkları yönetin."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "จัดการส่วนประกอบที่จำเป็นสำหรับ Flagon"
+            "value": "Flagon ต้องใช้ Rosetta ในการรัน Wine"
           }
         }
       }

@@ -27,7 +27,6 @@ class InstallTests(unittest.TestCase):
         self.source.mkdir(parents=True)
         (self.source / 'marker').write_text('new')
         self.destination = self.root / 'Applications/Flagon.app'
-        self.legacy = self.root / 'Libraries/Wine'
         # Transaction tests isolate validation; the real bundle is verified separately at installation.
         self.validator = mock.patch.object(INSTALL, 'validate_bundle', return_value={'FlagonBuildSHA': 'test'})
         self.validator.start()
@@ -42,7 +41,7 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(list(self.destination.parent.glob('.Flagon.install-*.app')), [])
 
     def install(self):
-        INSTALL.install(self.source, self.destination, self.legacy)
+        INSTALL.install(self.source, self.destination)
 
     def start_fixture(self, executable):
         executable.parent.mkdir(parents=True, exist_ok=True)
@@ -101,22 +100,21 @@ class InstallTests(unittest.TestCase):
         self.old_app()
         executable = self.destination / 'Contents/Helpers/Game.app/Contents/MacOS/wine'
         process = self.start_fixture(executable)
-        self.assertIn((process.pid, executable), INSTALL.runtime_processes(self.destination, self.legacy))
+        self.assertIn((process.pid, executable), INSTALL.runtime_processes(self.destination))
         with self.assertRaisesRegex(INSTALL.InstallError, 'still running'):
             self.install()
         self.assert_old_preserved()
 
-    def test_busy_legacy_runtime(self):
+    def test_external_wine_does_not_block_install(self):
         self.old_app()
-        self.start_fixture(self.legacy / 'bin/wineserver')
-        with self.assertRaisesRegex(INSTALL.InstallError, 'still running'):
-            self.install()
-        self.assert_old_preserved()
+        self.start_fixture(self.root / 'Libraries/Wine/bin/wineserver')
+        self.install()
+        self.assertEqual((self.destination / 'marker').read_text(), 'new')
 
     def test_similar_path_is_not_busy(self):
         self.old_app()
         self.start_fixture(self.destination / 'Contents/Helpers/Game.app-extra/Contents/MacOS/wine')
-        self.assertEqual(INSTALL.runtime_processes(self.destination, self.legacy), [])
+        self.assertEqual(INSTALL.runtime_processes(self.destination), [])
 
     def test_post_quit_runtime_check(self):
         self.old_app()

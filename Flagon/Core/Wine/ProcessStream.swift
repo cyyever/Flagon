@@ -8,30 +8,26 @@ import OSLog
 /// state is confined to queue; pipe reads never wait for descendants to close stdout.
 final class ProcessStream: @unchecked Sendable {
     private let process: Process
-    private let name: String
     private let log: FileHandle?
     private let queue = DispatchQueue(label: "dev.cyyever.Flagon.command-output", qos: .utility)
     private let pipes = [Pipe(), Pipe()]
     private var sources: [Int: DispatchSourceRead] = [:]
     private var observedPipes: Set<Int> = []
     private var pendingUTF8 = [Data(), Data()]
-    private var continuation: AsyncStream<ProcessOutput>.Continuation?
+    private var continuation: AsyncStream<ProcessEvent>.Continuation?
     private var exited = false
     private var finished = false
 
-    init(process: Process, name: String, log: FileHandle?) {
+    init(process: Process, log: FileHandle? = nil) {
         self.process = process
-        self.name = name
         self.log = log
     }
 
-    func run() throws -> AsyncStream<ProcessOutput> {
-        let stream = AsyncStream<ProcessOutput> { continuation in
-            self.continuation = continuation
-            continuation.onTermination = { [weak self] reason in
-                guard case .cancelled = reason else { return }
-                self?.cancel()
-            }
+    func run() throws -> AsyncStream<ProcessEvent> {
+        let (stream, sink) = AsyncStream.makeStream(of: ProcessEvent.self)
+        continuation = sink
+        sink.onTermination = { [weak self] reason in
+            if case .cancelled = reason { self?.cancel() }
         }
         try queue.sync {
             do {
@@ -43,9 +39,12 @@ final class ProcessStream: @unchecked Sendable {
                 process.terminationHandler = { [self] _ in
                     queue.async { self.didExit() }
                 }
+                log?.writeInfo(for: process)
                 try process.run()
                 for pipe in pipes { try? pipe.fileHandleForWriting.close() }
-                continuation?.yield(.started(process))
+                let pid = process.processIdentifier
+                Logger.wineKit.info("Started process \(pid)")
+                sink.yield(.started(pid: pid))
             } catch {
                 finish(reportExit: false)
                 throw error
@@ -108,7 +107,7 @@ final class ProcessStream: @unchecked Sendable {
         // swiftlint:disable:next optional_data_string_conversion
         let text = String(decoding: data.prefix(end), as: UTF8.self)
         pendingUTF8[index] = Data(data.dropFirst(end))
-        continuation?.yield(index == 0 ? .message(text) : .error(text))
+        continuation?.yield(.output(index == 0 ? .stdout : .stderr, text))
     }
 
     private func closePipe(_ index: Int) {
@@ -153,8 +152,10 @@ final class ProcessStream: @unchecked Sendable {
         }
         try? log?.close()
         if reportExit {
-            Logger.wineKit.info("Terminated \(self.name) with status \(self.process.terminationStatus)")
-            continuation?.yield(.terminated(process))
+            let pid = process.processIdentifier
+            let status = process.terminationStatus
+            Logger.wineKit.info("Process \(pid) ended with status \(status)")
+            continuation?.yield(.finished(ProcessExit(process)))
         }
         continuation?.finish()
         continuation = nil

@@ -61,6 +61,8 @@ int main(int argc, char **argv) {
 import Foundation
 import OSLog
 public final class Bottle: @unchecked Sendable {
+    struct Settings { let name = "Fixture" }
+    let settings = Settings()
     public let url: URL
     var visibleProgramURLs: [URL] { [] }
     init(_ url: URL) { self.url = url }
@@ -68,23 +70,19 @@ public final class Bottle: @unchecked Sendable {
 }
 struct WineRuntime {
     let wineURL: URL
+    let manifest = (runtimeID: "test", buildType: "test", wineVersion: "test")
     var wineserverURL: URL { wineURL }
     static func bundled() throws -> WineRuntime {
         WineRuntime(wineURL: URL(fileURLWithPath: CommandLine.arguments[1]))
     }
 }
 enum AppLauncherWrapper {
-    static func displayName(for programURL: URL, in bottle: Bottle) -> String {
+    @MainActor static func displayName(for programURL: URL, in bottle: Bottle) -> String {
         programURL.deletingPathExtension().lastPathComponent
     }
     static func prepare(displayName: String, runtime: WineRuntime) throws -> URL {
         runtime.wineURL
     }
-}
-extension FileHandle {
-    func writeInfo(for process: Process) {}
-    func writeInfo(for bottle: Bottle) {}
-    func writeAppHeader() {}
 }
 final class WeakProcess: @unchecked Sendable {
     weak var value: Process?
@@ -93,24 +91,35 @@ final class WeakProcess: @unchecked Sendable {
 struct Result {
     var output = ""
     var error = ""
-    var status: Int32?
+    var exit: ProcessExit?
     let reference: WeakProcess
 }
 @main struct Probe {
     static func run(_ argument: String, log: FileHandle? = nil) async throws -> Result {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
-        process.arguments = [argument]
+        process.arguments = [argument, "private-argument"]
+        process.environment = ["PRIVATE_VARIABLE": "private-value"]
         var result = Result(reference: WeakProcess(process))
         var started = false
-        for await event in try process.runStream(name: "fixture", fileHandle: log) {
+        for await event in try ProcessStream(process: process, log: log).run() {
+            precondition(result.exit == nil, "unexpected event after exit")
             switch event {
-            case .started: precondition(!started); started = true
-            case .message(let value): precondition(started); result.output += value
-            case .error(let value): precondition(started); result.error += value
-            case .terminated(let completed): result.status = completed.terminationStatus
+            case .started(let pid):
+                precondition(!started && pid > 0 && pid == process.processIdentifier)
+                started = true
+            case .output(let channel, let value):
+                precondition(started)
+                switch channel {
+                case .stdout: result.output += value
+                case .stderr: result.error += value
+                }
+            case .finished(let resultCode):
+                precondition(started)
+                result.exit = resultCode
             }
         }
+        precondition(result.exit != nil)
         return result
     }
     static func descriptors() -> Int { (0..<1024).filter { fcntl(Int32($0), F_GETFD) != -1 }.count }
@@ -199,9 +208,15 @@ struct Result {
         FileManager.default.createFile(atPath: logURL.path, contents: nil)
         let log = try FileHandle(forWritingTo: logURL)
         let unicode = try await run("unicode", log: log)
-        precondition(unicode.output == "中é\n�" && unicode.error == "stderr tail" && unicode.status == 7)
+        precondition(unicode.output == "中é\n�" && unicode.error == "stderr tail" && unicode.exit == .exited(7))
         let logged = try Data(contentsOf: logURL)
         precondition(logged.contains(0xff))
+        let text = String(decoding: logged, as: UTF8.self)
+        precondition(text.contains("2 arguments") && text.contains("1 explicit environment"))
+        for secret in ["private-argument", "PRIVATE_VARIABLE", "private-value"] {
+            precondition(!text.contains(secret), "raw launch metadata leaked into the log")
+        }
+        print("PASS launch log omits command line and environment values")
         print("PASS split UTF-8, malformed output, stderr tail and exit status")
         let start = ContinuousClock.now
         let inherited = try await run("descendant")
@@ -214,7 +229,7 @@ struct Result {
         let cancellable = Process()
         cancellable.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
         cancellable.arguments = ["hold"]
-        let stream = try cancellable.runStream(name: "cancel fixture", fileHandle: nil)
+        let stream = try ProcessStream(process: cancellable).run()
         let consumer = Task { for await _ in stream {} }
         try await Task.sleep(for: .milliseconds(50))
         consumer.cancel()
@@ -235,7 +250,7 @@ struct Result {
             failed.executableURL = URL(fileURLWithPath: "/does-not-exist/flagon-test")
             references.append(WeakProcess(failed))
             do {
-                _ = try failed.runStream(name: "missing fixture", fileHandle: nil)
+                _ = try ProcessStream(process: failed).run()
                 preconditionFailure("missing executable unexpectedly started")
             } catch {}
         }
@@ -254,6 +269,7 @@ struct Result {
             '-module-cache-path', str(work / 'module-cache'), '-o', str(binary),
             str(repo / 'Flagon/Core/System/FlagonIdentity.swift'),
             str(repo / 'Flagon/Core/System/ProcessRunner.swift'),
+            str(repo / 'Flagon/Core/System/PlatformSupport.swift'),
             str(repo / 'Flagon/Core/Wine/ProcessStream.swift'),
             str(repo / 'Flagon/Core/Wine/WineExecutor.swift'),
             str(repo / 'Flagon/Core/Wine/WineProcesses.swift'),

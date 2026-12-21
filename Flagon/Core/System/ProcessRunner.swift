@@ -1,30 +1,24 @@
 // Copyright (c) 2026 cyy. All rights reserved.
 
 import Foundation
-import os.log
 
-public enum ProcessOutput: Hashable, @unchecked Sendable {
-    case started(Process)
-    case message(String)
-    case error(String)
-    case terminated(Process)
+/// Consumers can retain events without keeping a subprocess or its pipes alive.
+enum ProcessEvent: Sendable {
+    enum Channel: Sendable {
+        case stdout, stderr
+    }
+
+    case started(pid: Int32)
+    case output(Channel, String)
+    case finished(ProcessExit)
 }
 
-public extension Process {
-    func runStream(name: String, fileHandle: FileHandle?) throws -> AsyncStream<ProcessOutput> {
-        let executablePath = executableURL?.path(percentEncoded: false) ?? "<unknown>"
-        let args = arguments?.joined(separator: " ") ?? ""
-        let workingDir = currentDirectoryURL?.path(percentEncoded: false) ?? "<default>"
-        let envSummary = environment?
-            .sorted { $0.key < $1.key }
-            .map { "\($0.key)=\($0.value)" }
-            .joined(separator: ", ") ?? ""
+enum ProcessExit: Sendable, Equatable {
+    case exited(Int32)
+    case signalled(Int32)
 
-        Logger.wineKit.info(
-            "Launching process '\(name, privacy: .public)': \(executablePath, privacy: .public) \(args, privacy: .public) (cwd: \(workingDir, privacy: .public), env: \(envSummary, privacy: .public))"
-        )
-
-        fileHandle?.writeInfo(for: self)
-        return try ProcessStream(process: self, name: name, log: fileHandle).run()
+    init(_ completed: Process) {
+        let status = completed.terminationStatus
+        self = completed.terminationReason == .uncaughtSignal ? .signalled(status) : .exited(status)
     }
 }

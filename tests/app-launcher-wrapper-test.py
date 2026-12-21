@@ -20,22 +20,6 @@ def main():
         source = work / 'Probe.swift'
         source.write_text(r'''import Foundation
 
-public struct Pin: Sendable {
-    public let name: String
-    public let url: URL?
-}
-public struct BottleSettingsStub: Sendable {
-    public var pins: [Pin]
-}
-public final class Bottle: @unchecked Sendable {
-    public let url: URL
-    public var settings: BottleSettingsStub
-    public init(url: URL, pins: [Pin] = []) {
-        self.url = url
-        self.settings = BottleSettingsStub(pins: pins)
-    }
-}
-
 @main struct Probe {
     static func main() throws {
         let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
@@ -105,9 +89,18 @@ public final class Bottle: @unchecked Sendable {
         try fm.createDirectory(at: bottleURL, withIntermediateDirectories: true)
         let epicProgram = bottleURL.appending(path: "drive_c/Program Files/Epic Games/EpicGamesLauncher.exe")
         let customGame = bottleURL.appending(path: "drive_c/Games/re2.exe")
-        let bottle = Bottle(url: bottleURL, pins: [Pin(name: "Resident Evil 2", url: customGame)])
+        let bottle = Bottle(bottleUrl: bottleURL)
+        bottle.settings.pins = [PinnedProgram(name: "Resident Evil 2", url: customGame)]
         precondition(AppLauncherWrapper.displayName(for: customGame, in: bottle) == "Resident Evil 2")
         precondition(AppLauncherWrapper.displayName(for: epicProgram, in: bottle) == "Epic Games")
+        let epic = GamingPlatform.all.first { $0.id == "epic" }!
+        let original = epic.executableCandidates(in: bottleURL)[0]
+        let current = bottleURL.appending(path: "drive_c/users/user/AppData/Local/Epic Games/Launcher/EpicGamesLauncher.exe")
+        try fm.createDirectory(at: current.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: current)
+        bottle.settings.pins.append(PinnedProgram(name: "My Epic", url: original))
+        bottle.refreshProgramLibrary()
+        precondition(AppLauncherWrapper.displayName(for: current, in: bottle) == "My Epic")
         precondition(AppLauncherWrapper.sanitize("  Foo/Bar:Baz\n ") == "FooBarBaz")
         let emptyExe = try AppLauncherWrapper.prepare(displayName: "///", runtime: runtime2, root: wrappers)
         let emptyPlist = try PropertyListSerialization.propertyList(
@@ -125,6 +118,10 @@ public final class Bottle: @unchecked Sendable {
             str(repo / 'Flagon/Core/SemanticVersion.swift'),
             str(repo / 'Flagon/Core/System/FlagonIdentity.swift'),
             str(repo / 'Flagon/Core/Bottles/BottlePaths.swift'),
+            str(repo / 'Flagon/Core/Bottles/BottleStore.swift'),
+            str(repo / 'Flagon/Core/Bottles/ProgramLocale.swift'),
+            str(repo / 'Flagon/Core/Bottles/BottleModel.swift'),
+            str(repo / 'Flagon/Core/Bottles/DirectoryEventWatcher.swift'),
             str(repo / 'Flagon/Core/Platforms/GamingPlatform.swift'),
             str(repo / 'Flagon/Core/Wine/WineRuntime.swift'),
             str(repo / 'Flagon/Core/Wine/AppLauncherWrapper.swift'),

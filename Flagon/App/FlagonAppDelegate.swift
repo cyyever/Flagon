@@ -2,16 +2,14 @@
 
 import AppKit
 import Foundation
-import SwiftUI
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let termination = AppTerminationRequest()
 
-    func application(_: NSApplication, open urls: [URL]) {
-        if NSWindow.allowsAutomaticWindowTabbing, let url = urls.first {
-            NSWorkspace.shared.open(url)
-        }
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        NSWindow.allowsAutomaticWindowTabbing = false
+        Task.detached(priority: .utility) { FlagonApp.pruneOldLogs() }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

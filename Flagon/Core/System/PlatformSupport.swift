@@ -69,27 +69,20 @@ extension FileHandle {
         let os = ProcessInfo.processInfo.operatingSystemVersion
         let osVersion = "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"
 
-        write(line: """
-        Flagon Version: \(version) (\(buildSHA), \(buildDate))
-        Date: \(timestamp)
-        macOS Version: \(osVersion)
+        write(
+            line: """
+                Flagon Version: \(version) (\(buildSHA), \(buildDate))
+                Date: \(timestamp)
+                macOS Version: \(osVersion)
 
-        """)
+                """)
     }
 
     func writeInfo(for process: Process) {
-        if let arguments = process.arguments, !arguments.isEmpty {
-            write(line: "Arguments: \(arguments.joined(separator: " "))\n")
-        }
-
-        if let environment = process.environment, !environment.isEmpty {
-            write(line: "Environment:\n")
-            for key in environment.keys.sorted() {
-                if let value = environment[key] {
-                    write(line: "  \(key)=\(value)\n")
-                }
-            }
-        }
+        // Launch arguments and the inherited host environment can contain credentials.
+        let arguments = process.arguments?.count ?? 0
+        let variables = process.environment?.count ?? 0
+        write(line: "Launch with \(arguments) arguments and \(variables) explicit environment entries\n")
     }
 
     func writeInfo(for bottle: Bottle) {
@@ -119,7 +112,7 @@ extension FileHandle {
         let size = MemoryLayout<T>.size
         return withUnsafeTemporaryAllocation(byteCount: size, alignment: MemoryLayout<T>.alignment) { buffer in
             guard let baseAddress = buffer.baseAddress,
-                  preadFully(into: baseAddress, count: size, offset: offset)
+                preadFully(into: baseAddress, count: size, offset: offset)
             else {
                 return nil
             }
