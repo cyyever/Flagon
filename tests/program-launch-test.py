@@ -26,11 +26,10 @@ def main():
     parser.add_argument('--sdk', required=True)
     args = parser.parse_args()
     repo = Path(__file__).resolve().parents[1]
-    production = (repo / 'Flagon/Core/Extensions/Program+Extensions.swift').read_text()
+    production = (repo / 'Flagon/Core/Bottles/ProgramLauncher.swift').read_text()
     methods = '\n\n'.join(method(production, signature) for signature in (
         'public func launch() async {',
-        'private func prepareLaunch(isSteam: Bool, isEpic: Bool, isMSI: Bool) async throws -> Bool {',
-        'private func launchReserved() async {',
+        'private func performLaunch() async {',
     ))
     strings = json.loads((repo / 'Flagon/Resources/Localizable.xcstrings').read_text())['strings']
     with tempfile.TemporaryDirectory(prefix='flagon-program-launch-') as temporary:

@@ -33,7 +33,7 @@ esac
         server.chmod(0o755)
         # Compile the exact Foundation-only coordinator from AppDelegate. This
         # keeps a host behavior test independent of SwiftUI module compilation.
-        delegate = (repo / 'Flagon/App/AppDelegate.swift').read_text()
+        delegate = (repo / 'Flagon/App/FlagonAppDelegate.swift').read_text()
         marker = '@MainActor\nfinal class AppTerminationRequest'
         assert delegate.count(marker) == 1
         coordinator = work / 'AppTerminationRequest.swift'

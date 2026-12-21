@@ -420,11 +420,10 @@ extension Program {
 ''')
         binary = work / 'probe'
         files = [
-            'Core/SemanticVersion.swift', 'Core/Extensions/Bundle+Extensions.swift',
-            'Core/Extensions/Logger+Extensions.swift', 'Core/Bottles/BottleData.swift',
-            'Core/Bottles/BottleSettings.swift', 'Core/Bottles/ProgramSettings.swift',
-            'Core/Bottles/Bottle.swift', 'Core/Bottles/DirectoryEventWatcher.swift',
-            'Core/Bottles/Program.swift', 'Models/BottleVM.swift',
+            'Core/SemanticVersion.swift', 'Core/System/FlagonIdentity.swift',
+            'Core/Bottles/BottleStore.swift',
+            'Core/Bottles/BottleModel.swift', 'Core/Bottles/DirectoryEventWatcher.swift',
+            'Core/Bottles/ProgramModel.swift', 'Models/BottleManager.swift',
             'Core/Bottles/BottlePaths.swift', 'Core/Platforms/GamingPlatform.swift',
             'Core/Platforms/GamingPlatformInstaller.swift',
         ]

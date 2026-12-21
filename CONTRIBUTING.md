@@ -1,25 +1,7 @@
-# How to contribute
+# Contributing to Flagon
 
-Thanks for your interest! First, make a fork of Flagon, make a new branch for your changes, and get coding!
+Pull requests and bug reports are welcome.
 
-# Build environment
-
-Flagon uses Swift 6 language mode, targeting macOS 27, built via CMake and Command Line Tools `swiftc`. See [`CLAUDE.md`](CLAUDE.md) for the full Proton / Mullion / DXVK / KosmicKrisp build steps.
-
-# Code style
-
-CI runs SwiftLint 0.65.1 with strict checks. Install that version and run `make lint-swiftlint` to check locally; building in Xcode does not run the linter. The command fails on any violation. Multiline collection literals use trailing commas, matching the swift-format configuration.
-
-Generally, it is not advised to disable a SwiftLint rule, but there are certain situations where it is necessary. Please use your discretion when disabling rules temporarily.
-
-SwiftLint does not fully check indentation, but we ask that you indent with 4-width spaces. This can be automatically configured in Xcode's settings.
-
-All added strings must be added to the EN strings file. Do not add keys for other languages or translate within your PR.
-
-# Making your PR
-
-Please provide a detailed description of your changes in your PR. If your commits contain UI changes, we ask that you provide screenshots.
-
-# Review
-
-Once your pull request passes CI SwiftLint checks and builds, it will be ready for review. You may receive feedback on code that should changed. Once you have received an approval, your code will be merged!
+- Keep changes focused and verify with `cmake --build build/cmake --target app` and the relevant `ctest` suite.
+- Preserve existing copyright/license headers on third-party submodules (`vendor/`).
+- New Flagon application/runtime code is licensed under `LicenseRef-MITNC-1.0` (see `LICENSE`).

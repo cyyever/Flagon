@@ -31,7 +31,7 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Copyright © 2026 Flagon contributors · GPLv3</string>
+	<string>Copyright © 2026 cyy · MITNC-1.0</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>

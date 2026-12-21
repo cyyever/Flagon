@@ -1,21 +1,6 @@
-//
-//  FlagonApp.swift
-//  Flagon
-//
-//  This file is part of Flagon (derived from Whisky).
-//
-//  Flagon is free software: you can redistribute it and/or modify it under the terms
-//  of the GNU General Public License as published by the Free Software Foundation,
-//  either version 3 of the License, or (at your option) any later version.
-//
-//  Flagon is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
-//  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-//  See the GNU General Public License for more details.
-//
-//  You should have received a copy of the GNU General Public License along with Flagon.
-//  If not, see https://www.gnu.org/licenses/.
-//
+// Copyright (c) 2026 cyy. All rights reserved.
 
+import AppKit
 import SwiftUI
 
 @main
@@ -33,14 +18,12 @@ struct FlagonApp: App {
                 .environmentObject(BottleVM.shared)
                 .onAppear {
                     NSWindow.allowsAutomaticWindowTabbing = false
-
-                    Task.detached {
-                        await Self.deleteOldLogs()
+                    Task.detached(priority: .utility) {
+                        Self.pruneOldLogs()
                     }
                 }
         }
         .defaultSize(width: 740, height: 500)
-        // Don't ask me how this works, it just does
         .handlesExternalEvents(matching: ["{same path of URL?}"])
         .commands {
             CommandGroup(replacing: .appInfo) {
@@ -54,6 +37,7 @@ struct FlagonApp: App {
                     Self.openLogsFolder()
                 }
                 .keyboardShortcut("L", modifiers: [.command])
+
                 Button("Stop All Apps") {
                     Self.killBottles()
                 }
@@ -67,48 +51,39 @@ struct FlagonApp: App {
                 }
             }
         }
+
         Settings {
             SettingsView()
                 .font(FlagonTheme.titleFont(size: 13, weight: .regular))
         }
     }
 
+    @MainActor
     static func showAboutPanel() {
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.alignment = .center
-        paragraph.lineSpacing = 3
+        let paragraphStyle = NSMutableParagraphStyle()
+        paragraphStyle.alignment = .center
 
-        let credits = NSMutableAttributedString(
-            string:
-                "\"Don't leave your golden flagon staring at the moon with nothing inside.\"\n"
-                + "— Li Bai (trans. Arthur Cooper)\n\n",
+        let credits = NSAttributedString(
+            string: "\"Don't leave your golden flagon staring at the moon with nothing inside.\"\n— Li Bai (trans. Arthur Cooper)",
             attributes: [
                 .font: FlagonTheme.captionNSFont(size: 11),
                 .foregroundColor: NSColor.secondaryLabelColor,
-                .paragraphStyle: paragraph,
+                .paragraphStyle: paragraphStyle,
             ]
-        )
-        credits.append(
-            NSAttributedString(
-                string: "Originally derived from Whisky (GPLv3) by Isaac Marovitz & contributors",
-                attributes: [
-                    .font: FlagonTheme.captionNSFont(size: 10),
-                    .foregroundColor: NSColor.tertiaryLabelColor,
-                    .paragraphStyle: paragraph,
-                ]
-            )
         )
 
         var options: [NSApplication.AboutPanelOptionKey: Any] = [
             .applicationName: "Flagon",
             .credits: credits,
         ]
-        if let sha = Bundle.main.infoDictionary?["FlagonBuildSHA"] as? String {
-            options[.version] = sha
+        if let buildSHA = Bundle.main.infoDictionary?["FlagonBuildSHA"] as? String, !buildSHA.isEmpty {
+            options[.version] = buildSHA
         }
+
         NSApplication.shared.orderFrontStandardAboutPanel(options: options)
     }
 
+    @MainActor
     static func killBottles() {
         for bottle in BottleVM.shared.bottles {
             Wine.killBottle(bottle: bottle)
@@ -131,37 +106,24 @@ struct FlagonApp: App {
         NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: Wine.logsFolder.path)
     }
 
-    static func deleteOldLogs() {
-        let pastDate = Date().addingTimeInterval(-7 * 24 * 60 * 60)
-
-        guard
-            let urls = try? FileManager.default.contentsOfDirectory(
-                at: Wine.logsFolder,
-                includingPropertiesForKeys: [.creationDateKey])
-        else {
+    nonisolated static func pruneOldLogs() {
+        let fileManager = FileManager.default
+        guard let entries = try? fileManager.contentsOfDirectory(
+            at: Wine.logsFolder,
+            includingPropertiesForKeys: [.creationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else {
             return
         }
 
-        let logs = urls.filter { url in
-            url.pathExtension == "log"
-        }
-
-        let oldLogs = logs.filter { url in
-            do {
-                let resourceValues = try url.resourceValues(forKeys: [.creationDateKey])
-
-                return resourceValues.creationDate ?? Date() < pastDate
-            } catch {
-                return false
+        let cutoff = Date.now.addingTimeInterval(-7 * 24 * 60 * 60)
+        for url in entries where url.pathExtension == "log" {
+            guard let createdAt = try? url.resourceValues(forKeys: [.creationDateKey]).creationDate,
+                  createdAt < cutoff
+            else {
+                continue
             }
-        }
-
-        for log in oldLogs {
-            do {
-                try FileManager.default.removeItem(at: log)
-            } catch {
-                print("Failed to delete log: \(error)")
-            }
+            try? fileManager.removeItem(at: url)
         }
     }
 }

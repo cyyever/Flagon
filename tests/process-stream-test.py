@@ -84,7 +84,7 @@ enum AppLauncherWrapper {
 extension FileHandle {
     func writeInfo(for process: Process) {}
     func writeInfo(for bottle: Bottle) {}
-    func writeApplicaitonInfo() {}
+    func writeAppHeader() {}
 }
 final class WeakProcess: @unchecked Sendable {
     weak var value: Process?
@@ -252,11 +252,10 @@ struct Result {
         subprocess.run([
             args.swiftc, '-swift-version', '6', '-sdk', args.sdk,
             '-module-cache-path', str(work / 'module-cache'), '-o', str(binary),
-            str(repo / 'Flagon/Core/Extensions/Bundle+Extensions.swift'),
-            str(repo / 'Flagon/Core/Extensions/Logger+Extensions.swift'),
-            str(repo / 'Flagon/Core/Extensions/Process+Extensions.swift'),
+            str(repo / 'Flagon/Core/System/FlagonIdentity.swift'),
+            str(repo / 'Flagon/Core/System/ProcessRunner.swift'),
             str(repo / 'Flagon/Core/Wine/ProcessStream.swift'),
-            str(repo / 'Flagon/Core/Wine/Wine.swift'),
+            str(repo / 'Flagon/Core/Wine/WineExecutor.swift'),
             str(repo / 'Flagon/Core/Wine/WineProcesses.swift'),
             str(repo / 'Flagon/Core/Wine/WineServerStop.swift'), str(probe),
         ], check=True)

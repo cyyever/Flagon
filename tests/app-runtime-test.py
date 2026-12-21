@@ -39,7 +39,7 @@ def main():
             args.swiftc, '-swift-version', '6', '-sdk', args.sdk,
             '-module-cache-path', str(work / 'module-cache'), '-o', str(binary),
             str(repo / 'Flagon/Core/SemanticVersion.swift'),
-            str(repo / 'Flagon/Core/Extensions/Bundle+Extensions.swift'),
+            str(repo / 'Flagon/Core/System/FlagonIdentity.swift'),
             str(repo / 'Flagon/Core/Wine/WineRuntime.swift'), str(probe),
         ], check=True)
         contents = work / 'Game.app/Contents'

@@ -93,7 +93,7 @@ public final class Bottle: @unchecked Sendable {
         subprocess.run([
             args.swiftc, '-swift-version', '6', '-sdk', args.sdk,
             '-module-cache-path', str(work / 'module-cache'), '-o', str(probe),
-            str(repo / 'Flagon/Core/Extensions/Bundle+Extensions.swift'),
+            str(repo / 'Flagon/Core/System/FlagonIdentity.swift'),
             str(repo / 'Flagon/Core/Wine/WineProcesses.swift'),
             str(repo / 'Flagon/Core/Platforms/StorefrontProcessReaper.swift'),
             str(repo / 'Flagon/Core/Platforms/Steam+LaunchGuard.swift'),

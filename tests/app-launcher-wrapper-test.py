@@ -123,7 +123,7 @@ public final class Bottle: @unchecked Sendable {
             args.swiftc, '-swift-version', '6', '-sdk', args.sdk,
             '-module-cache-path', str(work / 'module-cache'), '-o', str(probe),
             str(repo / 'Flagon/Core/SemanticVersion.swift'),
-            str(repo / 'Flagon/Core/Extensions/Bundle+Extensions.swift'),
+            str(repo / 'Flagon/Core/System/FlagonIdentity.swift'),
             str(repo / 'Flagon/Core/Bottles/BottlePaths.swift'),
             str(repo / 'Flagon/Core/Platforms/GamingPlatform.swift'),
             str(repo / 'Flagon/Core/Wine/WineRuntime.swift'),

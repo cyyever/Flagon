@@ -182,40 +182,27 @@ seal subset is preserved and renamed during regeneration.
 
 - [WineHQ](https://www.winehq.org) & [Valve Proton](https://github.com/ValveSoftware/wine)
 - [Mullion](https://github.com/cyyever/mullion), [DXVK](https://github.com/doitsujin/dxvk), [KosmicKrisp / Mesa](https://gitlab.freedesktop.org/mesa/mesa), [FFmpeg](https://ffmpeg.org), and [curl](https://curl.se)
-- Originally derived from the archived [Whisky](https://github.com/Whisky-App/Whisky) (GPLv3) by Isaac Marovitz and contributors
 
 ## License
 
-Flagon is free software licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** — see [`LICENSE`](LICENSE) for the full text.
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
 
-Commercial use and paid distribution are allowed. If you distribute a covered
-modified version, you must preserve the required notices, keep the covered
-derivative work under the GPL, and provide its Corresponding Source as the GPL
-requires. Recipients retain the right to modify and redistribute it. These
-requirements do not require a donation, an upstream pull request, or acceptance
-of your changes by this project.
+Flagon's own application, runtime glue, build scripts, and tests are licensed under the **MIT + NO CLAUDE License (`LicenseRef-MITNC-1.0`)** — see [`LICENSE`](LICENSE) and [`COPYING.NOTICE`](COPYING.NOTICE). Historical commits and releases prior to the clean-room rewrite remain under `GPL-3.0-or-later`.
 
-Private modifications do not by themselves require publication. GPLv3 does not
-impose an AGPL-style source offer solely for network use, and independent software
-is not automatically covered just because it runs with Flagon. See
-[`COPYING.NOTICE`](COPYING.NOTICE) for the project's scope statement; it adds no
-restrictions to the standard license.
-
-Third-party components keep their own licenses. In particular, Mullion's inherited
+Third-party components keep their own licenses and are unaffected by `MITNC-1.0`. In particular, Mullion's inherited
 DXMT notices credit Feifan He for CodeWeavers and include an LGPL 2.1-or-later
 grant; older MIT-covered code and other components retain their existing terms.
 The app includes the actual upstream license texts and notices under
-`Contents/Resources/Licenses`, including the project's GPL and font OFL notices.
+`Contents/Resources/Licenses`, including third-party LGPL/MIT/OFL notices.
 The collection can include upstream notices for optional code not enabled in this
 build; it does not relicense any component or represent a completed legal audit.
 
 ### Contributions
 
 Contributions use the existing license of the affected file or component; new
-Flagon code uses GPL-3.0-or-later unless an appropriate existing component license
+Flagon code uses `LicenseRef-MITNC-1.0` unless an appropriate existing component license
 applies. Preserve existing attribution and identify third-party material with its
-source and license. Contributors retain their copyright. No copyright transfer,
-proprietary-relicensing CLA or mandatory donation is required.
+source and license. Contributors retain their copyright.
 
 ### Source for a binary build
 

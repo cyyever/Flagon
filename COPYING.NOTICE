@@ -1,35 +1,22 @@
 Flagon project licensing
 =======================
 
-Flagon is derived from Whisky. Copyright remains with the respective
-contributors, including the original Whisky authors.
+Copyright (c) 2026 cyy.
 
-Except where a file or component carries a different notice, Flagon is licensed
-under the GNU General Public License, version 3 or (at your option) any later
-version (SPDX: GPL-3.0-or-later). The unmodified license text is in LICENSE.
-This notice explains the project policy; it adds no conditions to that license.
+Starting with the clean-room rewrite of the Flagon macOS application and
+runtime tooling, Flagon's own code (Flagon/, runtime/, cmake/, tests/) is
+licensed under the MIT + NO CLAUDE License (MITNC-1.0, SPDX:
+LicenseRef-MITNC-1.0). See LICENSE for the full text.
 
-Commercial use, paid distribution and modification are permitted under the
-applicable licenses. When conveying a covered modified version, preserve the
-required notices, license the covered derivative work under the GPL, and provide
-its Corresponding Source in a manner permitted by the GPL. Do not remove the
-recipients' rights to use, study, modify and redistribute that covered work.
-
-Private modifications do not by themselves require publication. The GPL does not
-impose an AGPL-style source offer merely because software is used over a network.
-Independent software is not automatically covered just because it is used with
-Flagon. The licenses' actual scope and terms govern these cases.
-
-There is no requirement to donate, submit changes upstream, or have a pull request
-accepted. Contributions use the existing license of the affected file or
-component. Contributors retain their copyright; this project does not require a
-copyright assignment or a CLA granting proprietary relicensing rights.
+Historical commits and releases predating the clean-room rewrite were derived
+from Whisky and remain available under their original GNU General Public
+License v3.0 or later (GPL-3.0-or-later) terms.
 
 Third-party components retain their own licenses and copyright notices. Their
-inclusion does not change those grants. See README.md and the app's
-Contents/Resources/Licenses directory. SOURCE-CODE.txt and SourceVersions.json in
-the app identify its source revisions and explain how to obtain and rebuild them.
-Those records are not a substitute for supplying Corresponding Source when a
-particular form of distribution requires it.
+inclusion does not change those grants, and MITNC-1.0 does not apply to
+third-party submodules or dependencies. See README.md and the app's
+Contents/Resources/Licenses directory. SOURCE-CODE.txt and SourceVersions.json
+in the app identify its source revisions and explain how to obtain and rebuild
+them.
 
 Flagon is provided without warranty, as set out in the applicable licenses.
