@@ -13,8 +13,8 @@ flagon_require_clang23_wrappers()
 set(_mesa_src "${VENDOR_DIR}/mesa")
 set(_out_dir  "${VENDOR_DIR}/kosmickrisp")
 
-# Fork LLVM 23 host tools (phase 1 needs llvm-config + fork-linked LLVMSPIRVLib) + ARM brew meson/ninja.
-set(ENV{PATH} "${LLVM_HOST_BIN}:${BREW_PREFIX}/bin:/usr/bin:/bin:/usr/sbin:/sbin")
+# Fork LLVM 23 host tools (phase 1 needs llvm-config + fork-linked LLVMSPIRVLib) + ARM brew meson/ninja/bison.
+set(ENV{PATH} "${LLVM_HOST_BIN}:${BREW_PREFIX}/opt/bison/bin:${BREW_PREFIX}/bin:/usr/bin:/bin:/usr/sbin:/sbin")
 set(ENV{PKG_CONFIG_PATH} "${LLVM_HOST_DIR}/lib/pkgconfig:${BREW_PREFIX}/lib/pkgconfig")
 
 set(_x86_cc  "${CLANG23_BIN}/clang23-macos-x86_64")
