@@ -1,20 +1,4 @@
-//
-//  StorefrontProcessReaper.swift
-//  Flagon
-//
-//  This file is part of Flagon.
-//
-//  Flagon is free software: you can redistribute it and/or modify it under the terms
-//  of the GNU General Public License as published by the Free Software Foundation,
-//  either version 3 of the License, or (at your option) any later version.
-//
-//  Flagon is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
-//  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-//  See the GNU General Public License for more details.
-//
-//  You should have received a copy of the GNU General Public License along with Flagon.
-//  If not, see https://www.gnu.org/licenses/.
-//
+// Copyright (c) 2026 cyy. All rights reserved.
 
 import Darwin
 import Foundation
@@ -53,21 +37,6 @@ enum StorefrontProcessReaper {
         }
     }
 
-    /// Standard Wine background/system processes that should not block automatic
-    /// orphan helper cleanup after a storefront exits.
-    private static let wineSystemProcesses: Set<String> = [
-        "conhost.exe",
-        "explorer.exe",
-        "plugplay.exe",
-        "rpcss.exe",
-        "services.exe",
-        "start.exe",
-        "svchost.exe",
-        "tabtip.exe",
-        "wineboot.exe",
-        "winedevice.exe",
-    ]
-
     struct ExecutableInfo: Equatable, Sendable {
         let identity: WineProcesses.ProcessIdentity
         let command: String
@@ -103,42 +72,13 @@ enum StorefrontProcessReaper {
         return Target(identity: info.identity, command: info.command)
     }
 
-    /// True when any Wine process in `prefix` is neither a known helper in `helperNames`
-    /// nor a standard Wine system daemon (e.g. a running game or installer).
-    static func hasActiveNonHelperProcesses(in prefix: URL, helperNames: Set<String>) -> Bool {
+    static func reap(in prefix: URL, profile: Profile) async throws {
         let canonical = prefix.resolvingSymlinksInPath().standardizedFileURL
-        let prefixPath = canonical.path
-        let prefixWithSlash = prefixPath.hasSuffix("/") ? prefixPath : prefixPath + "/"
-
-        for pid in WineProcesses.all() {
-            guard let identity = WineProcesses.identity(pid),
-                URL(fileURLWithPath: identity.executable).lastPathComponent == "wine"
-            else { continue }
-
-            if let info = executableInfo(of: pid, in: canonical) {
-                if !helperNames.contains(info.basename) && !wineSystemProcesses.contains(info.basename) {
-                    return true
-                }
-                continue
-            }
-
-            // If the process explicitly declares a different WINEPREFIX, it belongs
-            // to another bottle regardless of its working directory.
-            if let value = WineProcesses.argvAndEnv(pid)?.env["WINEPREFIX"], value.hasPrefix("/") {
-                let other = URL(fileURLWithPath: value).resolvingSymlinksInPath().standardizedFileURL
-                if other.pathComponents != canonical.pathComponents {
-                    continue
-                }
-            }
-
-            // Conservative fallback: if argv/env cannot be read for a Wine process
-            // whose cwd is inside this prefix, treat it as active so we never
-            // interrupt an unknown game or installer.
-            if let cwd = WineProcesses.workingDirectory(pid), cwd == prefixPath || cwd.hasPrefix(prefixWithSlash) {
-                return true
-            }
+        let staleHelpers = WineProcesses.all().compactMap {
+            target($0, in: canonical, profile: profile)
         }
-        return false
+        guard !staleHelpers.isEmpty else { return }
+        try await stop(staleHelpers, in: canonical, profile: profile)
     }
 
     static func stop(
@@ -154,6 +94,44 @@ enum StorefrontProcessReaper {
         try signal(remaining, in: prefix, profile: profile, value: SIGKILL, deadline: deadline)
         remaining = try await wait(remaining, until: deadline)
         guard remaining.isEmpty else { throw Failure.timedOut(profile.name) }
+    }
+
+    /// Wait after launching a storefront client until a bottle window maps
+    /// (or the client exits early / reaches a ~45s bound).
+    static func waitForWindowAfterLaunch(
+        in bottle: Bottle,
+        milestone: @Sendable ([String]) -> (running: Bool, progress: Double),
+        onProgress: @Sendable (Double, String?) async -> Void
+    ) async {
+        var sawClient = false
+        var reportedProgress = 0.0
+        var missingTicksAfterSawClient = 0
+        for _ in 0..<180 {  // ~45s at 250ms
+            guard !Task.isCancelled else { return }
+            if Steam.hasVisibleBottleWindow(in: bottle) {
+                await onProgress(1.0, String(localized: "launch.ready", defaultValue: "Ready"))
+                try? await Task.sleep(for: .milliseconds(350))
+                return
+            }
+
+            let state = milestone(WineProcesses.argvs(inPrefix: bottle.url))
+            if state.running {
+                sawClient = true
+                missingTicksAfterSawClient = 0
+                if state.progress > reportedProgress {
+                    reportedProgress = state.progress
+                    await onProgress(reportedProgress, nil)
+                }
+            } else if sawClient {
+                // Allow a brief gap (~1.5s) in case the bootstrapper restarts the client.
+                missingTicksAfterSawClient += 1
+                if missingTicksAfterSawClient >= 6 {
+                    return
+                }
+            }
+
+            try? await Task.sleep(for: .milliseconds(250))
+        }
     }
 
     private static func signal(

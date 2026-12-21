@@ -167,7 +167,7 @@ extension Program {
         alert.alertStyle = style
         alert.messageText = message
         alert.informativeText = info
-        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: String(localized: "button.ok"))
         alert.runModal()
     }
 }

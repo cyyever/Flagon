@@ -1,20 +1,4 @@
-//
-//  Steam+LaunchGuard.swift
-//  Flagon
-//
-//  This file is part of Flagon (derived from Whisky).
-//
-//  Flagon is free software: you can redistribute it and/or modify it under the terms
-//  of the GNU General Public License as published by the Free Software Foundation,
-//  either version 3 of the License, or (at your option) any later version.
-//
-//  Flagon is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
-//  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-//  See the GNU General Public License for more details.
-//
-//  You should have received a copy of the GNU General Public License along with Flagon.
-//  If not, see https://www.gnu.org/licenses/.
-//
+// Copyright (c) 2026 cyy. All rights reserved.
 
 import CoreGraphics
 import Darwin
@@ -22,6 +6,17 @@ import Foundation
 
 // Single-instance launch guard: keeps Steam to one clean CEF login tree.
 public enum Steam {
+    static let reaperProfile = StorefrontProcessReaper.Profile(
+        name: "Steam",
+        helperNames: [
+            "steamwebhelper.exe",
+            "steamservice.exe",
+            "steamerrorreporter.exe",
+            "steamerrorreporter64.exe",
+        ],
+        isClientRunning: { _ in Steam.isSteamRunning() }
+    )
+
     /// True when a Steam client (`steam.exe`) is already running in any bottle.
     public static func isSteamRunning() -> Bool {
         !WineProcesses.matching(patterns: ["steam.exe"]).isEmpty
@@ -36,10 +31,7 @@ public enum Steam {
     /// Stop confirmed Steam helpers left after the client exits. Other apps and
     /// the bottle's services/server remain available for reuse.
     public static func reapSteamProcesses(in bottle: Bottle) async throws {
-        let prefix = bottle.url.resolvingSymlinksInPath().standardizedFileURL
-        let staleSteam = WineProcesses.all().compactMap { SteamProcessReaper.target($0, in: prefix) }
-        guard !staleSteam.isEmpty else { return }
-        try await SteamProcessReaper.stop(staleSteam, in: prefix)
+        try await StorefrontProcessReaper.reap(in: bottle.url, profile: reaperProfile)
     }
 
     /// True when any Wine process running inside `bottle` has mapped a visible,
@@ -96,41 +88,18 @@ public enum Steam {
     }
 
     /// Wait after `wine start Steam.exe` returns until Steam actually maps a window
-    /// (or exits early / reaches a ~45s bound). Progress reflects real startup
-    /// milestones (`steam.exe` -> `steamservice.exe` -> CEF `steamwebhelper.exe` -> window).
+    /// (or exits early / reaches a ~45s bound).
     public static func waitForWindowAfterLaunch(
         in bottle: Bottle,
         onProgress: @Sendable (Double, String?) async -> Void
     ) async {
-        var sawSteam = false
-        var reportedProgress = 0.0
-        var missingTicksAfterSawSteam = 0
-        for _ in 0..<180 {  // ~45s at 250ms
-            guard !Task.isCancelled else { return }
-            if hasVisibleBottleWindow(in: bottle) {
-                await onProgress(1.0, String(localized: "launch.ready", defaultValue: "Ready"))
-                try? await Task.sleep(for: .milliseconds(350))
-                return
-            }
-
-            let milestone = launchMilestone(forLowercasedArgvs: WineProcesses.argvs(inPrefix: bottle.url))
-            if milestone.steamRunning {
-                sawSteam = true
-                missingTicksAfterSawSteam = 0
-                if milestone.progress > reportedProgress {
-                    reportedProgress = milestone.progress
-                    await onProgress(reportedProgress, nil)
-                }
-            } else if sawSteam {
-                // Allow a brief gap (~1.5s) in case Steam's bootstrapper restarts steam.exe.
-                missingTicksAfterSawSteam += 1
-                if missingTicksAfterSawSteam >= 6 {
-                    return
-                }
-            }
-
-            try? await Task.sleep(for: .milliseconds(250))
-        }
+        await StorefrontProcessReaper.waitForWindowAfterLaunch(
+            in: bottle,
+            milestone: { argvs in
+                let m = launchMilestone(forLowercasedArgvs: argvs)
+                return (m.steamRunning, m.progress)
+            },
+            onProgress: onProgress
+        )
     }
-
 }

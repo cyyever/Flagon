@@ -47,11 +47,9 @@ public final class Bottle: @unchecked Sendable {
                 try await Steam.reapSteamProcesses(in: Bottle(url: prefix))
             } else if mode == "epic-normal" {
                 try await Epic.reapEpicProcesses(in: Bottle(url: prefix))
-            } else if mode == "epic-idle" {
-                await Epic.reapOrphanedHelpersIfIdle(in: prefix, gracePeriod: .zero)
             } else {
                 let pid = Int32(CommandLine.arguments[3])!
-                guard let target = SteamProcessReaper.target(pid, in: prefix) else {
+                guard let target = StorefrontProcessReaper.target(pid, in: prefix, profile: Steam.reaperProfile) else {
                     preconditionFailure("Owned helper was not identified")
                 }
                 if mode == "reused-pid" {
@@ -59,27 +57,27 @@ public final class Bottle: @unchecked Sendable {
                         pid: pid, executable: target.identity.executable,
                         startedSeconds: target.identity.startedSeconds - 1,
                         startedMicroseconds: target.identity.startedMicroseconds)
-                    try await SteamProcessReaper.stop([.init(identity: old, command: target.command)], in: prefix)
+                    try await StorefrontProcessReaper.stop(
+                        [.init(identity: old, command: target.command)], in: prefix, profile: Steam.reaperProfile)
                 } else if mode == "changed-command" {
-                    let old = SteamProcessReaper.Target(identity: target.identity, command: "old-helper.exe")
-                    try await SteamProcessReaper.stop([old], in: prefix)
+                    let old = StorefrontProcessReaper.Target(identity: target.identity, command: "old-helper.exe")
+                    try await StorefrontProcessReaper.stop([old], in: prefix, profile: Steam.reaperProfile)
                 } else if mode == "cancel" {
                     let task = Task {
                         withUnsafeCurrentTask { $0?.cancel() }
-                        try await SteamProcessReaper.stop([target], in: prefix)
+                        try await StorefrontProcessReaper.stop([target], in: prefix, profile: Steam.reaperProfile)
                     }
                     try await task.value
                 } else if mode == "expired" {
-                    try await SteamProcessReaper.stop([target], in: prefix, deadline: start)
+                    try await StorefrontProcessReaper.stop(
+                        [target], in: prefix, profile: Steam.reaperProfile, deadline: start)
                 } else {
-                    try await SteamProcessReaper.stop([target], in: prefix,
+                    try await StorefrontProcessReaper.stop(
+                        [target], in: prefix, profile: Steam.reaperProfile,
                         deadline: start.advanced(by: .milliseconds(120)))
                 }
             }
-        } catch SteamProcessReaper.Failure.timedOut { outcome = "timedOut" }
-        catch SteamProcessReaper.Failure.identityChanged { outcome = "identityChanged" }
-        catch SteamProcessReaper.Failure.clientRunning { outcome = "clientRunning" }
-        catch StorefrontProcessReaper.Failure.timedOut { outcome = "timedOut" }
+        } catch StorefrontProcessReaper.Failure.timedOut { outcome = "timedOut" }
         catch StorefrontProcessReaper.Failure.identityChanged { outcome = "identityChanged" }
         catch StorefrontProcessReaper.Failure.clientRunning { outcome = "clientRunning" }
         catch is CancellationError { outcome = "cancelled" }
@@ -97,7 +95,6 @@ public final class Bottle: @unchecked Sendable {
             str(repo / 'Flagon/Core/Wine/WineProcesses.swift'),
             str(repo / 'Flagon/Core/Platforms/StorefrontProcessReaper.swift'),
             str(repo / 'Flagon/Core/Platforms/Steam+LaunchGuard.swift'),
-            str(repo / 'Flagon/Core/Platforms/SteamProcessReaper.swift'),
             str(repo / 'Flagon/Core/Platforms/Epic+LaunchGuard.swift'), str(source),
         ], check=True)
         helper_source = work / 'helper.c'
@@ -220,30 +217,12 @@ int main(void) {
             epic_client.wait(timeout=2)
             print('PASS a running EpicGamesLauncher prevents Epic orphan cleanup', flush=True)
 
-            # Idle post-exit cleanup must NOT reap while a non-helper game (protected[0]) is running
-            assert inspect('epic-idle')['outcome'] == 'stopped'
-            assert all(p.poll() is None for p in (epic_helper, epic_overlay, epic_web, epic_sibling))
-            print('PASS Epic idle cleanup leaves helpers alone while a non-helper game is running', flush=True)
-
             # Pre-launch reap stops only target-bottle Epic helpers while preserving sibling & non-Epic processes
             assert inspect('epic-normal')['outcome'] == 'stopped'
             for p in (epic_helper, epic_overlay, epic_web):
                 assert p.wait(timeout=2) == 0 and p.stdout.read() == 'TERM\n'
             assert epic_sibling.poll() is None and all(p.poll() is None for p in protected)
             print('PASS Epic pre-launch reap stops confirmed helpers and preserves sibling bottle and non-Epic processes', flush=True)
-
-            # Idle post-exit cleanup DOES reap when only Epic helpers + Wine system daemons remain
-            for p in protected:
-                if p.poll() is None:
-                    p.kill()
-                    p.wait(timeout=2)
-            sys_daemon = start(wine, r'C:\windows\system32\winedevice.exe', mode='exit', shifted=True)
-            idle_eos = start(wine, r'C:\Program Files (x86)\Epic Games\Epic Online Services\EpicOnlineServicesUserHelper.exe',
-                             mode='exit', shifted=True)
-            assert inspect('epic-idle')['outcome'] == 'stopped'
-            assert idle_eos.wait(timeout=2) == 0 and idle_eos.stdout.read() == 'TERM\n'
-            assert sys_daemon.poll() is None and epic_sibling.poll() is None
-            print('PASS Epic post-exit idle cleanup reaps orphaned EOS helpers while preserving Wine system daemons', flush=True)
         finally:
             for process in processes:
                 if process.poll() is None:
