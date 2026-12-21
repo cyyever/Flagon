@@ -35,7 +35,7 @@ struct PinView: View {
     }
 
     private var isRunning: Bool {
-        bottle.isRunning(program.url)
+        !isLaunching && bottle.isRunning(program.url)
     }
 
     private var titleStack: some View {
@@ -84,6 +84,18 @@ struct PinView: View {
         .overlay(
             cardShape.strokeBorder(borderStyle, lineWidth: isDropTargeted ? 2 : 1)
         )
+        .overlay {
+            if isDropTargeted {
+                cardShape
+                    .fill(FlagonTheme.cardFill(for: colorScheme).opacity(0.92))
+                    .overlay {
+                        Label("Run with \(name)", systemImage: "arrow.down.doc")
+                            .font(FlagonTheme.titleFont(size: 11))
+                            .foregroundStyle(FlagonTheme.gold(for: colorScheme))
+                            .padding(.horizontal, 10)
+                    }
+            }
+        }
         .scaleEffect(isHovered && !isLaunching ? 1.015 : 1.0)
         .animation(.easeOut(duration: 0.15), value: isHovered)
         .contentShape(cardShape)
@@ -121,10 +133,9 @@ struct PinView: View {
     @ViewBuilder
     private func cardBackground(shape: RoundedRectangle) -> some View {
         ZStack {
+            shape.fill(FlagonTheme.cardFill(for: colorScheme))
             if isRunning {
                 shape.fill(FlagonTheme.runningCardFill(for: colorScheme))
-            } else {
-                shape.fill(FlagonTheme.cardFill(for: colorScheme))
             }
 
             if isLaunching {
@@ -146,8 +157,10 @@ struct PinView: View {
             if let icon {
                 Image(nsImage: icon)
                     .resizable()
+                    .interpolation(.high)
                     .scaledToFit()
                     .frame(width: 46, height: 46)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             } else {
                 Image(systemName: "app.dashed")
                     .resizable()

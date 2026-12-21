@@ -109,17 +109,20 @@ struct ContentView: View {
             .safeAreaInset(edge: .bottom) {
                 Text(verbatim: "莫使金樽空对月")
                     .font(FlagonTheme.sealFont(size: 24))
+                    .tracking(8)
                     .foregroundStyle(FlagonTheme.colophon(for: colorScheme))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
                     .allowsHitTesting(false)
             }
             .background(FlagonCanvasBackground())
+            .navigationTitle("")
             .toolbarBackground(.hidden, for: .windowToolbar)
             .toolbar {
                 ToolbarItem(placement: .navigation) {
                     brandTitle
                 }
+                .sharedBackgroundVisibility(.hidden)
             }
             .navigationDestination(for: Program.self) { program in
                 ProgramView(program: program, bottle: program.bottle)
@@ -169,11 +172,15 @@ struct ContentView: View {
         if FlagonTheme.language.hasPrefix("zh") {
             Text(verbatim: "金樽")
                 .font(FlagonTheme.sealFont(size: 21))
+                .tracking(4)
                 .foregroundStyle(FlagonTheme.gold(for: colorScheme))
+                .padding(.leading, 4)
         } else {
             Text(verbatim: "Flagon")
                 .font(FlagonTheme.titleFont(size: 17))
+                .tracking(3.6)
                 .foregroundStyle(FlagonTheme.gold(for: colorScheme))
+                .padding(.leading, 4)
         }
     }
 
@@ -181,7 +188,7 @@ struct ContentView: View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
 
         return Menu {
-            Menu("menu.installPlatform") {
+            Section("menu.installPlatform") {
                 ForEach(GamingPlatform.all) { platform in
                     Button {
                         installPlatform(platform)
@@ -197,33 +204,39 @@ struct ContentView: View {
             Button {
                 chooseFile()
             } label: {
-                Label("menu.chooseFile", systemImage: "doc.badge.plus")
+                Label("menu.chooseFile", systemImage: "folder")
             }
             .accessibilityIdentifier("bottle.chooseFile")
         } label: {
             VStack(spacing: 8) {
-                Image(systemName: "plus")
-                    .font(.system(size: 24, weight: .medium))
-                    .foregroundStyle(FlagonTheme.gold(for: colorScheme))
+                Image(systemName: "plus.circle")
+                    .font(.system(size: 26, weight: .light))
+                    .foregroundStyle(.secondary)
 
                 Text("button.addProgram")
-                    .font(FlagonTheme.titleFont(size: 14, weight: .medium))
+                    .font(FlagonTheme.titleFont(size: 13.5, weight: .medium))
+                    .tracking(0.8)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
             }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 14)
             .frame(maxWidth: .infinity, minHeight: 132, maxHeight: 132)
-            .background(shape.fill(FlagonTheme.trayFill(for: colorScheme)))
+            .background(shape.fill(FlagonTheme.trayFill(for: colorScheme).opacity(0.55)))
             .overlay(
                 shape.strokeBorder(
                     FlagonTheme.trayBorder(for: colorScheme),
-                    style: StrokeStyle(lineWidth: 1.25, dash: [6, 5])
+                    style: StrokeStyle(lineWidth: 1, dash: [5, 4])
                 )
             )
             .contentShape(shape)
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .disabled(pendingInstall != nil)
+        .accessibilityLabel("button.addProgram")
         .accessibilityIdentifier("bottle.installRun")
     }
 
@@ -322,6 +335,7 @@ struct ContentView: View {
                     program.pin(name: displayName)
                 }
                 bottle.refreshProgramLibrary()
+                pendingInstall = nil
                 await program.launch()
                 bottleVM.loadBottles()
             } catch is CancellationError {

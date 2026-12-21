@@ -38,9 +38,11 @@ struct RenameView: View {
                 }
             }
             .background(FlagonCanvasBackground())
+            .toolbarBackground(.hidden, for: .windowToolbar)
         }
         .font(FlagonTheme.titleFont(size: 13, weight: .regular))
         .tint(FlagonTheme.goldAccent)
+        .fixedSize(horizontal: false, vertical: true)
         .frame(minWidth: 400)
     }
 
