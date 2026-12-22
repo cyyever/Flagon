@@ -22,7 +22,7 @@
  *
  * Build: x86_64-w64-mingw32-gcc -O2 -o wine-socket-reuse-test.exe \
  *          wine-socket-reuse-test.c -mconsole -lws2_32 -lmswsock
- * Run:   WINEPREFIX=<bottle> wine64 wine-socket-reuse-test.exe
+ * Run:   WINEPREFIX=<bottle> wine wine-socket-reuse-test.exe
  * Exit:  0 = all passed, 1 = a regression is present.
  */
 #define WIN32_LEAN_AND_MEAN

@@ -19,11 +19,9 @@ set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$PROJECT_DIR/tests/lib/common.sh"
-WINE64="$FLAGON_WINE"
-WINE32="$FLAGON_WINE"
 WS="${WINESERVER:-$FLAGON_WINESERVER}"
 
-[ -x "$WINE64" ] || { echo "SKIP: Wine not installed at $WINE64"; exit 0; }
+[ -x "$FLAGON_WINE" ] || { echo "SKIP: Wine not installed at $FLAGON_WINE"; exit 0; }
 
 PE_CC64=""
 PE_CC32=""
@@ -73,7 +71,7 @@ HOST_CC="$PROJECT_DIR/vendor/llvm23/bin/clang"
     "$PROJECT_DIR/tests/audio/wasapi-xaudio2-acoustic-test.c" \
     -lole32 -luuid -lm
 
-if [ -n "$PE_CC32" ] && [ -x "$WINE32" ]; then
+if [ -n "$PE_CC32" ]; then
     "$PE_CC32" "${PE_FLAGS[@]}" \
         -o "$WORK/acoustic32.exe" \
         "$PROJECT_DIR/tests/audio/wasapi-xaudio2-acoustic-test.c" \
@@ -92,12 +90,12 @@ echo "Host macOS volume before: $BEFORE"
 if [ "$OWN_PREFIX" -eq 1 ]; then
     WINEPREFIX="$PREFIX" WINEMSYNC=1 WINEDEBUG=-all "$WS" -p=120 >/dev/null 2>&1 || true
 fi
-WINEPREFIX="$PREFIX" WINEMSYNC=1 WINEDEBUG=-all "$WINE64" cmd /c exit 0 >/dev/null 2>&1 || true
+WINEPREFIX="$PREFIX" WINEMSYNC=1 WINEDEBUG=-all "$FLAGON_WINE" cmd /c exit 0 >/dev/null 2>&1 || true
 
 FAILURES=0
 
 run_tap_case() {
-    local mode="$1" wine_bin="$2" exe="$3" check_awk="$4" check_prio="${5:-0}"
+    local mode="$1" exe="$2" check_awk="$3" check_prio="${4:-0}"
     local outlog="$WORK/${mode}.out"
     local errlog="$WORK/${mode}.err"
     local tapout="$WORK/${mode}.tap"
@@ -106,7 +104,7 @@ run_tap_case() {
 
     : >"$outlog"
     WINEPREFIX="$PREFIX" WINEMSYNC=1 WINEDEBUG=-all,err+msync \
-        "$wine_bin" "$exe" "$mode" 2800 >"$outlog" 2>"$errlog" &
+        "$FLAGON_WINE" "$exe" "$mode" 2800 >"$outlog" 2>"$errlog" &
     local runner_pid=$!
 
     # Wait deterministically for AudioUnit/XAudio2 Start() before attaching Process Tap.
@@ -200,26 +198,26 @@ run_tap_case() {
 }
 
 echo "=== 2. Run silent CoreAudio Process Tap acoustic & continuity checks ==="
-run_tap_case "wasapi-unity"   "$WINE64" "$WORK/acoustic64.exe" \
+run_tap_case "wasapi-unity" "$WORK/acoustic64.exe" \
     'm["frames"] > 30000 && m["l_peak"] >= 0.20 && m["l_peak"] <= 0.30 && m["r_peak"] >= 0.20 && m["r_peak"] <= 0.30 && m["max_gap"] <= 16' 1
 
-run_tap_case "wasapi-hwvol"   "$WINE64" "$WORK/acoustic64.exe" \
+run_tap_case "wasapi-hwvol" "$WORK/acoustic64.exe" \
     'm["frames"] > 30000 && m["l_peak"] >= 0.045 && m["l_peak"] <= 0.080 && m["r_peak"] >= 0.045 && m["r_peak"] <= 0.080 && m["max_gap"] <= 16'
 
-run_tap_case "wasapi-mute"    "$WINE64" "$WORK/acoustic64.exe" \
+run_tap_case "wasapi-mute" "$WORK/acoustic64.exe" \
     'm["frames"] > 30000 && m["active"] == 0 && m["l_peak"] <= 1e-6 && m["r_peak"] <= 1e-6'
 
-run_tap_case "wasapi-vdsp-lr" "$WINE64" "$WORK/acoustic64.exe" \
+run_tap_case "wasapi-vdsp-lr" "$WORK/acoustic64.exe" \
     'm["frames"] > 30000 && m["l_peak"] >= 0.10 && m["l_peak"] <= 0.15 && m["r_peak"] <= 0.001 && m["max_gap"] <= 16'
 
-run_tap_case "wasapi-prefill-stall" "$WINE64" "$WORK/acoustic64.exe" \
+run_tap_case "wasapi-prefill-stall" "$WORK/acoustic64.exe" \
     'm["frames"] > 30000 && m["l_peak"] >= 0.20 && m["l_peak"] <= 0.30 && m["r_peak"] >= 0.20 && m["r_peak"] <= 0.30 && m["max_gap"] <= 16' 1
 
-run_tap_case "wasapi-event-fixed-period" "$WINE64" "$WORK/acoustic64.exe" \
+run_tap_case "wasapi-event-fixed-period" "$WORK/acoustic64.exe" \
     'm["frames"] > 30000 && m["l_peak"] >= 0.20 && m["l_peak"] <= 0.30 && m["r_peak"] >= 0.20 && m["r_peak"] <= 0.30 && m["max_gap"] <= 16'
 
 if [ -x "$WORK/acoustic32.exe" ]; then
-    run_tap_case "xaudio2-6ch" "$WINE32" "$WORK/acoustic32.exe" \
+    run_tap_case "xaudio2-6ch" "$WORK/acoustic32.exe" \
         'm["frames"] > 30000 && m["l_peak"] >= 0.15 && m["r_peak"] >= 0.15 && m["max_gap"] <= 16' 1
 fi
 

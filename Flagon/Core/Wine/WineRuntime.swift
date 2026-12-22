@@ -22,11 +22,6 @@ public struct WineRuntime: Sendable {
     public let wineURL: URL
     public let wineserverURL: URL
 
-    /// Preserve the user's download cache separately from the read-only app bundle.
-    public static let cacheFolder = FileManager.default.urls(
-        for: .applicationSupportDirectory, in: .userDomainMask
-    )[0].appending(path: Bundle.flagonBundleIdentifier).appending(path: "Libraries/Cache")
-
     public static var isAvailable: Bool { (try? bundled()) != nil }
 
     public static func bundled() throws -> Self {

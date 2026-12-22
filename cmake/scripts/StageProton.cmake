@@ -169,11 +169,6 @@ foreach(_sdk_tool widl winebuild winecpp winedump wineg++ winegcc winemaker wmc 
     file(REMOVE "${_wine_stage}/bin/${_sdk_tool}")
 endforeach()
 
-# Create wine64 symlink for Flagon compatibility.
-if(NOT EXISTS "${_wine_stage}/bin/wine64")
-    file(CREATE_LINK "wine" "${_wine_stage}/bin/wine64" SYMBOLIC)
-endif()
-
 # Sign the regular staging launchers so development tests can use them directly.
 flagon_run(COMMAND "${CMAKE_COMMAND}" "-DWINE_ROOT=${_wine_stage}" -P "${CMAKE_CURRENT_LIST_DIR}/SignWine.cmake")
 
@@ -224,5 +219,5 @@ flagon_prewarm_rosetta_aot(
 message(STATUS "=== Done! ===")
 message(STATUS "Wine version: ${_wine_ver}")
 message(STATUS "Installed to: ${INSTALL_DIR}")
-execute_process(COMMAND file "${INSTALL_DIR}/Wine/bin/wine64")
+execute_process(COMMAND file "${INSTALL_DIR}/Wine/bin/wine")
 execute_process(COMMAND file "${INSTALL_DIR}/Wine/bin/wineserver")

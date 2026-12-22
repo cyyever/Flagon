@@ -2,13 +2,11 @@
 """Run the shipped app's 32/64-bit runtime after moving it, with isolated state.
 
 Usage: python3 tests/bundle-relocation-test.py [/path/to/Flagon.app]
-Only probe compilation uses the checkout. Runtime launches inherit no loader,
-ICD, Wine or library-path overrides. An isolated HOME contains a deliberately
-stale global ICD registration; the runtime must use only its bundled driver.
+Only probe compilation uses the checkout. Runtime launches use an isolated
+home and the driver packaged in the relocated app.
 """
 
 import getpass
-import json
 import os
 from pathlib import Path
 import shutil
@@ -48,17 +46,6 @@ def main():
                    "TMPDIR": str(temporary), "XDG_CONFIG_HOME": str(home / ".config"),
                    "XDG_DATA_HOME": str(home / ".local/share"), "LANG": "en_US.UTF-8",
                    "WINEPREFIX": str(prefix), "WINEDEBUG": "-all"}
-    # Reproduce an upgrade from the former per-user Libraries/ICD installation.
-    # Keep the decoy valid and signed so an unintended global search can load it.
-    external_driver = work / "Legacy Libraries/KosmicKrisp/libvulkan_kosmickrisp.dylib"
-    external_driver.parent.mkdir(parents=True)
-    shutil.copy2(contents / "Frameworks/libvulkan_kosmickrisp.dylib", external_driver)
-    subprocess.run(["/usr/bin/codesign", "--verify", "--strict", str(external_driver)], check=True)
-    registration = home / ".local/share/vulkan/icd.d/kosmickrisp_icd.x86_64.json"
-    registration.parent.mkdir(parents=True)
-    icd = json.loads((contents / "Resources/vulkan/icd.d/kosmickrisp.json").read_text())
-    icd["ICD"]["library_path"] = str(external_driver)
-    registration.write_text(json.dumps(icd) + "\n")
     successful = False
     try:
         # Compile outside the copied app, which stays sealed throughout the test.
@@ -126,10 +113,9 @@ def main():
                 (work / f"mapped-{round_index}-{bits}.log").write_text("\n".join(sorted(mapped)) + "\n")
                 for native in ("ntdll.so", "libvulkan_kosmickrisp.dylib"):
                     assert str(contents / "Frameworks" / native) in evidence, f"No relocated module evidence for {native}: {log_path}"
-                for forbidden in (str(PROJECT / "vendor"), "/Libraries/Wine/", "/Libraries/KosmicKrisp/",
-                                  str(external_driver), str(registration), *old_locations):
+                for forbidden in (str(PROJECT / "vendor"), *old_locations):
                     assert forbidden not in loaded, f"External runtime dependency: {forbidden}"
-                print(f"PASS move {round_index + 1}: {bits}-bit parent/child, Vulkan, stale ICD isolation, module paths, installer busy detection", flush=True)
+                print(f"PASS move {round_index + 1}: {bits}-bit parent/child, Vulkan, module paths, installer busy detection", flush=True)
             assert verify_manifest(contents) == runtime_id
             subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(relocated)], check=True)
         successful = True
@@ -140,7 +126,7 @@ def main():
             shutil.rmtree(work)
         else:
             print(f"Failure artifacts retained: {work}", file=sys.stderr)
-    print("PASS relocated app: fresh and existing prefix, stale global ICD ignored, 32/64-bit children, Vulkan, DLL protection, manifest and signatures")
+    print("PASS relocated app: fresh and existing prefix, 32/64-bit children, Vulkan, DLL protection, manifest and signatures")
 
 
 if __name__ == "__main__":

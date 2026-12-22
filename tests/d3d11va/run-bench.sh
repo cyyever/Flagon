@@ -3,7 +3,6 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 source "$ROOT/tests/lib/common.sh"
-WINE64="${WINE64:-$FLAGON_WINE}"
 BOTTLE="${WINEPREFIX:-$(ls -d "$HOME/Library/Containers/dev.cyyever.Flagon/Bottles"/*/ 2>/dev/null | head -1)}"
 
 echo "=== Building host & Wine D3D11VA benchmarks ==="
@@ -20,10 +19,10 @@ echo "=== Running host VideoToolbox Zero-Copy vs CPU Fallback benchmark ==="
 /tmp/d3d11va-bench-host
 
 echo "=== Running end-to-end Wine x86_64 D3D11VA 1080p Async Zero-Copy benchmark ==="
-WINEPREFIX="$BOTTLE" WINEDEBUG=-all "$WINE64" /tmp/d3d11va-wine-bench.exe
+WINEPREFIX="$BOTTLE" WINEDEBUG=-all "$FLAGON_WINE" /tmp/d3d11va-wine-bench.exe
 
 echo "=== Running end-to-end Wine x86_64 D3D11VA 1080p Sync Zero-Copy benchmark (MULLION_VT_SYNC=1) ==="
-MULLION_VT_SYNC=1 WINEPREFIX="$BOTTLE" WINEDEBUG=-all "$WINE64" /tmp/d3d11va-wine-bench.exe
+MULLION_VT_SYNC=1 WINEPREFIX="$BOTTLE" WINEDEBUG=-all "$FLAGON_WINE" /tmp/d3d11va-wine-bench.exe
 
 echo "=== Running end-to-end Wine x86_64 D3D11VA 1080p CPU-Fallback benchmark (MULLION_VT_NO_ZEROCOPY=1) ==="
-MULLION_VT_NO_ZEROCOPY=1 WINEPREFIX="$BOTTLE" WINEDEBUG=-all "$WINE64" /tmp/d3d11va-wine-bench.exe
+MULLION_VT_NO_ZEROCOPY=1 WINEPREFIX="$BOTTLE" WINEDEBUG=-all "$FLAGON_WINE" /tmp/d3d11va-wine-bench.exe

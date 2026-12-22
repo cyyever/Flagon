@@ -60,13 +60,8 @@ struct ContentView: View {
                     LazyVGrid(columns: Self.gridColumns, spacing: 16) {
                         ForEach(standaloneBottles) { bottle in
                             if let first = bottle.pinnedPrograms.first {
-                                PinView(
-                                    bottle: bottle,
-                                    programURL: first.url,
-                                    pin: first.pin,
-                                    path: $path
-                                )
-                                .id(first.id)
+                                PinView(bottle: bottle, pin: first, path: $path)
+                                    .id(first.id)
                             }
                         }
 
@@ -97,7 +92,6 @@ struct ContentView: View {
                                 ForEach(installedPlatformItems) { item in
                                     PinView(
                                         bottle: item.bottle,
-                                        programURL: item.entry.url,
                                         pin: PinnedProgram(name: item.entry.platform.name, url: item.entry.url),
                                         path: $path
                                     )
@@ -256,13 +250,8 @@ struct ContentView: View {
                 .foregroundStyle(.secondary)
 
             LazyVGrid(columns: Self.gridColumns, spacing: 16) {
-                ForEach(bottle.pinnedPrograms) { entry in
-                    PinView(
-                        bottle: bottle,
-                        programURL: entry.url,
-                        pin: entry.pin,
-                        path: $path
-                    )
+                ForEach(bottle.pinnedPrograms) { pin in
+                    PinView(bottle: bottle, pin: pin, path: $path)
                 }
             }
         }

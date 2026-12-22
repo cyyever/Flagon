@@ -439,16 +439,7 @@ public struct PEFile: Hashable, Equatable, Sendable {
             }
         }
 
-        // Legacy 32-bit icons may have an all-zero alpha channel; fall back to the 1-bit AND mask.
-        if bitCount == 32 && !anyNonZeroAlpha {
-            for y in 0 ..< height {
-                let srcRow = isTopDown ? y : (height - 1 - y)
-                let dstRowBase = y * width * 4
-                for x in 0 ..< width {
-                    rgba[dstRowBase + x * 4 + 3] = andMaskAlpha(srcRow: srcRow, x: x)
-                }
-            }
-        }
+        guard bitCount != 32 || anyNonZeroAlpha else { return nil }
 
         let rgbaData = Data(rgba)
         guard let provider = CGDataProvider(data: rgbaData as CFData),

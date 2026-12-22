@@ -35,11 +35,11 @@
  * Build:
  *   x86_64-w64-mingw32-gcc -O2 -o msync-msgloop-hang-test.exe msync-msgloop-hang-test.c
  * Run:
- *   wine64 msync-msgloop-hang-test.exe [seconds-per-case]   # exit 0 = pass
+ *   wine msync-msgloop-hang-test.exe [seconds-per-case]   # exit 0 = pass
  *
  *   A failure here is only evidence about msync if the same run passes on the
  *   wineserver oracle, so confirm with:
- *       WINEMSYNC=0 wine64 msync-msgloop-hang-test.exe
+ *       WINEMSYNC=0 wine msync-msgloop-hang-test.exe
  *   A stall under BOTH is a bug in this test or a loaded machine.
  */
 

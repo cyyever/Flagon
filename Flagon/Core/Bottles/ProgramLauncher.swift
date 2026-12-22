@@ -22,10 +22,9 @@ extension Program {
     }
 
     private nonisolated func performLaunch(environment: [String: String]) async {
-        let launchURL = bottle.resolvedProgramURL(for: url)
-        let isSteam = Steam.isSteamClient(launchURL)
-        let isEpic = Epic.isEpicClient(launchURL)
-        let isMSI = launchURL.pathExtension.lowercased() == "msi"
+        let isSteam = Steam.isSteamClient(url)
+        let isEpic = Epic.isEpicClient(url)
+        let isMSI = url.pathExtension.lowercased() == "msi"
 
         if isSteam, Steam.isSteamRunning() {
             await showSteamAlreadyRunningAlert()
@@ -55,7 +54,7 @@ extension Program {
                     progress: 0.25
                 )
             } else {
-                let displayName = launchURL.deletingPathExtension().lastPathComponent
+                let displayName = url.deletingPathExtension().lastPathComponent
                 let formatKey = isMSI ? "menu.platformInstalling" : "launch.startingProgram"
                 let status = String(format: NSLocalizedString(formatKey, comment: ""), displayName)
                 await bottle.beginLaunching(url, status: status, progress: 0.12)
@@ -66,13 +65,13 @@ extension Program {
             }
 
             try await Wine.runProgram(
-                at: launchURL,
+                at: url,
                 bottle: bottle,
                 environment: environment,
                 waitForExit: isMSI
             )
 
-            if isMSI || launchURL != url {
+            if isMSI {
                 await MainActor.run {
                     bottle.refreshProgramLibrary()
                 }

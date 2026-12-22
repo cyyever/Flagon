@@ -5,19 +5,15 @@ assertions, followed by extra QPC checks for the macOS implementation:
 
 ```sh
 bash tests/qpc/run.sh
-# Test a separate Wine installation:
-bash tests/qpc/run.sh /path/to/Wine
+# Test a local build
+bash tests/qpc/run.sh "$PWD/build/cmake/Flagon.app"
 ```
 
 The runner builds i686 and x86_64 executables with the repository's LLVM MinGW
 toolchain and creates its own prefix. It tests the default implementation,
 retains logs and executables, and stops only that prefix's wineserver on exit.
-It does not launch, patch or stop a game. `fast_path=unavailable` means the Wine
-installation has no leaf path; `enabled`/`disabled` reads the actual
-loader-published flag. The runner requires the leaf to be enabled on the test
-host when the export exists. An older installation without the export is
-explicitly reported as baseline-only. To compare versions, run the script
-against each Wine installation; no runtime environment switch is needed.
+It does not launch, patch or stop a game. The stress test requires the bundled
+ntdll to export `__wine_qpc_fast` and the loader to enable it for both architectures.
 
 The upstream time suite includes NT counter success/error handling and a
 Windows shared-data QPC bypass test. That bypass test is marked TODO and

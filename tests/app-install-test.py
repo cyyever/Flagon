@@ -105,12 +105,6 @@ class InstallTests(unittest.TestCase):
             self.install()
         self.assert_old_preserved()
 
-    def test_external_wine_does_not_block_install(self):
-        self.old_app()
-        self.start_fixture(self.root / 'Libraries/Wine/bin/wineserver')
-        self.install()
-        self.assertEqual((self.destination / 'marker').read_text(), 'new')
-
     def test_similar_path_is_not_busy(self):
         self.old_app()
         self.start_fixture(self.destination / 'Contents/Helpers/Game.app-extra/Contents/MacOS/wine')

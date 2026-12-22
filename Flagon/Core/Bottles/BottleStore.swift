@@ -2,9 +2,10 @@
 
 import Foundation
 
-public struct PinnedProgram: Codable, Hashable, Equatable, Sendable {
+public struct PinnedProgram: Codable, Hashable, Identifiable, Sendable {
     public var name: String
-    public var url: URL?
+    public let url: URL
+    public var id: URL { url }
 
     public init(name: String, url: URL) {
         self.name = name

@@ -41,10 +41,10 @@ public enum GamingPlatformInstaller {
     @MainActor
     private static func launchClient(_ platform: GamingPlatform, at client: URL, in bottle: Bottle) async {
         let candidates = Set(platform.executableCandidates(in: bottle.url).map(BottlePaths.identity))
-        let pinnedClient = bottle.settings.pins.compactMap(\.url).first {
+        let pinnedClient = bottle.settings.pins.map(\.url).first {
             candidates.contains(BottlePaths.identity($0)) && BottlePaths.isRegularFile($0)
         }
-        let selectedClient = platform.isUserLocalExecutable(client, in: bottle.url) ? client : (pinnedClient ?? client)
+        let selectedClient = pinnedClient ?? client
         if GogGalaxy.isGalaxyClient(selectedClient) { GogGalaxy.clearStaleLocks(in: bottle) }
         bottle.refreshProgramLibrary()
         let program = Program(url: selectedClient, bottle: bottle)

@@ -24,7 +24,7 @@
  *       tests/vulkan-dpi-swapchain-test.c
  *
  * Run against a RetinaMode=y, LogPixels=192 prefix:
- *   wine64 vulkan-dpi-swapchain-test.exe   # exit 0 = pass, 1 = fail
+ *   wine vulkan-dpi-swapchain-test.exe   # exit 0 = pass, 1 = fail
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>

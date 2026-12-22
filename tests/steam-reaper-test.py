@@ -207,9 +207,9 @@ int main(void) {
                                 mode='exit', shifted=True)
             epic_overlay = start(wine, r'C:\Program Files (x86)\Epic Games\EOSOverlayRenderer-Win64-Shipping.exe',
                                  mode='exit', shifted=True)
-            epic_web = start(wine, r'C:\Program Files\Epic Games\Launcher\Engine\Binaries\Win64\EpicWebHelper.exe',
+            epic_web = start(wine, r'C:\users\steamuser\AppData\Local\Epic Games\Launcher\EpicWebHelper.exe',
                              mode='exit', shifted=True)
-            epic_client = start(wine, r'C:\Program Files\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe',
+            epic_client = start(wine, r'C:\users\steamuser\AppData\Local\Epic Games\Launcher\EpicGamesLauncher.exe',
                                 mode='exit', shifted=True)
             assert inspect('epic-normal')['outcome'] == 'clientRunning'
             assert all(p.poll() is None for p in (epic_helper, epic_overlay, epic_web, epic_sibling))

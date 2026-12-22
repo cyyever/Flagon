@@ -6,7 +6,7 @@ import OSLog
 
 /// On-demand Wine Mono (`.NET`) runtime installer matching the version expected by
 /// `vendor/proton-wine/dlls/appwiz.cpl/addons.c`. Downloaded once from WineHQ,
-/// SHA-256 verified, cached under `Libraries/Cache/`, and silently installed into
+/// SHA-256 verified, cached, and silently installed into
 /// bottles that need `.NET` (such as GOG Galaxy).
 public enum WineMonoInstaller {
     private static let version = "10.4.1"
@@ -43,7 +43,7 @@ public enum WineMonoInstaller {
     private static func cachedMSI(
         onStatus: (@Sendable (String, Double?) -> Void)? = nil
     ) async throws -> URL {
-        let cacheDir = WineRuntime.cacheFolder
+        let cacheDir = URL.cachesDirectory.appending(path: Bundle.flagonBundleIdentifier, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
         let dest = cacheDir.appending(path: filename)
 

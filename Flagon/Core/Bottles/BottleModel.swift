@@ -5,12 +5,6 @@ import Foundation
 import os.log
 
 public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, @unchecked Sendable {
-    public struct PinnedProgramEntry: Identifiable, Equatable, Sendable {
-        public let pin: PinnedProgram
-        public let url: URL
-        public let id: String
-    }
-
     public struct InstalledPlatformEntry: Identifiable, Equatable, Sendable {
         public let platform: GamingPlatform
         public let url: URL
@@ -23,11 +17,6 @@ public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, 
     private let metadataURL: URL
     private let languageFile: SettingsFile<[String: ProgramLocale]>
     @Published private var languages: [String: ProgramLocale] = [:]
-    private var detectedPlatforms: [(platform: GamingPlatform, url: URL)] = []
-    private var candidateIdentitiesByPlatform: [String: Set<String>] = [:]
-    // Index both the saved and current executable. A client update can
-    // collapse several historical pins into one visible card.
-    private var pinIndicesByProgram: [String: [Int]] = [:]
     private var libraryWatcher: DirectoryEventWatcher?
 
     @Published public var settings: BottleSettings {
@@ -35,7 +24,7 @@ public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, 
             guard settings != oldValue else { return }
             saveSettings()
             if settings.pins != oldValue.pins {
-                updateProgramLibrary()
+                refreshProgramLibrary()
             }
         }
     }
@@ -45,7 +34,7 @@ public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, 
     @Published public var launchingStatus: String?
     @Published public var launchingProgress: Double = 0
 
-    @Published public private(set) var pinnedPrograms: [PinnedProgramEntry] = []
+    @Published public private(set) var pinnedPrograms: [PinnedProgram] = []
     @Published public private(set) var installedPrograms: [InstalledPlatformEntry] = []
 
     public var isAvailable: Bool {
@@ -150,35 +139,25 @@ public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, 
     // MARK: - Program Library
 
     public func refreshProgramLibrary() {
-        guard isAvailable else {
-            detectedPlatforms = []
-            candidateIdentitiesByPlatform = [:]
-            updateProgramLibrary()
-            return
+        var seen = Set<String>()
+        let pins = settings.pins.filter { pin in
+            BottlePaths.isRegularFile(pin.url) && seen.insert(BottlePaths.identity(pin.url)).inserted
         }
 
-        var detected: [(platform: GamingPlatform, url: URL)] = []
-        var candidates: [String: Set<String>] = [:]
-        for platform in GamingPlatform.all {
-            candidates[platform.id] = Set(platform.executableCandidates(in: url).map(BottlePaths.identity))
-            if let installed = platform.installedExecutable(in: url) {
-                detected.append((platform: platform, url: installed))
+        var installed: [InstalledPlatformEntry] = []
+        if isAvailable {
+            for platform in GamingPlatform.all {
+                let candidates = platform.executableCandidates(in: url)
+                guard let client = candidates.first(where: BottlePaths.isRegularFile),
+                    !candidates.contains(where: { seen.contains(BottlePaths.identity($0)) })
+                else { continue }
+                seen.insert(BottlePaths.identity(client))
+                installed.append(InstalledPlatformEntry(platform: platform, url: client))
             }
         }
-        detectedPlatforms = detected
-        candidateIdentitiesByPlatform = candidates
-        updateProgramLibrary()
-    }
 
-    public func resolvedProgramURL(for requestedURL: URL) -> URL {
-        let requestedIdentity = BottlePaths.identity(requestedURL)
-        for platform in GamingPlatform.all {
-            let candidates = platform.executableCandidates(in: url)
-            if candidates.contains(where: { BottlePaths.identity($0) == requestedIdentity }) {
-                return platform.installedExecutable(in: url) ?? requestedURL
-            }
-        }
-        return requestedURL
+        if pinnedPrograms != pins { pinnedPrograms = pins }
+        if installedPrograms != installed { installedPrograms = installed }
     }
 
     public func startWatchingProgramLibrary() {
@@ -199,9 +178,9 @@ public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, 
 
         // A per-user client drops out of executableCandidates as soon as
         // its user directory is removed. Keep the last discovery in scope.
-        var programs = detectedPlatforms.map(\.url)
+        var programs = installedPrograms.map(\.url)
         programs += GamingPlatform.all.flatMap { $0.executableCandidates(in: url) }
-        programs += settings.pins.compactMap(\.url).filter { BottlePaths.contains($0, in: url) }
+        programs += settings.pins.map(\.url).filter { BottlePaths.contains($0, in: url) }
         let watchedDirectories = programs.map { program in
             BottlePaths.components(program.deletingLastPathComponent()).map { $0.lowercased() }
         }
@@ -219,80 +198,24 @@ public final class Bottle: ObservableObject, Equatable, Hashable, Identifiable, 
 
     @MainActor
     func pin(for executable: URL) -> PinnedProgram? {
-        guard let index = pinIndicesByProgram[BottlePaths.identity(executable)]?.first else { return nil }
-        return settings.pins[index]
+        let target = BottlePaths.identity(executable)
+        return settings.pins.first { BottlePaths.identity($0.url) == target }
     }
 
     @MainActor
     func renamePin(for executable: URL, to title: String) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let index = pinIndicesByProgram[BottlePaths.identity(executable)]?.first else { return }
+        let target = BottlePaths.identity(executable)
+        guard !trimmed.isEmpty,
+            let index = settings.pins.firstIndex(where: { BottlePaths.identity($0.url) == target })
+        else { return }
         settings.pins[index].name = trimmed
     }
 
     @MainActor
     func unpin(_ executable: URL) {
-        guard let indices = pinIndicesByProgram[BottlePaths.identity(executable)] else { return }
-        var remaining = settings.pins
-        for index in indices.reversed() { remaining.remove(at: index) }
-        settings.pins = remaining
-    }
-
-    private func updateProgramLibrary() {
-        let detectedByPlatformID = Dictionary(
-            uniqueKeysWithValues: detectedPlatforms.map { ($0.platform.id, $0) }
-        )
-
-        var seenIdentities: Set<String> = []
-        var pinnedPlatformIDs: Set<String> = []
-        var nextPinned: [PinnedProgramEntry] = []
-
-        var indices: [String: [Int]] = [:]
-        for (index, pin) in settings.pins.enumerated() {
-            guard let rawURL = pin.url else { continue }
-            let rawIdentity = BottlePaths.identity(rawURL)
-            indices[rawIdentity, default: []].append(index)
-
-            var resolvedURL = rawURL
-            for (platformID, candidateIdentities) in candidateIdentitiesByPlatform
-            where candidateIdentities.contains(rawIdentity) {
-                pinnedPlatformIDs.insert(platformID)
-                if let detected = detectedByPlatformID[platformID],
-                    detected.platform.isUserLocalExecutable(detected.url, in: url)
-                {
-                    resolvedURL = detected.url
-                }
-            }
-
-            guard BottlePaths.isRegularFile(resolvedURL) else { continue }
-            let resolvedIdentity = BottlePaths.identity(resolvedURL)
-            if resolvedIdentity != rawIdentity { indices[resolvedIdentity, default: []].append(index) }
-            guard seenIdentities.insert(resolvedIdentity).inserted else { continue }
-
-            for (platformID, candidateIdentities) in candidateIdentitiesByPlatform
-            where candidateIdentities.contains(resolvedIdentity) {
-                pinnedPlatformIDs.insert(platformID)
-            }
-
-            nextPinned.append(PinnedProgramEntry(pin: pin, url: resolvedURL, id: resolvedIdentity))
-        }
-
-        var nextInstalled: [InstalledPlatformEntry] = []
-        for entry in detectedPlatforms {
-            guard !pinnedPlatformIDs.contains(entry.platform.id) else { continue }
-            guard BottlePaths.isRegularFile(entry.url) else { continue }
-            let identity = BottlePaths.identity(entry.url)
-            guard seenIdentities.insert(identity).inserted else { continue }
-            nextInstalled.append(InstalledPlatformEntry(platform: entry.platform, url: entry.url))
-        }
-
-        pinIndicesByProgram = indices
-        if pinnedPrograms != nextPinned {
-            pinnedPrograms = nextPinned
-        }
-        if installedPrograms != nextInstalled {
-            installedPrograms = nextInstalled
-        }
+        let target = BottlePaths.identity(executable)
+        settings.pins.removeAll { BottlePaths.identity($0.url) == target }
     }
 
     private func saveSettings() {

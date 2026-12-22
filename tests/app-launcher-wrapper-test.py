@@ -87,20 +87,12 @@ def main():
         // Display name resolution and sanitization.
         let bottleURL = root.appending(path: "Bottle", directoryHint: .isDirectory)
         try fm.createDirectory(at: bottleURL, withIntermediateDirectories: true)
-        let epicProgram = bottleURL.appending(path: "drive_c/Program Files/Epic Games/EpicGamesLauncher.exe")
+        let epicProgram = bottleURL.appending(path: "drive_c/users/user/AppData/Local/Epic Games/Launcher/EpicGamesLauncher.exe")
         let customGame = bottleURL.appending(path: "drive_c/Games/re2.exe")
         let bottle = Bottle(bottleUrl: bottleURL)
         bottle.settings.pins = [PinnedProgram(name: "Resident Evil 2", url: customGame)]
         precondition(AppLauncherWrapper.displayName(for: customGame, in: bottle) == "Resident Evil 2")
         precondition(AppLauncherWrapper.displayName(for: epicProgram, in: bottle) == "Epic Games")
-        let epic = GamingPlatform.all.first { $0.id == "epic" }!
-        let original = epic.executableCandidates(in: bottleURL)[0]
-        let current = bottleURL.appending(path: "drive_c/users/user/AppData/Local/Epic Games/Launcher/EpicGamesLauncher.exe")
-        try fm.createDirectory(at: current.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data().write(to: current)
-        bottle.settings.pins.append(PinnedProgram(name: "My Epic", url: original))
-        bottle.refreshProgramLibrary()
-        precondition(AppLauncherWrapper.displayName(for: current, in: bottle) == "My Epic")
         precondition(AppLauncherWrapper.sanitize("  Foo/Bar:Baz\n ") == "FooBarBaz")
         let emptyExe = try AppLauncherWrapper.prepare(displayName: "///", runtime: runtime2, root: wrappers)
         let emptyPlist = try PropertyListSerialization.propertyList(

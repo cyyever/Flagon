@@ -88,14 +88,12 @@ final class Bottle: @unchecked Sendable {
     var initialStatus = ""
     var refreshes = 0
     var installed = false
-    var replacements: [URL: URL] = [:]
     private var languages: [URL: ProgramLocale] = [:]
     @MainActor subscript(localeFor executable: URL) -> ProgramLocale {
         get { languages[executable] ?? .auto }
         set { languages[executable] = newValue }
     }
     init(_ url: URL) { self.url = url }
-    func resolvedProgramURL(for url: URL) -> URL { replacements[url] ?? url }
     @MainActor func beginLaunching(_ url: URL, status: String, progress: Double) {
         launching = true; initialStatus = status; self.status = status
     }
@@ -272,14 +270,6 @@ extension Program {
         precondition(Events.calls.contains { $0.url == epic.url && !$0.waitForExit })
         precondition(Events.epicWindowWaits == [epic.url])
         print("PASS Epic launch guard blocks duplicate instance, reaps stale helpers, and waits for Epic window")
-
-        let staleEpic = epicBottle.url.appending(path: "Program Files/Epic Games/Launcher/Portal/Binaries/Win64/EpicGamesLauncher.exe")
-        let currentEpic = epicBottle.url.appending(path: "drive_c/users/steamuser/AppData/Local/Epic Games/Launcher/EpicGamesLauncher.exe")
-        epicBottle.replacements[staleEpic] = currentEpic
-        await Program(staleEpic, epicBottle).launch()
-        precondition(Events.calls.contains { $0.url == currentEpic && !$0.waitForExit })
-        precondition(epicBottle.refreshes == 1)
-        print("PASS stale Epic launch card resolves to the currently installed client and refreshes the library")
     }
 }
 ''')

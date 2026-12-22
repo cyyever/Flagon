@@ -13,7 +13,7 @@
  *
  * Run (ensure SteamGameId / SteamAppId are unset in the host shell):
  *   env -u SteamGameId -u SteamAppId -u STEAM_COMPAT_APP_ID \
- *       wine64 steam-appid-unix-env-test.exe
+ *       wine steam-appid-unix-env-test.exe
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>

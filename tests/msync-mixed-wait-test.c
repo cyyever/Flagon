@@ -24,8 +24,8 @@
  *       tests/msync-mixed-wait-test.c
  *
  * Run:
- *   WINEMSYNC=1 wine64 msync-mixed-wait-test.exe [long_wait_ms]
- *   WINEMSYNC=0 wine64 msync-mixed-wait-test.exe [long_wait_ms]
+ *   WINEMSYNC=1 wine msync-mixed-wait-test.exe [long_wait_ms]
+ *   WINEMSYNC=0 wine msync-mixed-wait-test.exe [long_wait_ms]
  *
  * Default long_wait_ms is 5500.
  */

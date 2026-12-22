@@ -194,12 +194,17 @@ int main(int argc, char **argv)
     ntqpc = (void *)GetProcAddress(ntdll, "NtQueryPerformanceCounter");
     rtlqpc = (void *)GetProcAddress(ntdll, "RtlQueryPerformanceCounter");
     if (!ntqpc || !rtlqpc) return 2;
+    if (!fast_enabled || !*fast_enabled)
+    {
+        puts("macOS QPC fast path is required");
+        return 2;
+    }
     if (argc == 3 && !strcmp(argv[1], "--child")) return child(argv[2]);
     CHECK(QueryPerformanceFrequency(&frequency) && frequency.QuadPart > 0, "invalid QPF");
     CHECK(!ntqpc(&before, &nt_frequency), "NtQPC failed");
     CHECK(frequency.QuadPart == nt_frequency.QuadPart, "QPF differs from NtQPC frequency");
     printf("bits=%zu frequency=%lld\n", sizeof(void *) * 8, frequency.QuadPart);
-    printf("fast_path=%s\n", !fast_enabled ? "unavailable" : *fast_enabled ? "enabled" : "disabled");
+    puts("fast_path=enabled");
     benchmark();
     cross_process();
     tls_index = TlsAlloc();

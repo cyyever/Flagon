@@ -14,11 +14,11 @@
  *
  * Build (x86_64 llvm-mingw):
  *   vendor/llvm23/bin/x86_64-w64-mingw32-clang -O2 \
- *       -o /tmp/ws2_32-macos-10045-test.exe scripts/ws2_32-macos-10045-test.c \
+ *       -o /tmp/ws2_32-macos-10045-test.exe tests/ws2_32-macos-10045-test.c \
  *       -lws2_32
  *
  * Run under installed Wine:
- *   WINEPREFIX=<bottle> ~/Library/Application\ Support/dev.cyyever.Flagon/Libraries/Wine/bin/wine64 \
+ *   WINEPREFIX=<bottle> /Applications/Flagon.app/Contents/Helpers/Game.app/Contents/MacOS/wine \
  *       /tmp/ws2_32-macos-10045-test.exe
  *
  * Exit code 0 = pass, 1 = fail.

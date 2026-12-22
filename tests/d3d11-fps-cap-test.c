@@ -2,8 +2,8 @@
  *
  *   x86_64-w64-mingw32-gcc -O2 tests/d3d11-fps-cap-test.c -o /tmp/d3d11-fps-cap.exe \
  *       -ld3d11 -ldxgi -luser32 -luuid
- *   MULLION_MAX_FPS=30 wine64 /tmp/d3d11-fps-cap.exe 30 800 3000
- *   MULLION_MAX_FPS=0  wine64 /tmp/d3d11-fps-cap.exe 30 0   500
+ *   MULLION_MAX_FPS=30 wine /tmp/d3d11-fps-cap.exe 30 800 3000
+ *   MULLION_MAX_FPS=0  wine /tmp/d3d11-fps-cap.exe 30 0   500
  */
 #define COBJMACROS
 #include <windows.h>

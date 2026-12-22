@@ -32,21 +32,19 @@ public struct GamingPlatform: Identifiable, Hashable, Sendable {
     /// Whether the platform installer/client requires a `.NET` runtime (satisfied on demand
     /// via WineHQ's official `wine-mono` MSI rather than bundling it in the app image).
     public var requiresDotNet: Bool = false
-    /// Where a newer per-user generation of the platform's client lands under
-    /// `drive_c/users/<user>/AppData/Local/`, checked before `installedExecutablePaths`
-    /// (for example, Epic Games Launcher v2 after self-upgrading from Program Files v1).
-    public var installedUserLocalExecutablePaths: [String] = []
-    /// Where the platform's client lands inside `drive_c`, relative to it, so the
-    /// installed client can be added to the bottle's program list. The first
-    /// candidate that exists wins.
-    public var installedExecutablePaths: [String] = []
+    /// Paths are relative to drive C or each user's local AppData directory.
+    public var perUser = false
+    public let installedExecutablePaths: [String]
 
-    public func userLocalExecutableCandidates(in bottleURL: URL) -> [URL] {
-        guard !installedUserLocalExecutablePaths.isEmpty else { return [] }
-        let usersDir = bottleURL.appending(path: "drive_c/users", directoryHint: .isDirectory)
-        let userDirs = ((try? FileManager.default.contentsOfDirectory(
-            at: usersDir, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]
-        )) ?? [])
+    public func executableCandidates(in bottleURL: URL) -> [URL] {
+        let drive = bottleURL.appending(path: "drive_c", directoryHint: .isDirectory)
+        guard perUser else { return installedExecutablePaths.map { drive.appending(path: $0) } }
+
+        let usersDir = drive.appending(path: "users", directoryHint: .isDirectory)
+        let userDirs =
+            ((try? FileManager.default.contentsOfDirectory(
+                at: usersDir, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]
+            )) ?? [])
             .filter { url in
                 let name = url.lastPathComponent.lowercased()
                 guard name != "public", name != "default", name != "all users" else { return false }
@@ -54,22 +52,12 @@ public struct GamingPlatform: Identifiable, Hashable, Sendable {
             }
             .sorted { $0.lastPathComponent.lowercased() < $1.lastPathComponent.lowercased() }
         return userDirs.flatMap { userDir in
-            let localAppData = usersDir
-                .appending(path: userDir.lastPathComponent, directoryHint: .isDirectory)
-                .appending(path: "AppData/Local", directoryHint: .isDirectory)
-            return installedUserLocalExecutablePaths.map { localAppData.appending(path: $0) }
+            // Directory enumeration can resolve symlinks in the bottle path.
+            let localAppData = usersDir.appending(
+                path: "\(userDir.lastPathComponent)/AppData/Local", directoryHint: .isDirectory
+            )
+            return installedExecutablePaths.map { localAppData.appending(path: $0) }
         }
-    }
-
-    public func isUserLocalExecutable(_ executableURL: URL, in bottleURL: URL) -> Bool {
-        let target = BottlePaths.identity(executableURL)
-        return userLocalExecutableCandidates(in: bottleURL).contains { BottlePaths.identity($0) == target }
-    }
-
-    public func executableCandidates(in bottleURL: URL) -> [URL] {
-        let driveC = bottleURL.appending(path: "drive_c", directoryHint: .isDirectory)
-        return userLocalExecutableCandidates(in: bottleURL)
-            + installedExecutablePaths.map { driveC.appending(path: $0) }
     }
 
     /// Bounded discovery of known clients, without loading PE files or saving preferences.
@@ -95,15 +83,8 @@ public struct GamingPlatform: Identifiable, Hashable, Sendable {
                     "https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncherInstaller.msi"
             )!,
             installerFilename: "EpicGamesLauncherInstaller.msi",
-            installedUserLocalExecutablePaths: [
-                "Epic Games/Launcher/EpicGamesLauncher.exe",
-            ],
-            installedExecutablePaths: [
-                "Program Files (x86)/Epic Games/Launcher/Portal/Binaries/Win64/EpicGamesLauncher.exe",
-                "Program Files (x86)/Epic Games/Launcher/Portal/Binaries/Win32/EpicGamesLauncher.exe",
-                "Program Files/Epic Games/Launcher/Portal/Binaries/Win64/EpicGamesLauncher.exe",
-                "Program Files/Epic Games/Launcher/Portal/Binaries/Win32/EpicGamesLauncher.exe",
-            ]
+            perUser: true,
+            installedExecutablePaths: ["Epic Games/Launcher/EpicGamesLauncher.exe"]
         ),
         Self(
             id: "gog", name: "GOG Galaxy", symbol: "g.circle",

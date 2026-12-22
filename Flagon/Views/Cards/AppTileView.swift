@@ -20,9 +20,9 @@ struct PinView: View {
     @PropertyState private var showingRenameSheet = false
     @PropertyState private var pourStartDate: Date = .now
 
-    init(bottle: Bottle, programURL: URL, pin: PinnedProgram, path: Binding<NavigationPath>) {
+    init(bottle: Bottle, pin: PinnedProgram, path: Binding<NavigationPath>) {
         self.bottle = bottle
-        self.program = Program(url: programURL, bottle: bottle)
+        self.program = Program(url: pin.url, bottle: bottle)
         self.pin = pin
         self._path = path
     }
@@ -112,7 +112,7 @@ struct PinView: View {
             }
             .task(id: program.url) { icon = await program.loadIcon() }
             .accessibilityElement(children: .ignore)
-            .accessibilityIdentifier("pin." + (pin.url?.lastPathComponent ?? pin.name))
+            .accessibilityIdentifier("pin." + pin.url.lastPathComponent)
             .accessibilityLabel(name)
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { launchIfIdle() }

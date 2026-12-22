@@ -40,14 +40,6 @@ for arch in i686 x86_64; do
                 echo "FAIL: missing $test summary"
                 status=1
             fi
-            if [ "$test" = stress ]; then
-                if rg -q '^fast_path=unavailable' "$log"; then
-                    echo "NOTE: runtime has no fast path; this tests the baseline only"
-                elif ! rg -q '^fast_path=enabled' "$log"; then
-                    echo "FAIL: macOS QPC fast path was not enabled automatically"
-                    status=1
-                fi
-            fi
         else
             echo "FAIL: $test exited with status $?"
             cat "$log"
