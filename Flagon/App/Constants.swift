@@ -207,7 +207,7 @@ struct FlagonCanvasBackground: View {
                 ],
                 center: .init(x: 0.5, y: 0.0),
                 startRadius: 10,
-                endRadius: 420
+                endRadius: 560
             )
         }
         .ignoresSafeArea()

@@ -15,7 +15,14 @@ struct ContentView: View {
     @PropertyState private var pendingInstall: PendingInstall?
     @PropertyState private var errorAlertMessage: String?
 
-    private static let gridColumns = [GridItem(.adaptive(minimum: 148, maximum: 168), spacing: 16)]
+    private static let cardMinWidth: CGFloat = 148
+    private static let cardMaxWidth: CGFloat = 168
+    private static let cardSpacing: CGFloat = 16
+    private static let horizontalPadding: CGFloat = 24
+    private static let maxContentWidth: CGFloat = 1080
+    private static let gridColumns = [
+        GridItem(.adaptive(minimum: cardMinWidth, maximum: cardMaxWidth), spacing: cardSpacing)
+    ]
     private var nextFile: ProgramFile? {
         fileQueue.next(whenReady: libraryLoaded && !showSetup && pendingInstall == nil && errorAlertMessage == nil)
     }
@@ -53,64 +60,89 @@ struct ContentView: View {
         }
     }
 
+    private var widestGridCount: Int {
+        let primaryCount = standaloneBottles.count + (pendingInstall == nil ? 1 : 2)
+        let groupedMax = groupedBottles.map(\.pinnedPrograms.count).max() ?? 0
+        return max(primaryCount, groupedMax, installedPlatformItems.count)
+    }
+
+    private static func fittedWidth(for itemCount: Int, maxWidth: CGFloat) -> CGFloat {
+        guard maxWidth > 0 else { return 0 }
+        let maxColumns = max(1, Int((maxWidth + cardSpacing) / (cardMinWidth + cardSpacing)))
+        let columns = min(max(1, itemCount), maxColumns)
+        let preferred = CGFloat(columns) * cardMaxWidth + CGFloat(columns - 1) * cardSpacing
+        return min(maxWidth, preferred)
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    LazyVGrid(columns: Self.gridColumns, spacing: 16) {
-                        ForEach(standaloneBottles) { bottle in
-                            if let first = bottle.pinnedPrograms.first {
-                                PinView(bottle: bottle, pin: first, path: $path)
-                                    .id(first.id)
-                            }
-                        }
+            GeometryReader { proxy in
+                let availableWidth = max(proxy.size.width - Self.horizontalPadding * 2, 0)
+                let contentWidth = Self.fittedWidth(
+                    for: widestGridCount,
+                    maxWidth: min(availableWidth, Self.maxContentWidth)
+                )
 
-                        if let pendingInstall {
-                            PendingInstallCard(
-                                title: pendingInstall.title,
-                                symbol: pendingInstall.symbol,
-                                status: pendingInstall.status,
-                                progress: pendingInstall.progress,
-                                startDate: pendingInstall.startDate
-                            )
-                        }
+                ScrollView {
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 24)
 
-                        addProgramCard
-                    }
-
-                    ForEach(groupedBottles) { bottle in
-                        groupedBottleTray(for: bottle)
-                    }
-
-                    if !installedPlatformItems.isEmpty {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("library.installedPlatforms")
-                                .font(FlagonTheme.titleFont(size: 13, weight: .semibold))
-                                .foregroundStyle(.secondary)
-
+                        VStack(alignment: .leading, spacing: 24) {
                             LazyVGrid(columns: Self.gridColumns, spacing: 16) {
-                                ForEach(installedPlatformItems) { item in
-                                    PinView(
-                                        bottle: item.bottle,
-                                        pin: PinnedProgram(name: item.entry.platform.name, url: item.entry.url),
-                                        path: $path
+                                ForEach(standaloneBottles) { bottle in
+                                    if let first = bottle.pinnedPrograms.first {
+                                        PinView(bottle: bottle, pin: first, path: $path)
+                                            .id(first.id)
+                                    }
+                                }
+
+                                if let pendingInstall {
+                                    PendingInstallCard(
+                                        title: pendingInstall.title,
+                                        symbol: pendingInstall.symbol,
+                                        status: pendingInstall.status,
+                                        progress: pendingInstall.progress,
+                                        startDate: pendingInstall.startDate
                                     )
-                                    .accessibilityIdentifier("installed." + item.entry.platform.id)
+                                }
+
+                                addProgramCard
+                            }
+
+                            ForEach(groupedBottles) { bottle in
+                                groupedBottleTray(for: bottle)
+                            }
+
+                            if !installedPlatformItems.isEmpty {
+                                VStack(alignment: .leading, spacing: 12) {
+                                    Text("library.installedPlatforms")
+                                        .font(FlagonTheme.titleFont(size: 13, weight: .semibold))
+                                        .foregroundStyle(.secondary)
+
+                                    LazyVGrid(columns: Self.gridColumns, spacing: 16) {
+                                        ForEach(installedPlatformItems) { item in
+                                            PinView(
+                                                bottle: item.bottle,
+                                                pin: PinnedProgram(name: item.entry.platform.name, url: item.entry.url),
+                                                path: $path
+                                            )
+                                            .accessibilityIdentifier("installed." + item.entry.platform.id)
+                                        }
+                                    }
                                 }
                             }
                         }
+                        .frame(width: contentWidth, alignment: .leading)
+                        .padding(.horizontal, Self.horizontalPadding)
+
+                        Spacer(minLength: 24)
+                        Spacer(minLength: 0)
                     }
+                    .frame(maxWidth: .infinity, minHeight: proxy.size.height)
                 }
-                .padding(24)
             }
-            .safeAreaInset(edge: .bottom) {
-                Text(verbatim: "莫使金樽空对月")
-                    .font(FlagonTheme.sealFont(size: 24))
-                    .tracking(8)
-                    .foregroundStyle(FlagonTheme.colophon(for: colorScheme))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .allowsHitTesting(false)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                colophonFooter
             }
             .background(FlagonCanvasBackground())
             .navigationTitle("")
@@ -166,6 +198,41 @@ struct ContentView: View {
                 try? await Task.sleep(for: .seconds(5))
             }
         }
+    }
+
+    @ViewBuilder
+    private var colophonFooter: some View {
+        Text(verbatim: "莫使金樽空对月")
+            .font(FlagonTheme.sealFont(size: 24))
+            .tracking(8)
+            .foregroundStyle(FlagonTheme.colophon(for: colorScheme))
+            .frame(maxWidth: Self.maxContentWidth)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 14)
+            .padding(.bottom, 16)
+            .background {
+                Group {
+                    if colorScheme == .dark {
+                        Rectangle().fill(.regularMaterial)
+                    } else {
+                        Color(nsColor: .windowBackgroundColor)
+                            .overlay(Color.black.opacity(0.03))
+                    }
+                }
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0.0),
+                            .init(color: .black.opacity(0.85), location: 0.35),
+                            .init(color: .black, location: 1.0),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .ignoresSafeArea(edges: .bottom)
+            }
+            .allowsHitTesting(false)
     }
 
     @ViewBuilder
