@@ -126,8 +126,8 @@ Flagon bundles a self-contained runtime with static third-party libraries (zero 
 | **[DXVK](https://github.com/cyyever/dxvk)** | `vendor/dxvk` | Direct3D 8/9/10/11 → Vulkan translator | `Zlib` |
 | **[Mesa (KosmicKrisp)](https://gitlab.freedesktop.org/mesa/mesa)** | `vendor/mesa` | Vulkan-on-Metal ICD (`libvulkan_kosmickrisp.dylib`) | `MIT` (with `Apache-2.0` / `BSL-1.0` / `SGI-B-2.0` components) |
 | **[SDL2](https://github.com/libsdl-org/SDL)** | `vendor/sdl2` (`release-2.32.x`) | Statically linked gamepad / HID backend for Wine `winebus.so` | `Zlib` |
-| **[curl](https://github.com/curl/curl)** | `vendor/curl` (`8.23.0`) | Statically linked arm64 HTTP/HTTPS transfer engine for `runtime/http` (`libflagon_http.a`) | `curl` (MIT/X-derivative) |
-| **[LLVM Project](https://github.com/cyyever/llvm-project)** | `vendor/llvm-project` (LLVM 23.1.8, C++26) | Unified host Clang/LLD + Windows PE cross-toolchain with libc++ ABI v2 (`vendor/llvm23`) and x86_64 static LLVM libs for Mullion's shader compiler | `Apache-2.0 WITH LLVM-exception` |
+| **[curl](https://github.com/curl/curl)** | `vendor/curl` (`8.24.0`) | Statically linked arm64 HTTP/HTTPS transfer engine for `runtime/http` (`libflagon_http.a`) | `curl` (MIT/X-derivative) |
+| **[LLVM Project](https://github.com/cyyever/llvm-project)** | `vendor/llvm-project` (LLVM 23.1.9, C++26) | Unified host Clang/LLD + Windows PE cross-toolchain with libc++ ABI v2 (`vendor/llvm23`) and x86_64 static LLVM libs for Mullion's shader compiler | `Apache-2.0 WITH LLVM-exception` |
 
 ### Built / Fetched Runtime & Build Dependencies (`cmake/scripts/`)
 
