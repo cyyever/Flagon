@@ -7,6 +7,7 @@ BOTTLE="${WINEPREFIX:-$(ls -d "$HOME/Library/Containers/dev.cyyever.Flagon/Bottl
 
 echo "=== Building host & Wine D3D11VA benchmarks ==="
 clang -O2 -ObjC -I"$ROOT" -I"$ROOT/vendor/mullion/src/winemetal" -I"$ROOT/vendor/mullion/include" \
+    -I"$ROOT/vendor/mullion/src/airconv" \
     "$ROOT/tests/d3d11va/bench-host.m" \
     -framework Foundation -framework CoreFoundation -framework CoreMedia -framework CoreVideo -framework VideoToolbox -framework Metal -framework IOSurface \
     -o /tmp/d3d11va-bench-host

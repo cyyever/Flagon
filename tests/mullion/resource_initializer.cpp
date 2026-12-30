@@ -10,15 +10,14 @@
 
 #include <windows.h>
 
+#ifndef E_PENDING
+#define E_PENDING ((HRESULT)0x8000000AL)
+#endif
+
 // Minimal Win32 timer/thread shims required by mullion_diag.hpp on macOS host.
 static inline BOOL QueryPerformanceFrequency(LARGE_INTEGER *freq) {
   if (freq)
     freq->QuadPart = 1000000000LL;
-  return TRUE;
-}
-static inline BOOL QueryPerformanceCounter(LARGE_INTEGER *ticks) {
-  if (ticks)
-    ticks->QuadPart = 1;
   return TRUE;
 }
 static inline DWORD GetCurrentThreadId(void) { return 1; }
@@ -37,6 +36,7 @@ namespace mullion {
 // Minimal stubs for symbols referenced by mullion_buffer.cpp / mullion_resource_initializer.cpp
 // that live in other translation units.
 namespace wsi {
+size_t page_size() { return MULLION_PAGE_SIZE; }
 void *aligned_malloc(size_t size, size_t alignment) {
   void *p = nullptr;
   if (posix_memalign(&p, alignment, size) != 0)
@@ -59,8 +59,8 @@ std::string Directory() { return {}; }
 } // namespace trace
 
 namespace heartbeat {
-bool Keep(WMT::Allocation, uint64_t) { return false; }
-void Release(WMT::Allocation) {}
+void Kept::Keep(WMT::Allocation) {}
+Kept::~Kept() = default;
 } // namespace heartbeat
 
 bool Logger::enabled(LogLevel) { return false; }
@@ -73,12 +73,15 @@ uint32_t MTLGetTexelSize(WMTPixelFormat format) {
   case WMTPixelFormatRGBA32Uint:
   case WMTPixelFormatRGBA32Sint:
     return 16;
+  case WMTPixelFormatBC4_RSnorm:
   case WMTPixelFormatDepth32Float_Stencil8:
     return 8;
   default:
     return 4;
   }
 }
+
+uint32_t BlockExtent(WMTPixelFormat format) { return format == WMTPixelFormatBC4_RSnorm ? 4 : 1; }
 
 uint32_t DepthStencilPlanarFlags(WMTPixelFormat format) {
   return format == WMTPixelFormatDepth32Float_Stencil8 ? 3u : 0u;
@@ -88,18 +91,7 @@ void CopyRGB32(void *dst, const void *src, size_t width, bool) {
   std::memcpy(dst, src, width * 16);
 }
 
-void TextureView::decRef() {
-  if (refcount_.fetch_sub(1u, std::memory_order_release) == 1u)
-    delete this;
-}
-
 Texture::Texture(const WMTTextureInfo &info, WMT::Device device, bool) : info_(info), device_(device) {}
-
-void Texture::incRef() { refcount_.fetch_add(1u, std::memory_order_acquire); }
-void Texture::decRef() {
-  if (refcount_.fetch_sub(1u, std::memory_order_release) == 1u)
-    delete this;
-}
 
 TextureAllocation::TextureAllocation(
     Texture *desc, WMT::Reference<WMT::Texture> &&tex, const WMTTextureInfo &texDesc,
@@ -139,7 +131,7 @@ uint64_t g_flushes = 0;
 uint64_t g_blit_encoders = 0;
 uint64_t g_last_signaled = 0;
 uint64_t g_fill_cmds = 0;
-uint64_t g_ds_copy_cmds = 0;
+uint64_t g_texture_copies = 0;
 uint64_t g_nop_cmds = 0;
 uint64_t g_invalid_cmds = 0;
 uint64_t g_dsv_clears = 0;
@@ -207,7 +199,7 @@ void MTLBlitCommandEncoder_encodeCommands(obj_handle_t, const struct wmtcmd_base
       ++g_fill_cmds;
       break;
     case WMTBlitCommandCopyFromBufferToTexture:
-      ++g_ds_copy_cmds;
+      ++g_texture_copies;
       break;
     default:
       ++g_invalid_cmds;
@@ -229,6 +221,7 @@ obj_handle_t MTLDevice_newPlacementSparseBuffer(
 uint64_t MTLDevice_currentAllocatedSize(obj_handle_t) { return 0; }
 obj_handle_t MTLDevice_newHeap(obj_handle_t, const struct WMTHeapInfo *) { return next_handle(); }
 uint64_t MTLDevice_sparseTileSizeInBytes(obj_handle_t, enum WMTSparsePageSize) { return 65536; }
+uint64_t WMTDiagNow() { return 1; }
 uint32_t WMTDiagWrite(const char *, const char *, uint64_t) { return 0; }
 void WMTDiagTimeCalls(void) {}
 
@@ -293,10 +286,10 @@ int main() {
 
     constexpr uint64_t kDsClears = 2000;
     for (uint64_t i = 0; i < kDsClears; ++i)
-      init.initDepthStencilWithZero(ds_tex.ptr(), ds_alloc.ptr(), 0, 0, 3);
+      init.initWithZero(ds_tex.ptr(), ds_alloc.ptr(), 0, 0);
     init.flushToWait();
 
-    if (check(g_dsv_clears == kDsClears, "initDepthStencilWithZero dropped clear passes on flush"))
+    if (check(g_dsv_clears == kDsClears, "initWithZero dropped depth-stencil clears on flush"))
       return 1;
 
     // 1c. Render-target zero-init across multiple CPU command heap flushes.
@@ -307,10 +300,10 @@ int main() {
 
     constexpr uint64_t kRtClears = 2000;
     for (uint64_t i = 0; i < kRtClears; ++i)
-      init.initRenderTargetWithZero(rt_tex.ptr(), rt_alloc.ptr(), 0, 0);
+      init.initWithZero(rt_tex.ptr(), rt_alloc.ptr(), 0, 0);
     init.flushToWait();
 
-    if (check(g_rt_clears == kRtClears, "initRenderTargetWithZero dropped clear passes on flush"))
+    if (check(g_rt_clears == kRtClears, "initWithZero dropped render-target clears on flush"))
       return 1;
 
     // 1d. Depth-stencil initial data upload across CPU heap flushes (with both even & odd pre-fill offsets
@@ -329,7 +322,7 @@ int main() {
       init.flushToWait();
     }
 
-    if (check(g_ds_copy_cmds == expected_ds_copies,
+    if (check(g_texture_copies == expected_ds_copies,
               "initDepthStencilWithData dropped depth/stencil copy commands on flush"))
       return 1;
     if (check(g_invalid_cmds == 0,
@@ -337,6 +330,19 @@ int main() {
       return 1;
     if (check(g_nop_cmds == g_blit_encoders,
               "CommandTransaction left uncommitted blit command node in list on flush"))
+      return 1;
+
+    // Both the BC4 storage and its larger decoded sampling view need zeroes.
+    // Growing the zero buffer after recording the first blit prevents the retry from succeeding.
+    WMTTextureInfo bc_info = ds_info;
+    bc_info.pixel_format = WMTPixelFormatBC4_RSnorm;
+    bc_info.usage = WMTTextureUsageShaderRead;
+    Rc<Texture> bc_tex = new Texture(bc_info, device);
+    auto bc_alloc = bc_tex->wrap(WMT::Reference<WMT::Texture>(next_handle()), bc_info, {});
+    bc_alloc->signedBC = WMT::Reference<WMT::Texture>(next_handle());
+    init.initWithZero(bc_tex.ptr(), bc_alloc.ptr(), 0, 0);
+    init.flushToWait();
+    if (check(g_texture_copies == expected_ds_copies + 2, "BC4 clear must initialize both textures"))
       return 1;
   }
 

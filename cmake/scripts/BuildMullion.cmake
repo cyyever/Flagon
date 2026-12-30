@@ -88,6 +88,7 @@ set(_meson_opts
     "-Dbuild.cpp_args=${_native_cpp_args}"
     "-Dbuild.c_link_args=${_native_link_args}"
     "-Dbuild.cpp_link_args=${_native_link_args}"
+    -Denable_d3d9=false
     -Denable_d3d12=true
     -Denable_nvapi=true
     -Denable_nvngx=true
@@ -106,6 +107,11 @@ else()
         file(REMOVE_RECURSE "${_build}")
         flagon_run(COMMAND meson setup ${_meson_opts} "${_build}" WORKING_DIRECTORY "${_src}")
     else()
+        # Older build trees validate command-line options against the previous
+        # Meson cache. Discover the new D3D9 switch before passing it explicitly.
+        if(NOT _cmd_txt MATCHES "enable_d3d9")
+            flagon_run(COMMAND meson setup --reconfigure "${_build}" WORKING_DIRECTORY "${_src}")
+        endif()
         # Explicit empty arrays also clear a previous configuration's policy.
         flagon_run(COMMAND meson setup --reconfigure ${_meson_opts} "${_build}" WORKING_DIRECTORY "${_src}")
     endif()

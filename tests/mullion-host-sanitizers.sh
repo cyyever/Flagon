@@ -66,7 +66,7 @@ run_cpp_test "private_data"        1 ",float-divide-by-zero" "$MULLION/tests/hos
 run_cpp_test "denorm"              1 ""                      "$MULLION/tests/host/denorm.cpp"
 run_cpp_test "sha1"                1 ",float-divide-by-zero" "$MULLION/tests/host/sha1.cpp" -x c++ "$MULLION/src/util/sha1/sha1.c"
 run_cpp_test "command_storage"     1 ",float-divide-by-zero" "$MULLION/tests/host/command_storage.cpp"
-run_cpp_test "resource_initializer" 0 ",float-divide-by-zero" -I"$MULLION/src" -I"$MULLION/src/mullion" "$PROJECT_DIR/tests/mullion/resource_initializer.cpp"
+run_cpp_test "resource_initializer" 0 ",float-divide-by-zero" -I"$MULLION/libs" -I"$MULLION/src" -I"$MULLION/src/mullion" "$PROJECT_DIR/tests/mullion/resource_initializer.cpp"
 
 # Objective-C + SQLite + Metal shader store test
 "$CC" -arch arm64 -isysroot "$SDK" -O1 -g -fno-omit-frame-pointer -ObjC -w \
@@ -74,7 +74,8 @@ run_cpp_test "resource_initializer" 0 ",float-divide-by-zero" -I"$MULLION/src" -
     -fsanitize=address,undefined,nullability,local-bounds,float-divide-by-zero -fno-sanitize-recover=all \
     "$MULLION/tests/host/shader_store.c" "$MULLION/src/winemetal/unix/cache.c" \
     -framework Foundation -framework Metal -lsqlite3 -o "$WORK/shader_store-asan"
-ASAN_OPTIONS="$ASAN_OPTS" \
+# Free autorelease pool pages on pop so cached libdispatch worker pages do not outlive the leak check.
+OBJC_DEBUG_POOL_ALLOCATION=YES ASAN_OPTIONS="$ASAN_OPTS" \
     UBSAN_OPTIONS="$UBSAN_OPTS" "$WORK/shader_store-asan" >/dev/null
 
 "$CC" -arch arm64 -isysroot "$SDK" -O1 -g -fno-omit-frame-pointer -ObjC -w \
